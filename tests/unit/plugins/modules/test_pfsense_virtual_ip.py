@@ -53,9 +53,11 @@ class TestVirtualIP(TestPFSenseModule):
                 ET.SubElement(child, key).text = value
         tree.write(self.tmp_file, encoding="utf-8", short_empty_elements=False)
 
-    def applied_change(self):
-        """Return the change the module passed to pfSense to apply."""
-        encoded = re.search(r'base64_decode\("([^"]+)"\)', self.phpshell.call_args[0][0]).group(1)
+    def applied_change(self, call=None):
+        """Return the change the module passed to pfSense to apply, in the given call or in the last one."""
+        if call is None:
+            call = self.phpshell.call_args
+        encoded = re.search(r'base64_decode\("([^"]+)"\)', call[0][0]).group(1)
         return json.loads(base64.b64decode(encoded))
 
     def assert_carp_password(self, password):
@@ -69,9 +71,11 @@ class TestVirtualIP(TestPFSenseModule):
         self.assertNotIn("password", result["diff"]["after"])
         self.assertNotIn("previous-carp-password", str(result))
         self.assert_carp_password("previous-carp-password")
-        change = self.applied_change()
-        self.assertFalse(change["configure"])
-        self.assertIsNone(change["remove"])
+        # The module may reload the filter, but it must not bring the VIP down or configure CARP again.
+        for call in self.phpshell.call_args_list:
+            change = self.applied_change(call)
+            self.assertFalse(change["configure"])
+            self.assertIsNone(change["remove"])
 
     def test_unchanged_vip_without_password(self):
         with set_module_args(dict(address="192.0.2.10/24", interface="lan", vhid=11, descr="Backup WAN IP")):
