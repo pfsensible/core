@@ -596,7 +596,7 @@ class PFSenseDNSResolverModule(PFSenseModuleBase):
             self._get_ansible_param_bool(obj, param, fname=DNS_RESOLVER_FIELDS.get(param), value="")
         # pfSense stores enabled or disabled, and treats a missing value as enabled
         self._get_ansible_param_bool(obj, "infra_keep_probing", value="enabled", value_false="disabled")
-        self._dns64_to_obj(obj)
+        self._dns64_to_obj(obj, target)
         for param in (
             "port",
             "tlsport",
@@ -651,15 +651,19 @@ class PFSenseDNSResolverModule(PFSenseModuleBase):
 
         return obj
 
-    def _dns64_to_obj(self, obj):
+    def _dns64_to_obj(self, obj, target):
         """set the DNS64 settings into obj as services_unbound_advanced.php stores them"""
         params = self.params
         if self._dns64_subtree():
-            # dns64/enable, dns64/prefix and dns64/allow_dns64_for_localhost, each set or removed on its own
-            dns64 = dict()
+            # dns64/enable, dns64/prefix and dns64/allow_dns64_for_localhost, each set or removed on its own.
+            # The fields of a sub-element that obj leaves out are removed, so start from the stored ones.
+            stored = target.find("dns64") if target is not None else None
+            dns64 = self.pfsense.element_to_dict(stored) if stored is not None else dict()
             self._get_ansible_param_bool(dns64, "dns64", fname="enable", value="")
             if params["dns64_prefix"]:
                 dns64["prefix"] = params["dns64_prefix"]
+            elif params["dns64_prefix"] == "":
+                dns64.pop("prefix", None)
             self._get_ansible_param_bool(dns64, "allow_dns64_for_localhost", value="")
             if dns64:
                 obj["dns64"] = dns64
