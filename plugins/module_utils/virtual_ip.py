@@ -71,7 +71,7 @@ exit(filter_configure() == 0 ? 0 : 1);
 
 def run_virtual_ip(mode):
     """Run the requested VIP module with its mode-specific options."""
-    required = {"ipalias": ["interface"], "carp": ["interface", "vhid", "password"], "proxyarp": ["interface"], "other": []}
+    required = {"ipalias": ["interface"], "carp": ["interface", "vhid"], "proxyarp": ["interface"], "other": []}
     module = AnsibleModule(
         argument_spec=dict(VIP_ARGUMENT_SPEC, **MODE_ARGUMENT_SPEC[mode]),
         required_if=[["state", "present", required[mode]]] if required[mode] else [],
@@ -129,9 +129,11 @@ class PFSenseVirtualIPModule(PFSenseModuleBase):
                 if not minimum <= value <= maximum:
                     self.module.fail_json(msg=f"{field} must be between {minimum} and {maximum}")
                 obj[field] = str(value)
-            if not self.params["password"]:
-                self.module.fail_json(msg="password must be nonempty")
-            obj["password"] = self.params["password"]
+            # Without a password, an existing VIP keeps its stored one, as the web GUI does.
+            if self.params["password"] is not None:
+                if not self.params["password"]:
+                    self.module.fail_json(msg="password must be nonempty")
+                obj["password"] = self.params["password"]
         if self.params.get("noexpand") is not None:
             if self.params["noexpand"] and (not network or address.version != 4):
                 self.module.fail_json(msg="noexpand applies to IPv4 network VIPs")
@@ -200,6 +202,8 @@ class PFSenseVirtualIPModule(PFSenseModuleBase):
                 self.module.fail_json(msg="Move or remove the IP Aliases stacked on this CARP VIP first")
 
     def _copy_and_add_target(self):
+        if self.mode == "carp" and "password" not in self.obj:
+            self.module.fail_json(msg="password is required to create a CARP VIP")
         self.obj["uniqid"] = self.pfsense.uniqid()
         super(PFSenseVirtualIPModule, self)._copy_and_add_target()
 

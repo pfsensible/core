@@ -28,7 +28,10 @@ options:
     description: Virtual host ID in the range 1 to 255. Required when O(state=present).
     type: int
   password:
-    description: Shared CARP password. Required when O(state=present).
+    description:
+      - Shared CARP password.
+      - Required when creating the VIP. When omitted on an existing VIP, the stored password is kept, as the web GUI does when the
+        password field is left unchanged.
     type: str
   advbase:
     description: Advertisement base interval in seconds, from 1 to 254.
@@ -55,6 +58,12 @@ EXAMPLES = """
     interface: lan
     vhid: 11
     password: "{{ vault_carp_password }}"
+- name: Change the description of an existing CARP virtual IP and keep its password
+  pfsensible.core.pfsense_virtual_ip_carp:
+    address: 192.0.2.11/24
+    interface: lan
+    vhid: 11
+    descr: LAN gateway
 """
 
 RETURN = """
