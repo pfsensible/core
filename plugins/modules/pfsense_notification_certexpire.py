@@ -31,7 +31,7 @@ options:
   expiredays:
     description:
       - Certificate Expiration Threshold, the maximum number of days before its expiration at which a certificate is reported. It must be a positive integer.
-      - pfSense reports a certificate at the lesser of this value and one third of its lifetime minus one day.
+      - Since pfSense CE 2.9.0 and Plus 26.03, pfSense reports a certificate at the lesser of this value and one third of its lifetime minus one day.
       - pfSense uses 27 days when this setting has never been saved.
     type: int
   ignore_revoked:
