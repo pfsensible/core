@@ -191,3 +191,18 @@ class TestVirtualIP(TestPFSenseModule):
         self.assertTrue(result["changed"])
         self.assertEqual(result["rc"], 1)
         self.assertEqual(result["stderr"], "PHP Fatal error:  example error")
+
+    def test_description_change_is_not_applied(self):
+        args = dict(address="192.0.2.10/24", interface="lan", descr="LAN gateway")
+        with set_module_args(dict(args, vhid=11, password="previous-carp-password")):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["diff"]["after"]["descr"], "LAN gateway")
+        self.assert_xml_elt_value("virtualip", dict(subnet="192.0.2.10"), "descr", "LAN gateway")
+        self.phpshell.assert_not_called()
+
+        self.module = pfsense_virtual_ip_alias
+        self.existing_mode = "ipalias"
+        with set_module_args(args):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["diff"]["after"]["descr"], "LAN gateway")
+        self.phpshell.assert_not_called()
