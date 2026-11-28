@@ -1,0 +1,3 @@
+breaking_changes:
+  - The modules for IPsec, LDAP authentication servers, NAT port forwards, and VLANs now require pfSense CE 2.5.0 or later or pfSense Plus 21.02 or later.
+  - pfsense_ipsec and pfsense_ipsec_aggregate - removed the legacy disable_rekey and margintime options.

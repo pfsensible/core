@@ -50,14 +50,6 @@ class TestPFSense(TestPFSenseModule):
         assert not self.pfsense.is_version([23, 1])
         assert not self.pfsense.is_version([21, 2], or_more=False)
 
-    def test_is_at_least_2_5_0(self):
-        self.pfsense.pfsense_version = None
-        self.version = "2.6.0"
-        assert self.pfsense.is_at_least_2_5_0()
-        self.pfsense.pfsense_version = None
-        self.version = "22.01"
-        assert self.pfsense.is_at_least_2_5_0()
-
     def test_phpshell(self):
         self.pfsense.module = Mock()
         self.pfsense.module.run_command.return_value = (0, "", "")

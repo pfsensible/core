@@ -107,14 +107,6 @@ options:
         description: A random value up to this amount will be subtracted from Rekey Time/Reauth Time to avoid simultaneous renegotiation.
         required: False
         type: int
-      disable_rekey:
-        description: Disables renegotiation when a connection is about to expire (deprecated with pfSense 2.5.0)
-        required: false
-        type: bool
-      margintime:
-        description: How long before connection expiry or keying-channel expiry should attempt to negotiate a replacement begin (deprecated with pfSense 2.5.0)
-        required: false
-        type: int
       startaction:
         description: Set this option to force specific initiation/responder behavior for child SA (P2) entries.  New in pfSense 2.5.2.
         default: ''
@@ -492,8 +484,7 @@ class PFSenseModuleIpsecAggregate(object):
         else:
             params["descr"] = descr_elt.text
 
-        if self.pfsense.is_at_least_2_5_0():
-            params["prf"] = proposal["prf-algorithm"]
+        params["prf"] = proposal["prf-algorithm"]
 
         return params
 
@@ -506,9 +497,7 @@ class PFSenseModuleIpsecAggregate(object):
             for proposal in proposals:
                 _proposal = deepcopy(proposal)
                 _proposal.pop("apply", None)
-                if not self.pfsense.is_at_least_2_5_0():
-                    _proposal.pop("prf", None)
-                elif _proposal.get("prf") is None:
+                if _proposal.get("prf") is None:
                     _proposal.pop("prf", None)
                     params_from_elt.pop("prf", None)
 

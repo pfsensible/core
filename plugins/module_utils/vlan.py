@@ -85,23 +85,15 @@ class PFSenseVlanModule(PFSenseModuleBase):
             "        if (isset($portlist[$lagm]))"
             "            unset($portlist[$lagm]);"
             "}"
+            "$list = array();"
+            "foreach ($portlist as $ifn => $ifinfo) {"
+            '  $list[$ifn] = $ifn . " (" . $ifinfo["mac"] . ")";'
+            "  $iface = convert_real_interface_to_friendly_interface_name($ifn);"
+            "  if (isset($iface) && strlen($iface) > 0)"
+            '    $list[$ifn] .= " - $iface";'
+            "}"
+            "echo json_encode($list);"
         )
-
-        if self.pfsense.is_at_least_2_5_0():
-            get_interface_cmd += (
-                "$list = array();"
-                "foreach ($portlist as $ifn => $ifinfo) {"
-                '  $list[$ifn] = $ifn . " (" . $ifinfo["mac"] . ")";'
-                "  $iface = convert_real_interface_to_friendly_interface_name($ifn);"
-                "  if (isset($iface) && strlen($iface) > 0)"
-                '    $list[$ifn] .= " - $iface";'
-                "}"
-                "echo json_encode($list);"
-            )
-        else:
-            get_interface_cmd += (
-                "$list = array();foreach ($portlist as $ifn => $ifinfo)   if (is_jumbo_capable($ifn))       array_push($list, $ifn);echo json_encode($list);"
-            )
 
         self.interfaces = self.pfsense.php(get_interface_cmd)
 

@@ -67,23 +67,6 @@ class TestPFSenseIpsecAggregateModule(TestPFSenseModule):
         if found:
             self.fail("Ipsec tunnel found: " + ipsec)
 
-    def strip_commands(self, commands):
-        """remove old or new parameters"""
-
-        def strip_command(command):
-            command = command.replace("margintime='', ", "")
-            command = command.replace("disable_rekey=False, ", "")
-            return command
-
-        if isinstance(commands, str):
-            return strip_command(commands)
-
-        cmds = []
-        for cmd in commands:
-            cmd = strip_command(cmd)
-            cmds.append(cmd)
-        return cmds
-
     ############
     # as we rely on sub modules for modifying the xml
     # we dont perform checks on the xml modifications
@@ -114,18 +97,15 @@ class TestPFSenseIpsecAggregateModule(TestPFSenseModule):
             result_ipsecs.append(
                 "create ipsec 't1', iketype='ikev2', protocol='inet', interface='wan', remote_gateway='1.3.3.1', authentication_method='pre_shared_key', "
                 "preshared_key='azerty123', myid_type='myaddress', peerid_type='peeraddress', lifetime='28800', "
-                "disable_rekey=False, margintime='', "
                 "mobike='off', startaction='', closeaction='', nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
             )
             result_ipsecs.append(
                 "create ipsec 't2', iketype='ikev2', protocol='inet', interface='wan', remote_gateway='1.3.3.2', authentication_method='pre_shared_key', "
                 "preshared_key='qwerty123', myid_type='myaddress', peerid_type='peeraddress', lifetime='28800', "
-                "disable_rekey=False, margintime='', "
                 "mobike='off', startaction='', closeaction='', nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
             )
             result_ipsecs.append("delete ipsec 'test_tunnel2'")
             result_ipsecs.append("update ipsec 'test_tunnel' set preshared_key='0123456789'")
-            result_ipsecs = self.strip_commands(result_ipsecs)
 
             self.assertEqual(result["result_ipsecs"], result_ipsecs)
             self.assert_find_ipsec("t1")
@@ -150,18 +130,15 @@ class TestPFSenseIpsecAggregateModule(TestPFSenseModule):
             result_ipsecs.append(
                 "create ipsec 't1', iketype='ikev2', protocol='inet', interface='wan', remote_gateway='1.3.3.1', authentication_method='pre_shared_key', "
                 "preshared_key='azerty123', myid_type='myaddress', peerid_type='peeraddress', lifetime='28800', "
-                "disable_rekey=False, margintime='', "
                 "mobike='off', startaction='', closeaction='', nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
             )
             result_ipsecs.append(
                 "create ipsec 't2', iketype='ikev2', protocol='inet', interface='wan', remote_gateway='1.3.3.2', authentication_method='pre_shared_key', "
                 "preshared_key='qwerty123', myid_type='myaddress', peerid_type='peeraddress', lifetime='28800', "
-                "disable_rekey=False, margintime='', "
                 "mobike='off', startaction='', closeaction='', nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
             )
             result_ipsecs.append("delete ipsec 'test_tunnel'")
             result_ipsecs.append("delete ipsec 'test_tunnel2'")
-            result_ipsecs = self.strip_commands(result_ipsecs)
 
             self.assertEqual(result["result_ipsecs"], result_ipsecs)
             self.assert_find_ipsec("t1")
@@ -192,7 +169,6 @@ class TestPFSenseIpsecAggregateModule(TestPFSenseModule):
             result_ipsec_proposals.append(
                 "delete ipsec_proposal 'test_tunnel2', encryption='blowfish', key_length=256, hash='aesxcbc', dhgroup='14', prf='sha256'"
             )
-            result_ipsec_proposals = self.strip_commands(result_ipsec_proposals)
 
             self.assertEqual(result["result_ipsec_proposals"], result_ipsec_proposals)
 
@@ -230,7 +206,6 @@ class TestPFSenseIpsecAggregateModule(TestPFSenseModule):
             result_ipsec_proposals.append(
                 "delete ipsec_proposal 'test_tunnel2', encryption='blowfish', key_length=256, hash='aesxcbc', dhgroup='14', prf='sha256'"
             )
-            result_ipsec_proposals = self.strip_commands(result_ipsec_proposals)
 
             self.assertEqual(result["result_ipsec_proposals"], result_ipsec_proposals)
 

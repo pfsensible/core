@@ -32,8 +32,6 @@ IPSEC_ARGUMENT_SPEC = dict(
     rekey_time=dict(required=False, type="int"),
     reauth_time=dict(required=False, type="int"),
     rand_time=dict(required=False, type="int"),
-    disable_rekey=dict(required=False, type="bool"),
-    margintime=dict(required=False, type="int"),
     startaction=dict(default="", choices=["", "none", "start", "trap"]),
     closeaction=dict(default="", choices=["", "none", "start", "trap"]),
     disable_reauth=dict(default=False, type="bool"),
@@ -165,9 +163,6 @@ class PFSenseIpsecModule(PFSenseModuleBase):
     def _get_params_to_remove(self):
         """returns the list of params to remove if they are not set"""
         params = ["disabled", "rekey_enable", "reauth_enable", "splitconn", "nattport", "gw_duplicates"]
-        if self.params.get("disable_rekey"):
-            params.append("margintime")
-
         if not self.params["enable_dpd"]:
             params.append("dpd_delay")
             params.append("dpd_maxfail")
@@ -219,9 +214,6 @@ class PFSenseIpsecModule(PFSenseModuleBase):
                 ipsec["caref"] = ""
                 ipsec["certref"] = ""
 
-            if params.get("disable_rekey"):
-                ipsec["rekey_enable"] = ""
-
             if params.get("enable_dpd"):
                 ipsec["dpd_delay"] = str(params["dpd_delay"])
                 ipsec["dpd_maxfail"] = str(params["dpd_maxfail"])
@@ -234,21 +226,7 @@ class PFSenseIpsecModule(PFSenseModuleBase):
 
     def _deprecated_params(self):
         return [
-            ["disable_rekey", self.pfsense.is_at_least_2_5_0],
-            ["margintime", self.pfsense.is_at_least_2_5_0],
             ["responderonly", self.pfsense.is_at_least_2_5_2],
-        ]
-
-    def _onward_params(self):
-        return [
-            ["gw_duplicates", self.pfsense.is_at_least_2_5_0],
-            ["nattport", self.pfsense.is_at_least_2_5_0],
-            ["rekey_time", self.pfsense.is_at_least_2_5_0],
-            ["reauth_time", self.pfsense.is_at_least_2_5_0],
-            ["rand_time", self.pfsense.is_at_least_2_5_0],
-            # TODO - Cannot add because it has a default value
-            # ['startaction', self.pfsense.is_at_least_2_5_2],
-            # ['closeaction', self.pfsense.is_at_least_2_5_2],
         ]
 
     def _validate_params(self):

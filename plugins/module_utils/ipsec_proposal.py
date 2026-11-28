@@ -54,11 +54,6 @@ class PFSenseIpsecProposalModule(PFSenseModuleBase):
     ##############################
     # params processing
     #
-    def _onward_params(self):
-        return [
-            ["prf", self.pfsense.is_at_least_2_5_0],
-        ]
-
     def _params_to_obj(self):
         """return a dict from module params"""
         params = self.params
@@ -73,11 +68,7 @@ class PFSenseIpsecProposalModule(PFSenseModuleBase):
         obj["hash-algorithm"] = params["hash"]
         obj["dhgroup"] = str(params["dhgroup"])
 
-        if self.pfsense.is_at_least_2_5_0():
-            if params.get("prf") is not None:
-                obj["prf-algorithm"] = params["prf"]
-            else:
-                obj["prf-algorithm"] = "sha256"
+        obj["prf-algorithm"] = params.get("prf") or "sha256"
 
         self.apply = params["apply"]
 
@@ -131,8 +122,9 @@ class PFSenseIpsecProposalModule(PFSenseModuleBase):
 
     def _find_target(self):
         """find the XML target_elt"""
-        # 2.5.0: when deleting, if prf is not specified we're taking the first matching proposal without taking prf into account
-        if self.params["state"] == "absent" and self.params.get("prf") is None and self.pfsense.is_at_least_2_5_0():
+        # When deleting without a PRF, take the first match regardless of its PRF.
+        ignore_prf = self.params["state"] == "absent" and self.params.get("prf") is None
+        if ignore_prf:
             obj = deepcopy(self.obj)
             obj.pop("prf-algorithm", None)
         else:
@@ -141,7 +133,7 @@ class PFSenseIpsecProposalModule(PFSenseModuleBase):
         items_elt = self.root_elt.findall("item")
         for item in items_elt:
             existing = self.pfsense.element_to_dict(item)
-            if self.params["state"] == "absent" and self.params.get("prf") is None and self.pfsense.is_at_least_2_5_0():
+            if ignore_prf:
                 existing.pop("prf-algorithm", None)
             if existing == obj:
                 return item
@@ -168,8 +160,7 @@ class PFSenseIpsecProposalModule(PFSenseModuleBase):
         values += self.format_cli_field(self.params, "key_length")
         values += self.format_cli_field(self.obj, "hash-algorithm", fname="hash")
         values += self.format_cli_field(self.obj, "dhgroup")
-        if self.pfsense.is_at_least_2_5_0():
-            values += self.format_cli_field(self.obj, "prf-algorithm", fname="prf")
+        values += self.format_cli_field(self.obj, "prf-algorithm", fname="prf")
         return values
 
     def _log_fields_delete(self):

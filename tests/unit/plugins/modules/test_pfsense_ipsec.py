@@ -172,12 +172,6 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
         else:
             self.assert_xml_elt_equal(target_elt, "lifetime", "28800")
 
-    def strip_commands(self, commands):
-        commands = commands.replace("margintime='', ", "")
-        commands = commands.replace("disable_rekey=False, ", "")
-
-        return commands
-
     ##############
     # tests
     #
@@ -220,7 +214,7 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
         command = (
             "create ipsec 'new_tunnel', iketype='ikev1', mode='main', protocol='inet', interface='lan_100', remote_gateway='1.2.3.4', "
             "authentication_method='pre_shared_key', preshared_key='1234', myid_type='myaddress', peerid_type='peeraddress', lifetime='28800', "
-            "disable_rekey=False, margintime='', startaction='none', closeaction='none', nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
+            "startaction='none', closeaction='none', nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
         )
         self.do_module_test(ipsec, command=command)
 
@@ -240,7 +234,7 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
         command = (
             "create ipsec 'new_tunnel', iketype='ikev1', mode='main', protocol='inet', interface='vip:WAN CARP', remote_gateway='1.2.3.4', "
             "authentication_method='pre_shared_key', preshared_key='1234', myid_type='myaddress', peerid_type='peeraddress', lifetime='28800', "
-            "disable_rekey=False, margintime='', startaction='start', closeaction='start', "
+            "startaction='start', closeaction='start', "
             "nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
         )
         self.do_module_test(ipsec, command=command)
@@ -261,7 +255,7 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
         command = (
             "create ipsec 'new_tunnel', iketype='ikev1', mode='main', protocol='inet', interface='vip:151.25.19.11', remote_gateway='1.2.3.4', "
             "authentication_method='pre_shared_key', preshared_key='1234', myid_type='myaddress', peerid_type='peeraddress', lifetime='28800', "
-            "disable_rekey=False, margintime='', startaction='trap', closeaction='trap', nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
+            "startaction='trap', closeaction='trap', nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
         )
         self.do_module_test(ipsec, command=command)
 
@@ -306,7 +300,7 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
         command = (
             "create ipsec 'new_tunnel', iketype='auto', mode='main', protocol='inet', interface='lan_100', remote_gateway='1.2.3.4', "
             "authentication_method='pre_shared_key', preshared_key='1234', myid_type='myaddress', peerid_type='peeraddress', lifetime='28800', "
-            "disable_rekey=False, margintime='', startaction='', closeaction='', nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
+            "startaction='', closeaction='', nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
         )
         self.do_module_test(ipsec, command=command)
 
