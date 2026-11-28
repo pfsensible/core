@@ -2,9 +2,10 @@ minor_changes:
   - >-
     pfsense_openvpn_server, pfsense_openvpn_client - ``interface`` accepts ``vip:`` followed by the description or the address
     of an IP alias or CARP virtual IP, as pfsense_ipsec does, and the description of an interface, which is stored as the
-    interface name.
-bugfixes:
+    interface name. An instance that an earlier version stored with such a description, for example ``LAN``, moves to that
+    interface (``lan``) on the next run, which restarts it once.
+breaking_changes:
   - >-
     pfsense_openvpn_server, pfsense_openvpn_client - ``interface`` is checked as the web GUI checks it. A value that is not an
-    interface, a gateway group, ``any``, ``lo0`` or an IP alias or CARP virtual IP, for example a typo or the description of a
-    renamed virtual IP, now fails instead of being stored as the interface.
+    interface, a gateway group, ``any``, ``lo0`` or an IP alias or CARP virtual IP, for example a typo, a proxy ARP virtual IP
+    or the description of a renamed virtual IP, now fails instead of being stored as the interface.
