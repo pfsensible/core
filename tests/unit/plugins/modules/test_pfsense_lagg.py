@@ -325,6 +325,19 @@ class TestPFSenseLaggModule(TestPFSenseModule):
             with self.subTest(member=member):
                 self.check_failure("{0} is not a physical interface of this system.".format(member), members=["ix4", member])
 
+    def test_lagg_member_configured_lagg(self):
+        """test that a configured LAGG cannot be a member, though get_interface_list() keeps those numbered from 10"""
+
+        def add_lagg12(root):
+            lagg = ET.SubElement(root.find("laggs"), "lagg")
+            for tag, text in (("members", "em3"), ("descr", ""), ("laggif", "lagg12"), ("proto", "none")):
+                ET.SubElement(lagg, tag).text = text
+
+        self.edit_config = add_lagg12
+        self.php.return_value["ports"].append("lagg12")
+        self.php.return_value["interfaces"].append("lagg12")
+        self.check_failure("lagg12 is not a physical interface of this system.", members=["ix4", "lagg12"])
+
     def test_lagg_member_assigned(self):
         """test that an assigned interface cannot be a member"""
         self.check_failure("igb0 cannot be a LAGG member because it is used by interface WAN.", members=["igb0"])
