@@ -53,7 +53,7 @@ options:
   localip:
     description:
       - Address of this node, IPv4 or IPv6, which the peer connects to.
-      - Required to enable high availability.
+      - Required to enable high availability. An empty string removes it while high availability is disabled.
     type: str
   localport:
     description:
@@ -63,12 +63,12 @@ options:
   remotename:
     description:
       - Name of the peer, its local name.
-      - Required to enable high availability.
+      - Required to enable high availability. An empty string removes it while high availability is disabled.
     type: str
   remoteip:
     description:
       - Address of the peer, IPv4 or IPv6.
-      - Required to enable high availability.
+      - Required to enable high availability. An empty string removes it while high availability is disabled.
     type: str
   remoteport:
     description:
@@ -213,8 +213,8 @@ BOOL_FIELDS = ["enable", "tls", "mutualtls"]
 PORT_FIELDS = ["localport", "remoteport"]
 INT_FIELDS = ["heartbeatdelay", "maxresponsedelay", "maxackdelay", "maxunackedclients", "maxrejectedleaseupdates"]
 CERT_FIELDS = dict(scert="scertref", ccert="ccertref")
-# The fields the page removes when they are empty: pfSense then uses its default
-OPTIONAL_FIELDS = ["localname"] + PORT_FIELDS + INT_FIELDS
+# The fields the page removes when they are empty
+OPTIONAL_FIELDS = ["localname", "localip", "localport", "remotename", "remoteip", "remoteport"] + INT_FIELDS
 
 # is_domain() of /etc/inc/util.inc, which is_hostname() uses
 HOSTNAME_RE = re.compile(r"^(?:(?:[a-z_0-9]|[a-z_0-9][a-z_0-9\-]*[a-z_0-9])\.)*(?:[a-z_0-9]|[a-z_0-9][a-z_0-9\-]*[a-z_0-9\.])$", re.IGNORECASE)
@@ -287,7 +287,7 @@ class PFSenseDHCPHAModule(PFSenseModuleConfigBase):
 
         for field in ["localip", "remoteip"]:
             address = params.get(field)
-            if address is not None and not (self.pfsense.is_ipv4_address(address) or self.pfsense.is_ipv6_address(address)):
+            if (address or "").strip() and not (self.pfsense.is_ipv4_address(address) or self.pfsense.is_ipv6_address(address)):
                 self.module.fail_json(msg="{0} must be a valid IPv4 or IPv6 address".format(field))
 
         for field in PORT_FIELDS + INT_FIELDS:
