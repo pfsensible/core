@@ -33,6 +33,7 @@ import random
 import re
 import socket
 import stat
+import subprocess
 import time
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
@@ -1472,12 +1473,10 @@ try {
 
     @staticmethod
     def get_version():
-        """get pfSense version"""
-        # TODO: use subprocess when we'll drop support for python 2.7
-        os.system("pkg-static info | grep pfSense-base > /tmp/pfVersion")
-        vfile = open("/tmp/pfVersion", "r")
-        version = vfile.read().replace("pfSense-base-", "").split()[0]
-        vfile.close()
+        """Return the version of the installed pfSense base package."""
+        version = subprocess.check_output(["pkg-static", "query", "%v", "pfSense-base"], text=True).strip()
+        if not version:
+            raise RuntimeError("pkg-static returned no version for pfSense-base.")
         return version
 
     @staticmethod
