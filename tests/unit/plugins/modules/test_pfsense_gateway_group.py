@@ -4,6 +4,8 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+from xml.etree import ElementTree as ET
+
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_gateway_group
 from ansible_collections.pfsensible.core.plugins.modules.pfsense_gateway_group import PFSenseGatewayGroupModule
 from ansible_collections.pfsensible.core.plugins.module_utils.gateway import PFSenseGatewayModule
@@ -80,3 +82,55 @@ class TestPFSenseGatewayGroupModule(TestPFSenseModule):
         command = "delete gateway_group 'GWGroup'"
         self.do_module_test(obj, command=command, delete=True)
         self.assert_applied()
+
+    def edit_config(self, edit):
+        """load the fixture and change it with edit(root_elt)"""
+        self.load_fixtures()
+        config = ET.parse(self.tmp_file)
+        edit(config.getroot())
+        config.write(self.tmp_file, encoding="utf-8")
+
+    def assert_delete_refused(self, msg):
+        """deleting GWGroup fails with msg and changes nothing"""
+        with set_module_args(dict(name="GWGroup", state="absent")):
+            result = self.failed()
+        self.assertEqual(result["msg"], msg)
+        self.assertFalse(self.load_xml_result())
+        self.phpshell.assert_not_called()
+
+    def test_gateway_group_delete_default_gateway(self):
+        """test"""
+        self.edit_config(lambda root_elt: setattr(root_elt.find("gateways/defaultgw4"), "text", "GWGroup"))
+        self.assert_delete_refused('Gateway group "GWGroup" cannot be deleted because it is used as the default gateway')
+
+    def test_gateway_group_delete_default_gateway6(self):
+        """test"""
+        self.edit_config(lambda root_elt: setattr(ET.SubElement(root_elt.find("gateways"), "defaultgw6"), "text", "GWGroup"))
+        self.assert_delete_refused('Gateway group "GWGroup" cannot be deleted because it is used as the default gateway')
+
+    def test_gateway_group_delete_in_group(self):
+        """test"""
+
+        def add_group(root_elt):
+            group_elt = ET.SubElement(root_elt.find("gateways"), "gateway_group")
+            ET.SubElement(group_elt, "name").text = "GWGroup2"
+            ET.SubElement(group_elt, "item").text = "GWGroup|1|address"
+
+        self.edit_config(add_group)
+        self.assert_delete_refused('Gateway group "GWGroup" cannot be deleted because it is in use on Gateway Group "GWGroup2"')
+
+    def test_gateway_group_delete_in_route(self):
+        """test"""
+
+        def add_route(root_elt):
+            route_elt = ET.SubElement(root_elt.find("staticroutes"), "route")
+            ET.SubElement(route_elt, "network").text = "10.9.0.0/16"
+            ET.SubElement(route_elt, "gateway").text = "GWGroup"
+
+        self.edit_config(add_route)
+        self.assert_delete_refused('Gateway group "GWGroup" cannot be deleted because it is in use on Static Route "10.9.0.0/16"')
+
+    def test_gateway_group_delete_absent(self):
+        """test: the default gateway is not a group, there is nothing to delete"""
+        obj = dict(name="GW_DEFAULT")
+        self.do_module_test(obj, changed=False, delete=True)
