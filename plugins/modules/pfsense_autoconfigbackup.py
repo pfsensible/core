@@ -21,6 +21,8 @@ description:
   - Omitted options preserve existing settings.
   - As the web GUI does, saving the settings installs or removes the cron jobs and creates a configuration revision, and enabling
     the backups creates a random device key when none is stored.
+  - A cron job that does not match the settings (missing, different or left over) is a change too. The module installs, updates or
+    removes it, as each save in the web GUI does.
 
 options:
   enable:
@@ -98,6 +100,7 @@ commands:
     sample: ["update autoconfigbackup acb set enable=True, frequency='cron'"]
 """
 
+import os
 import random
 import re
 
@@ -146,6 +149,14 @@ write_config("AutoConfigBackup settings updated");
 
 REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 
+# The commands of the cron jobs the PHP above installs, by the name the module logs them with
+CRON_JOBS = dict(
+    backup_job="/usr/bin/nice -n20 /usr/local/bin/php /usr/local/sbin/execacb.php",
+    upload_job="/usr/bin/nice -n20 /usr/local/bin/php /usr/local/sbin/acbupload.php",
+)
+UPLOAD_SCRIPT = "/usr/local/sbin/acbupload.php"
+SCHEDULE_FIELDS = ("minute", "hour", "mday", "month", "wday")
+
 
 def is_secret(field):
     """the stored passwords (including the gold_* ones of the former package) and the device key"""
@@ -175,6 +186,7 @@ class PFSenseAutoConfigBackupModule(PFSenseModuleConfigBase):
             bool_values=dict(enable=("", "yes"), reverse=("", "yes")),
         )
         self.new_key = False
+        self.cron_jobs = dict()
 
     ##############################
     # params processing
@@ -235,9 +247,58 @@ class PFSenseAutoConfigBackupModule(PFSenseModuleConfigBase):
         if any(value is not None for value in params.values()):
             super(PFSenseAutoConfigBackupModule, self).run(params)
 
+    ##############################
+    # XML processing
+    #
+    @staticmethod
+    def _upload_script_exists():
+        """the PHP installs the upload job only when its script exists"""
+        return os.path.isfile(UPLOAD_SCRIPT)
+
+    def _wanted_cron_jobs(self, acb):
+        """the cron jobs the PHP installs for the settings acb, as install_cron_job() stores them (None for no job)"""
+
+        def number(field):
+            # is_numeric() in the PHP: the options only take digits or *
+            value = acb.get(field) or ""
+            return value if re.fullmatch(r"[0-9]+", value) else "*"
+
+        jobs = dict(backup_job=None)
+        if acb.get("frequency") == "cron":
+            schedule = (acb.get("minute", "0"), number("hour"), number("day"), number("month"), number("dow"))
+            jobs["backup_job"] = dict(zip(SCHEDULE_FIELDS, schedule), who="root", command=CRON_JOBS["backup_job"])
+        if self._upload_script_exists():
+            jobs["upload_job"] = None
+            if acb.get("enable") == "yes":
+                jobs["upload_job"] = dict(dict.fromkeys(SCHEDULE_FIELDS, "*"), who="root", command=CRON_JOBS["upload_job"])
+        return jobs
+
+    def _stored_cron_job(self, command):
+        """the cron job of command in config.xml, found as install_cron_job() finds it"""
+        for item in self.pfsense.root.findall("cron/item"):
+            if command in (item.findtext("command") or ""):
+                return self.pfsense.element_to_dict(item)
+        return None
+
+    def _copy_and_update_target(self):
+        """update the settings, and count a cron job that does not match them as a change: the PHP installs, updates or removes
+        it, as the web GUI does on each save"""
+        (before, changed) = super(PFSenseAutoConfigBackupModule, self)._copy_and_update_target()
+        for name, wanted in self._wanted_cron_jobs(self.diff["after"]).items():
+            stored = self._stored_cron_job(CRON_JOBS[name])
+            if stored != wanted:
+                self.cron_jobs[name] = (stored, wanted)
+        return (before, changed or bool(self.cron_jobs))
+
     def _run_post(self):
         # The web GUI creates a random device key when the backups are enabled
         self.new_key = self.diff["before"].get("enable") != "yes" and self.diff["after"].get("enable") == "yes"
+
+        # The schedule of the cron jobs that change ("minute hour day month weekday")
+        for name, jobs in self.cron_jobs.items():
+            for side, job in zip(("before", "after"), jobs):
+                if job is not None:
+                    self.diff[side][name] = " ".join(job.get(field, "") for field in SCHEDULE_FIELDS)
 
         # The diff holds the whole section: hide the stored secrets
         for snapshot in self.diff.values():
@@ -264,6 +325,15 @@ class PFSenseAutoConfigBackupModule(PFSenseModuleConfigBase):
     def fvalue_bool(value):
         """enable and reverse are stored as 'yes' when set"""
         return "True" if value == "yes" else "False"
+
+    def _log_fields(self, before=None):
+        """the changed options, then what happens to each cron job that changes, as install_cron_job() logs it"""
+        values = super(PFSenseAutoConfigBackupModule, self)._log_fields(before)
+        for name in sorted(self.cron_jobs):
+            (stored, wanted) = self.cron_jobs[name]
+            action = "removed" if wanted is None else "installed" if stored is None else "updated"
+            values += "{0}{1}={2}".format(", " if values else "", name, action)
+        return values
 
     def format_cli_field(self, after, field, *args, **kwargs):
         if is_secret(field) and after.get(field):
