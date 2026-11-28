@@ -223,6 +223,10 @@ class TestPFSenseNatOutboundModule(TestPFSenseModule):
         command = "create nat_outbound 'https-source-rewriting', interface='lan', source='1.2.3.4/24', destination='2.3.4.5/24:443', invert=True"
         self.do_module_test(obj, command=command, target_idx=3)
 
+    def test_nat_outbound_rejects_empty_inverted_destination(self):
+        obj = dict(descr="invalid", interface="lan", source="any", destination="", invert=True)
+        self.do_module_test(obj, failed=True, msg="Cannot invert an empty destination.")
+
     def test_nat_outbound_create_interface_destination_network(self):
         """test"""
         obj = dict(descr="https-source-rewriting", interface="lan", source="1.2.3.4/24", destination="NET:lan:443")

@@ -11,7 +11,6 @@ from ansible_collections.pfsensible.core.plugins.module_utils.module_base import
 from string import hexdigits
 from hashlib import md5
 import re
-import sys
 
 NAT_OUTBOUND_ARGUMENT_SPEC = dict(
     descr=dict(required=True, type="str"),
@@ -70,11 +69,17 @@ def p2o_protocol(self, name, params, obj):
         obj[name] = params[name]
 
 
+def p2o_source_hash_key(self, name, params, obj):
+    key = params[name]
+    obj[name] = "0x" + md5(key.encode("utf-8")).hexdigest() if key and not key.startswith("0x") else key
+
+
 NAT_OUTBOUND_ARG_ROUTE = dict(
     after=dict(parse=p2o_after),
     before=dict(parse=p2o_before),
     ipprotocol=dict(parse=p2o_ipprotocol),
     protocol=dict(parse=p2o_protocol),
+    source_hash_key=dict(parse=p2o_source_hash_key),
 )
 
 
@@ -91,9 +96,19 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
     #
     def __init__(self, module, pfsense=None):
         super(PFSenseNatOutboundModule, self).__init__(
-            module, pfsense, root="nat/outbound", create_root=True, arg_route=NAT_OUTBOUND_ARG_ROUTE, bool_values=NAT_OUTBOUND_BOOL_VALUES
+            module,
+            pfsense,
+            name="pfsense_nat_outbound",
+            root="nat/outbound",
+            create_root=True,
+            node="rule",
+            arg_route={
+                **NAT_OUTBOUND_ARG_ROUTE,
+                "source": {"parse": PFSenseNatOutboundModule._parse_address},
+                "destination": {"parse": PFSenseNatOutboundModule._parse_address},
+            },
+            bool_values=NAT_OUTBOUND_BOOL_VALUES,
         )
-        self.name = "pfsense_nat_outbound"
         # Override for use with aggregate
         self.argument_spec = NAT_OUTBOUND_ARGUMENT_SPEC
 
@@ -105,36 +120,29 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
     # params processing
     #
     def _params_to_obj(self):
-        """return a dict from module params"""
-
+        """Include the translation fields even when the address is omitted."""
         obj = super(PFSenseNatOutboundModule, self)._params_to_obj()
-        params = self.params
-        if params["state"] == "present":
-            self._parse_address(obj, "source", "sourceport", True, "network")
-            self._parse_address(obj, "destination", "dstport", False, "network")
-            if params["invert"]:
-                obj["destination"]["not"] = None
+        if self.params["state"] == "present":
             self._parse_translated_address(obj)
-
-            if obj["source_hash_key"] != "" and not obj["source_hash_key"].startswith("0x"):
-                if sys.version_info[0] >= 3:
-                    obj["source_hash_key"] = "0x" + md5(obj["source_hash_key"].encode("utf-8")).hexdigest()
-                else:
-                    obj["source_hash_key"] = "0x" + md5(obj["source_hash_key"]).hexdigest()
-
         return obj
 
-    def _parse_address(self, obj, field, field_port, allow_self, target):
-        """validate param address field and returns it as a dict"""
-        if self.params.get(field) is None or self.params[field] == "":
+    def _parse_address(self, field, params, obj):
+        """Convert a source or destination match and its optional port."""
+        param = params[field]
+        is_source = field == "source"
+        invert = not is_source and params["invert"]
+        if not param:
+            if invert:
+                self.module.fail_json(msg="Cannot invert an empty destination.")
+            obj[field] = param
             return
 
-        param = self.params[field]
         addr = param.split(":")
         if len(addr) > 3:
             self.module.fail_json(msg="Cannot parse address %s" % (param))
 
         address = addr[0]
+        ipprotocol = params["ipprotocol"]
 
         ret = dict()
 
@@ -148,39 +156,41 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
         else:
             ports = addr[1] if len(addr) > 1 else None
             if address == "any":
-                if field == "source":
-                    ret[target] = "any"
+                if is_source:
+                    ret["network"] = "any"
                 else:
                     ret["any"] = ""
             # rule with this firewall
-            elif allow_self and address == "(self)":
-                ret[target] = "(self)"
-            elif self.params["ipprotocol"] != "inet6" and self.pfsense.is_ipv4_address(address):
-                ret[target] = address + "/32"
+            elif is_source and address == "(self)":
+                ret["network"] = "(self)"
+            elif ipprotocol != "inet6" and self.pfsense.is_ipv4_address(address):
+                ret["network"] = address + "/32"
                 self.module.warn("Specifying an address without a CIDR prefix is depracated.  Please add /32 if you want a single host address")
-            elif self.params["ipprotocol"] != "inet4" and self.pfsense.is_ipv6_address(address):
-                ret[target] = address + "/128"
+            elif ipprotocol != "inet4" and self.pfsense.is_ipv6_address(address):
+                ret["network"] = address + "/128"
                 self.module.warn("Specifying an address without a CIDR prefix is depracated.  Please add /128 if you want a single host address")
-            elif self.params["ipprotocol"] != "inet6" and self.pfsense.is_ipv4_network(address, False):
+            elif ipprotocol != "inet6" and self.pfsense.is_ipv4_network(address, False):
                 (addr, bits) = self.pfsense.parse_ip_network(address, False, False)
-                ret[target] = addr + "/" + str(bits)
-            elif self.params["ipprotocol"] != "inet4" and self.pfsense.is_ipv6_network(address, False):
+                ret["network"] = addr + "/" + str(bits)
+            elif ipprotocol != "inet4" and self.pfsense.is_ipv6_network(address, False):
                 (addr, bits) = self.pfsense.parse_ip_network(address, False, False)
-                ret[target] = addr + "/" + str(bits)
+                ret["network"] = addr + "/" + str(bits)
             elif self.pfsense.find_alias(address, "host") is not None or self.pfsense.find_alias(address, "network") is not None:
-                ret[target] = address
+                ret["network"] = address
             else:
                 vip_address = self.pfsense.get_virtual_ip_address(address)
-                if vip_address and self.params["ipprotocol"] != "inet6" and self.pfsense.is_ipv4_address(vip_address):
-                    ret[target] = vip_address + "/32"
-                elif vip_address and self.params["ipprotocol"] != "inet" and self.pfsense.is_ipv6_address(vip_address):
-                    ret[target] = vip_address + "/128"
+                if vip_address and ipprotocol != "inet6" and self.pfsense.is_ipv4_address(vip_address):
+                    ret["network"] = vip_address + "/32"
+                elif vip_address and ipprotocol != "inet" and self.pfsense.is_ipv6_address(vip_address):
+                    ret["network"] = vip_address + "/128"
                 else:
-                    self.module.fail_json(msg="Cannot parse address %s, not %s network or alias" % (address, self.params["ipprotocol"]))
+                    self.module.fail_json(msg="Cannot parse address %s, not %s network or alias" % (address, ipprotocol))
 
         if ports is not None:
-            self._parse_ports(obj, ports, field_port, param)
+            self._parse_ports(obj, ports, "sourceport" if is_source else "dstport", param)
 
+        if invert:
+            ret["not"] = None
         obj[field] = ret
 
     def _parse_ports(self, obj, ports, field_port, param):
@@ -318,11 +328,6 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
             changed = True
 
         return (before, changed)
-
-    def _create_target(self):
-        """create the XML target_elt"""
-        target_elt = self.pfsense.new_element("rule")
-        return target_elt
 
     def _find_first_rule_idx(self):
         """find the XML first rule idx"""
