@@ -88,6 +88,9 @@ IPSEC_CREATE_DEFAULT = dict(
 REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 REDACTED_PREVIOUS = "(previous value)"
 
+# The secrets vpn_ipsec_phase1.php stores in a phase 1: the pre-shared key, and the PIN of a PKCS#11 token
+IPSEC_SECRET_FIELDS = ("pre-shared-key", "pkcs11pin")
+
 
 def p2o_ipsec_interface(self, name, params, obj):
     # Valid interfaces are physical, virtual IPs, and gateway groups
@@ -301,13 +304,14 @@ class PFSenseIpsecModule(PFSenseModuleBase):
     # run
     #
     def _run_post(self):
-        # The diff holds the stored phase 1. Ansible only hides the key given to this task: hide the stored one too, and
+        # The diff holds the stored phase 1. Ansible only hides the key given to this task: hide the stored secrets too, and
         # give the previous key another placeholder so that the diff still shows a change
         before, after = dict(self.diff["before"]), dict(self.diff["after"])
-        if before.get("pre-shared-key"):
-            before["pre-shared-key"] = REDACTED_PREVIOUS if after.get("pre-shared-key") and after["pre-shared-key"] != before["pre-shared-key"] else REDACTED
-        if after.get("pre-shared-key"):
-            after["pre-shared-key"] = REDACTED
+        for field in IPSEC_SECRET_FIELDS:
+            if before.get(field):
+                before[field] = REDACTED_PREVIOUS if after.get(field) and after[field] != before[field] else REDACTED
+            if after.get(field):
+                after[field] = REDACTED
         self.diff["before"], self.diff["after"] = before, after
 
     def _update(self):

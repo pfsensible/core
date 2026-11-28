@@ -7,6 +7,7 @@ __metaclass__ = type
 
 import pytest
 import sys
+import xml.etree.ElementTree as ET
 
 if sys.version_info < (2, 7):
     pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
@@ -363,6 +364,27 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
         self.assertNotIn("'1234'", repr(result))
         self.assertEqual(result["diff"]["before"]["pre-shared-key"], REDACTED)
         self.assertEqual(result["diff"]["after"]["pre-shared-key"], "")
+
+    def test_ipsec_diff_hides_pkcs11_pin(self):
+        """test that the diff hides the PIN of a PKCS#11 token"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        ET.SubElement(tree.find("ipsec/phase1[descr='test_tunnel']"), "pkcs11pin").text = "token-pin"
+        tree.write(self.tmp_file, encoding="utf-8")
+        ipsec = dict(
+            descr="test_tunnel",
+            interface="lan_100",
+            remote_gateway="1.2.4.8",
+            iketype="ikev2",
+            authentication_method="pre_shared_key",
+            preshared_key="1234",
+            lifetime=3600,
+        )
+        with set_module_args(self.args_from_var(ipsec, _ansible_diff=True)):
+            result = self.changed(True)
+        self.assertNotIn("token-pin", repr(result))
+        self.assertEqual(result["diff"]["before"]["pkcs11pin"], REDACTED)
+        self.assertEqual(result["diff"]["after"]["pkcs11pin"], REDACTED)
 
     def test_ipsec_duplicate_gw(self):
         """test using a duplicate gw"""
