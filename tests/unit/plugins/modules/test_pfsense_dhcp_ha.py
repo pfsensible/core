@@ -106,6 +106,31 @@ class TestPFSenseDHCPHAModule(TestPFSenseModule):
         result = self.run_module(changed=True, localport=8766, remoteport=8766, heartbeatdelay=5000, maxunackedclients=2)
         self.assertEqual(result["commands"], ["update dhcp_ha kea set localport='8766', remoteport='8766', heartbeatdelay='5000', maxunackedclients='2'"])
         self.assertEqual(self.stored()["heartbeatdelay"], "5000")
+        self.run_module(localport="8766", remoteport=" 8766", heartbeatdelay="05000", maxunackedclients=2)
+
+    def test_zero_is_kept(self):
+        self.write_config(kea=SYNCED)
+        self.run_module(changed=True, maxunackedclients=0, maxrejectedleaseupdates="0")
+        self.assertEqual(self.stored()["maxunackedclients"], "0")
+        self.assertEqual(self.stored()["maxrejectedleaseupdates"], "0")
+
+    def test_empty_timers_and_ports_remove_them(self):
+        timers = (
+            "<localport>8766</localport><remoteport>8766</remoteport><heartbeatdelay>5000</heartbeatdelay><maxresponsedelay>30000</maxresponsedelay>"
+            "<maxackdelay>30000</maxackdelay><maxunackedclients>2</maxunackedclients><maxrejectedleaseupdates>0</maxrejectedleaseupdates>"
+        )
+        self.write_config(kea=SYNCED.replace("</ha>", timers + "</ha>"))
+        params = dict(localport="", remoteport="", heartbeatdelay="", maxresponsedelay="", maxackdelay="", maxunackedclients="", maxrejectedleaseupdates="")
+        result = self.run_module(changed=True, **params)
+        self.assertEqual(
+            result["commands"],
+            [
+                "update dhcp_ha kea set localport=none, remoteport=none, heartbeatdelay=none, maxresponsedelay=none, maxackdelay=none, "
+                "maxunackedclients=none, maxrejectedleaseupdates=none"
+            ],
+        )
+        self.assertEqual(self.stored(), dict(enable="", role="standby", localip="192.168.4.2", remoteip="192.168.4.1", remotename="fw1"))
+        self.run_module(**params)
 
     def test_empty_localname_removes_it(self):
         self.write_config(kea=SYNCED.replace("<enable>", "<localname></localname><enable>"))
@@ -140,9 +165,12 @@ class TestPFSenseDHCPHAModule(TestPFSenseModule):
             ("remotename must be hostname-like", dict(remotename="-fw2")),
             ("localip must be a valid", dict(localip="192.168.4.300")),
             ("remoteip must be a valid", dict(remoteip="fw2")),
-            ("localport must be between", dict(localport=0)),
-            ("remoteport must be between", dict(remoteport=65536)),
-            ("heartbeatdelay must be 0 or more", dict(heartbeatdelay=-1)),
+            ("localport must be an integer between 1 and 65535", dict(localport=0)),
+            ("remoteport must be an integer between 1 and 65535", dict(remoteport=65536)),
+            ("localport must be an integer between 1 and 65535", dict(localport="http")),
+            ("heartbeatdelay must be an integer, 0 or more", dict(heartbeatdelay=-1)),
+            ("maxackdelay must be an integer, 0 or more", dict(maxackdelay="1.5")),
+            ("maxrejectedleaseupdates must be an integer, 0 or more", dict(maxrejectedleaseupdates=True)),
             ("remotename is required", dict(enable=True, localip="192.168.4.1", remoteip="192.168.4.2")),
             ("localip is required", dict(enable=True, remotename="fw2", remoteip="192.168.4.2")),
             ("scert is required with tls", dict(tls=True)),

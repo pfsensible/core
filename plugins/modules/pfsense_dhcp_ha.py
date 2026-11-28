@@ -56,8 +56,10 @@ options:
       - Required to enable high availability.
     type: str
   localport:
-    description: Port this node listens on for its peer. pfSense uses 8765, or 8766 for DHCPv6, when none is stored.
-    type: int
+    description:
+      - Port this node listens on for its peer, from 1 to 65535.
+      - pfSense uses 8765, or 8766 for DHCPv6, when none is stored. An empty string removes it.
+    type: str
   remotename:
     description:
       - Name of the peer, its local name.
@@ -69,32 +71,36 @@ options:
       - Required to enable high availability.
     type: str
   remoteport:
-    description: Port of the peer. pfSense uses 8765, or 8766 for DHCPv6, when none is stored.
-    type: int
+    description:
+      - Port of the peer, from 1 to 65535.
+      - pfSense uses 8765, or 8766 for DHCPv6, when none is stored. An empty string removes it.
+    type: str
   heartbeatdelay:
-    description: Time between two heartbeats, in milliseconds. pfSense uses 10000 when none is stored.
-    type: int
+    description:
+      - Time between two heartbeats, in milliseconds.
+      - pfSense uses 10000 when none is stored. An empty string removes it.
+    type: str
   maxresponsedelay:
     description:
       - Time without an answer from the peer after which it is deemed offline, in milliseconds.
-      - pfSense uses 60000 when none is stored.
-    type: int
+      - pfSense uses 60000 when none is stored. An empty string removes it.
+    type: str
   maxackdelay:
     description:
       - Time after which a client the peer did not answer counts as unacknowledged, in milliseconds.
-      - pfSense uses 60000 when none is stored.
-    type: int
+      - pfSense uses 60000 when none is stored. An empty string removes it.
+    type: str
   maxunackedclients:
     description:
       - Number of unacknowledged clients after which the peer is deemed offline. With V(0), it is deemed offline as soon as it stops
         answering.
-      - pfSense uses 0 when none is stored.
-    type: int
+      - pfSense uses 0 when none is stored. An empty string removes it.
+    type: str
   maxrejectedleaseupdates:
     description:
       - Number of lease updates the peer may reject before this node stops serving. V(0) means no limit.
-      - pfSense uses 10 when none is stored.
-    type: int
+      - pfSense uses 10 when none is stored. An empty string removes it.
+    type: str
   tls:
     description:
       - Encrypt the communication between the nodes with TLS.
@@ -137,6 +143,11 @@ EXAMPLES = r"""
     tls: true
     scert: DHCP HA
 
+- name: Go back to the default delays of pfSense
+  pfsensible.core.pfsense_dhcp_ha:
+    heartbeatdelay: ""
+    maxresponsedelay: ""
+
 - name: Disable the DHCPv6 high availability
   pfsensible.core.pfsense_dhcp_ha:
     ipprotocol: inet6
@@ -163,15 +174,15 @@ DHCP_HA_ARGUMENT_SPEC = dict(
     role=dict(type="str", choices=["primary", "standby"]),
     localname=dict(type="str"),
     localip=dict(type="str"),
-    localport=dict(type="int"),
+    localport=dict(type="str"),
     remotename=dict(type="str"),
     remoteip=dict(type="str"),
-    remoteport=dict(type="int"),
-    heartbeatdelay=dict(type="int"),
-    maxresponsedelay=dict(type="int"),
-    maxackdelay=dict(type="int"),
-    maxunackedclients=dict(type="int"),
-    maxrejectedleaseupdates=dict(type="int"),
+    remoteport=dict(type="str"),
+    heartbeatdelay=dict(type="str"),
+    maxresponsedelay=dict(type="str"),
+    maxackdelay=dict(type="str"),
+    maxunackedclients=dict(type="str"),
+    maxrejectedleaseupdates=dict(type="str"),
     tls=dict(type="bool"),
     scert=dict(type="str"),
     mutualtls=dict(type="bool"),
@@ -199,8 +210,11 @@ FIELDS = [
     "ccertref",
 ]
 BOOL_FIELDS = ["enable", "tls", "mutualtls"]
+PORT_FIELDS = ["localport", "remoteport"]
 INT_FIELDS = ["heartbeatdelay", "maxresponsedelay", "maxackdelay", "maxunackedclients", "maxrejectedleaseupdates"]
 CERT_FIELDS = dict(scert="scertref", ccert="ccertref")
+# The fields the page removes when they are empty: pfSense then uses its default
+OPTIONAL_FIELDS = ["localname"] + PORT_FIELDS + INT_FIELDS
 
 # is_domain() of /etc/inc/util.inc, which is_hostname() uses
 HOSTNAME_RE = re.compile(r"^(?:(?:[a-z_0-9]|[a-z_0-9][a-z_0-9\-]*[a-z_0-9])\.)*(?:[a-z_0-9]|[a-z_0-9][a-z_0-9\-]*[a-z_0-9\.])$", re.IGNORECASE)
@@ -276,14 +290,15 @@ class PFSenseDHCPHAModule(PFSenseModuleConfigBase):
             if address is not None and not (self.pfsense.is_ipv4_address(address) or self.pfsense.is_ipv6_address(address)):
                 self.module.fail_json(msg="{0} must be a valid IPv4 or IPv6 address".format(field))
 
-        for field in ["localport", "remoteport"]:
-            port = params.get(field)
-            if port is not None and not 1 <= port <= 65535:
-                self.module.fail_json(msg="{0} must be between 1 and 65535".format(field))
-
-        for field in INT_FIELDS:
-            if params.get(field) is not None and params[field] < 0:
-                self.module.fail_json(msg="{0} must be 0 or more".format(field))
+        for field in PORT_FIELDS + INT_FIELDS:
+            value = (params.get(field) or "").strip()
+            if not value:
+                continue
+            number = int(value) if re.fullmatch(r"[0-9]+", value) else None
+            if field in PORT_FIELDS and (number is None or not 1 <= number <= 65535):
+                self.module.fail_json(msg="{0} must be an integer between 1 and 65535".format(field))
+            if number is None:
+                self.module.fail_json(msg="{0} must be an integer, 0 or more".format(field))
 
         if params.get("enable") is not False and self._wanted("enable") is not None:
             for field in ["localip", "remotename", "remoteip"]:
@@ -308,13 +323,17 @@ class PFSenseDHCPHAModule(PFSenseModuleConfigBase):
             if self.params.get(param) is not None:
                 obj[field] = self._certref(self.params[param], param)
 
+        for field in PORT_FIELDS + INT_FIELDS:
+            if (self.params.get(field) or "").strip():
+                obj[field] = str(int(self.params[field]))
+
         for field in self._get_params_to_remove():
             obj.pop(field, None)
 
         return obj
 
     def _get_params_to_remove(self):
-        """the fields the web GUI removes along with an option"""
+        """the fields the web GUI removes along with an option, or when they are empty"""
         to_remove = super(PFSenseDHCPHAModule, self)._get_params_to_remove()
         if self.params.get("enable") is False:
             to_remove.append("role")
@@ -322,8 +341,7 @@ class PFSenseDHCPHAModule(PFSenseModuleConfigBase):
             to_remove += ["scertref", "mutualtls", "ccertref"]
         if self.params.get("mutualtls") is False:
             to_remove.append("ccertref")
-        if self.params.get("localname") is not None and not self.params["localname"].strip():
-            to_remove.append("localname")
+        to_remove += [field for field in OPTIONAL_FIELDS if self.params.get(field) is not None and not self.params[field].strip()]
         return to_remove
 
     def run(self, params):
