@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_openvpn_server
+from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_server import OPENVPN_NETBIOS_FIELDS
 from .pfsense_module import TestPFSenseModule, load_fixture
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import AnsibleExitJson, set_module_args
@@ -418,6 +419,122 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         """test updating network of a OpenVPN server"""
         obj = dict(name="ovpns2", mode="p2p_tls", ca="OpenVPN CA", local_port=1195, tls=TLSKEY, tls_type="auth", tunnel_network="10.10.10.10/24")
         self.do_module_test(obj, command="update openvpn_server 'ovpns2' set ")
+
+    def run_ovpns2_with(self, changed, **params):
+        """ovpns2 as the fixture has it, with more parameters; a change is run a second time, which changes nothing"""
+        obj = dict(name="ovpns2", mode="p2p_tls", ca="OpenVPN CA", local_port=1195, tls=TLSKEY, tls_type="auth", **params)
+        with set_module_args(obj):
+            result = self.execute_module(changed=changed)
+            if changed:
+                self.changed(False)
+        return result
+
+    def fail_ovpns2_with(self, msg, **params):
+        """ovpns2 as the fixture has it, with more parameters that fail"""
+        obj = dict(name="ovpns2", mode="p2p_tls", ca="OpenVPN CA", local_port=1195, tls=TLSKEY, tls_type="auth", **params)
+        self.do_module_test(obj, failed=True, msg=msg)
+
+    def test_openvpn_server_duplicate_cn(self):
+        """duplicate_cn is stored as an empty element, as the web GUI does, with the connection limit"""
+        obj = dict(name="ovpns3", mode="server_tls", ca="OpenVPN CA", local_port=1196, duplicate_cn=True, connlimit=2)
+        with set_module_args(obj):
+            result = self.execute_module(changed=True)
+            self.changed(False)
+        self.assertEqual(result["diff"]["after"]["duplicate_cn"], "")
+        self.assertEqual(self.stored("ovpns3", "duplicate_cn"), "")
+        self.assertEqual(self.stored("ovpns3", "connlimit"), "2")
+
+        # Disabled: the element is removed, and the limit, which openvpn.inc then ignores, is left as it is
+        del obj["connlimit"]
+        obj["duplicate_cn"] = False
+        with set_module_args(obj):
+            self.changed(True)
+            self.changed(False)
+        self.assertIsNone(self.stored("ovpns3", "duplicate_cn"))
+        self.assertEqual(self.stored("ovpns3", "connlimit"), "2")
+
+    def test_openvpn_server_duplicate_cn_unchanged(self):
+        """a duplicate connection setting of the web GUI is left as it is when the options are not given"""
+        self.ovpns2_bind = self.OVPNS2_BIND + "                        <duplicate_cn></duplicate_cn>\n                        <connlimit></connlimit>\n"
+        self.run_ovpns2_with(False)
+        self.run_ovpns2_with(False, duplicate_cn=True)
+        self.run_ovpns2_with(True, duplicate_cn=False)
+        self.assertIsNone(self.stored("ovpns2", "duplicate_cn"))
+
+    def test_openvpn_server_connlimit_invalid(self):
+        """the limit needs duplicate_cn, as in the web GUI, and cannot be negative"""
+        self.fail_ovpns2_with("connlimit requires duplicate_cn.", connlimit=2)
+        self.fail_ovpns2_with("connlimit requires duplicate_cn.", connlimit=2, duplicate_cn=False)
+        self.fail_ovpns2_with("connlimit must be 0 or more.", connlimit=-1, duplicate_cn=True)
+
+    def test_openvpn_server_netbios_enable(self):
+        """the NetBIOS options are stored as the web GUI does: node type by number, both servers of a list"""
+        result = self.run_ovpns2_with(True, netbios_enable=True, netbios_ntype="h-node", netbios_scope="corp", wins_server1="10.0.0.1")
+        after = result["diff"]["after"]
+        self.assertEqual(
+            [after.get(field) for field in ("netbios_enable", "netbios_ntype", "netbios_scope", "wins_server1", "wins_server2")],
+            ["yes", "8", "corp", "10.0.0.1", ""],
+        )
+        self.assertNotIn("nbdd_server1", after)
+        self.assertNotIn("nbdd_server2", after)
+
+        # Options that are not given are cleared
+        result = self.run_ovpns2_with(True, netbios_enable=True, nbdd_server2="2001:db8::1")
+        after = result["diff"]["after"]
+        self.assertEqual(
+            [after.get(field) for field in ("netbios_enable", "netbios_ntype", "netbios_scope", "nbdd_server1", "nbdd_server2")],
+            ["yes", "0", "", "", "2001:db8::1"],
+        )
+        self.assertNotIn("wins_server1", after)
+        self.assertNotIn("wins_server2", after)
+
+    def test_openvpn_server_netbios_disable(self):
+        """disabling NetBIOS keeps an empty netbios_enable, as the web GUI does, and removes the NetBIOS options"""
+        self.ovpns2_bind = self.OVPNS2_BIND + "                        <wins_server1>10.0.0.1</wins_server1>\n"
+        result = self.run_ovpns2_with(True, netbios_enable=False)
+        self.assertEqual(result["diff"]["before"]["netbios_ntype"], "0")
+        self.assertEqual(result["diff"]["after"]["netbios_enable"], "")
+        for field in OPENVPN_NETBIOS_FIELDS:
+            self.assertNotIn(field, result["diff"]["after"])
+
+        # A server with NetBIOS enabled
+        obj = dict(name="ovpns3", mode="server_tls", ca="OpenVPN CA", local_port=1196, netbios_enable=True, netbios_ntype="b-node")
+        with set_module_args(obj):
+            self.execute_module(changed=True)
+        self.assertEqual(self.stored("ovpns3", "netbios_enable"), "yes")
+        self.assertEqual(self.stored("ovpns3", "netbios_ntype"), "1")
+        obj = dict(name="ovpns3", mode="server_tls", ca="OpenVPN CA", local_port=1196, netbios_enable=False)
+        with set_module_args(obj):
+            self.changed(True)
+            self.changed(False)
+        self.assertEqual(self.stored("ovpns3", "netbios_enable"), "")
+        self.assertIsNone(self.stored("ovpns3", "netbios_ntype"))
+
+    def test_openvpn_server_netbios_unchanged(self):
+        """the NetBIOS settings are left as they are when netbios_enable is not given"""
+        self.ovpns2_bind = self.OVPNS2_BIND + "                        <wins_server1>10.0.0.1</wins_server1>\n"
+        self.run_ovpns2_with(False)
+        self.assertEqual(self.stored("ovpns2", "wins_server1"), "10.0.0.1")
+
+    def test_openvpn_server_netbios_invalid(self):
+        """the NetBIOS options need netbios_enable, and the servers must be IP addresses, as in the web GUI"""
+        self.fail_ovpns2_with("netbios_ntype requires netbios_enable.", netbios_ntype="b-node")
+        self.fail_ovpns2_with("netbios_scope, wins_server1 requires netbios_enable.", netbios_enable=False, netbios_scope="corp", wins_server1="10.0.0.1")
+        self.fail_ovpns2_with("wins_server2 must be an IP address.", netbios_enable=True, wins_server2="wins.example.com")
+        self.fail_ovpns2_with("nbdd_server1 must be an IP address.", netbios_enable=True, nbdd_server1="10.0.0.256")
+        # Empty values are not settings
+        self.run_ovpns2_with(True, netbios_enable=False, netbios_scope="", wins_server1="")
+
+    def test_openvpn_server_engine_removed(self):
+        """from pfSense CE 2.8.0 and Plus 24.03, the obsolete engine field is removed when a server is updated"""
+        for version, removed in (("2.8.0", True), ("2.8.1", True), ("24.03", True), ("26.07", True), ("2.7.2", False), ("23.09.1", False)):
+            with self.subTest(version=version):
+                self.get_version.return_value = version
+                # On older versions, the server is left unchanged
+                result = self.run_ovpns2_with(removed)
+                if removed:
+                    self.assertEqual(result["diff"]["before"]["engine"], "none")
+                    self.assertEqual(result["diff"]["after"], {key: value for key, value in result["diff"]["before"].items() if key != "engine"})
 
     ##############
     # misc

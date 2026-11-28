@@ -54,6 +54,8 @@ OPENVPN_SERVER_ARGUMENT_SPEC = dict(
     gwredir=dict(default=False, required=False, type="bool"),
     gwredir6=dict(default=False, required=False, type="bool"),
     maxclients=dict(default=None, required=False, type="int"),
+    duplicate_cn=dict(required=False, type="bool"),
+    connlimit=dict(required=False, type="int"),
     allow_compression=dict(default="no", required=False, choices=["no", "asym", "yes"]),
     compression=dict(default="", required=False, choices=["", "none", "stub", "stub-v2", "lz4", "lz4-v2", "lzo", "noadapt", "adaptive", "yes", "no"]),
     compression_push=dict(default=False, required=False, type="bool"),
@@ -71,10 +73,24 @@ OPENVPN_SERVER_ARGUMENT_SPEC = dict(
     dns_server3=dict(default="", required=False, type="str"),
     dns_server4=dict(default="", required=False, type="str"),
     push_register_dns=dict(default=False, required=False, type="bool"),
+    netbios_enable=dict(required=False, type="bool"),
+    netbios_ntype=dict(required=False, choices=["none", "b-node", "p-node", "m-node", "h-node"]),
+    netbios_scope=dict(required=False, type="str"),
+    wins_server1=dict(required=False, type="str"),
+    wins_server2=dict(required=False, type="str"),
+    nbdd_server1=dict(required=False, type="str"),
+    nbdd_server2=dict(required=False, type="str"),
     username_as_common_name=dict(default=False, required=False, type="bool"),
     create_gw=dict(default="both", required=False, type="str", choices=["both", "v4only", "v6only"]),
     verbosity_level=dict(default=1, required=False, type="int"),
 )
+
+# The NetBIOS node types of the web GUI ($netbios_nodetypes in guiconfig.inc), stored by number
+OPENVPN_NETBIOS_NODE_TYPES = {"none": "0", "b-node": "1", "p-node": "2", "m-node": "4", "h-node": "8"}
+
+# The NetBIOS options, stored only while NetBIOS is enabled
+OPENVPN_NETBIOS_SERVERS = ["wins_server1", "wins_server2", "nbdd_server1", "nbdd_server2"]
+OPENVPN_NETBIOS_FIELDS = ["netbios_ntype", "netbios_scope"] + OPENVPN_NETBIOS_SERVERS
 
 OPENVPN_SERVER_REQUIRED_IF = [
     ["state", "present", ["mode"]],
@@ -158,6 +174,10 @@ class PFSenseOpenVPNServerModule(PFSenseModuleBase):
             obj["protocol"] = self.params["protocol"]
             obj["local_port"] = str(self.params["local_port"])
             self._get_ansible_param(obj, "maxclients")
+            # The web GUI stores <duplicate_cn/>
+            self._get_ansible_param_bool(obj, "duplicate_cn", value="")
+            self._get_ansible_param(obj, "connlimit")
+            self._netbios_to_obj(obj)
             obj["verbosity_level"] = str(self.params["verbosity_level"])
             obj["data_ciphers_fallback"] = self.params["data_ciphers_fallback"]
             obj["data_ciphers"] = ",".join(self.params["data_ciphers"])
@@ -242,6 +262,22 @@ class PFSenseOpenVPNServerModule(PFSenseModuleBase):
 
         return obj
 
+    def _netbios_to_obj(self, obj):
+        """set the NetBIOS options into obj as vpn_openvpn_server.php stores them"""
+        params = self.params
+        if params["netbios_enable"] is None:
+            return
+        # yes, or an empty element, and the NetBIOS options only while NetBIOS is enabled
+        obj["netbios_enable"] = "yes" if params["netbios_enable"] else ""
+        if params["netbios_enable"]:
+            obj["netbios_ntype"] = OPENVPN_NETBIOS_NODE_TYPES[params["netbios_ntype"] or "none"]
+            obj["netbios_scope"] = params["netbios_scope"] or ""
+            # Both servers of a list when one is set, as the page does when its checkbox is ticked
+            for servers in ("wins_server", "nbdd_server"):
+                if params[servers + "1"] or params[servers + "2"]:
+                    obj[servers + "1"] = params[servers + "1"] or ""
+                    obj[servers + "2"] = params[servers + "2"] or ""
+
     def _validate_params(self):
         """do some extra checks on input parameters"""
         # A key given as text is encoded below. Ansible hides it only as the task gives it: leave the module arguments as they are.
@@ -256,6 +292,21 @@ class PFSenseOpenVPNServerModule(PFSenseModuleBase):
         # tls is not valid for p2p_shared_key
         if params["mode"] == "p2p_shared_key" and params["tls"] is not None:
             self.module.fail_json(msg="tls parameter is not valied with p2p_shared_key mode.")
+
+        # The web GUI shows the Duplicate Connection Limit with Duplicate Connection only, and openvpn.inc only uses it then
+        if params["connlimit"] is not None:
+            if not params["duplicate_cn"]:
+                self.module.fail_json(msg="connlimit requires duplicate_cn.")
+            if params["connlimit"] < 0:
+                self.module.fail_json(msg="connlimit must be 0 or more.")
+
+        # The web GUI shows the NetBIOS options when NetBIOS is enabled only
+        netbios_options = [param for param in OPENVPN_NETBIOS_FIELDS if params[param]]
+        if netbios_options and not params["netbios_enable"]:
+            self.module.fail_json(msg="{0} requires netbios_enable.".format(", ".join(netbios_options)))
+        for param in OPENVPN_NETBIOS_SERVERS:
+            if params[param] and not self.pfsense.is_ipv4_address(params[param]) and not self.pfsense.is_ipv6_address(params[param]):
+                self.module.fail_json(msg="{0} must be an IP address.".format(param))
 
         # check tunnel_networks - can be network alias or non-strict IP CIDR network
         self.pfsense.validate_openvpn_tunnel_network(params.get("tunnel_network"), "ipv4")
@@ -348,6 +399,13 @@ class PFSenseOpenVPNServerModule(PFSenseModuleBase):
         for param in ["disable", "push_register_dns", "remote_cert_tls"]:
             if not self.params[param]:
                 params_to_remove.append(param)
+        if self.params["duplicate_cn"] is False:
+            params_to_remove.append("duplicate_cn")
+        if self.params["netbios_enable"] is not None:
+            params_to_remove.extend(OPENVPN_NETBIOS_FIELDS)
+        # The web GUI stopped storing the hardware crypto engine with pfSense CE 2.8.0 and Plus 24.03, and openvpn.inc no longer reads it
+        if self.pfsense.is_version([2, 8, 0]) or self.pfsense.is_version([24, 3]):
+            params_to_remove.append("engine")
 
         return params_to_remove
 

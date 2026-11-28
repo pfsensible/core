@@ -215,6 +215,18 @@ options:
         description: The maximum number of clients allowed to concurrently connect to this server.
         default: null
         type: int
+      duplicate_cn:
+        description:
+        - Duplicate Connection. Allow the same user, identified by the username or the certificate, to connect several times at once.
+        - OpenVPN does not use it in p2p_shared_key mode.
+        - When not set, the current setting is left unchanged.
+        type: bool
+      connlimit:
+        description:
+        - Duplicate Connection Limit. The number of connections at once from the same user, V(0) for no limit.
+        - Requires O(aggregated_openvpn_servers[].duplicate_cn=true), as the web GUI only shows this field with Duplicate Connection.
+        - When not set, the current setting is left unchanged.
+        type: int
       allow_compression:
         description:
         - Allow compression to be used with this VPN instance.
@@ -340,6 +352,47 @@ options:
         description: Push DNS.
         type: bool
         default: false
+      netbios_enable:
+        description:
+        - Enable NetBIOS over TCP/IP.
+        - The web GUI stores the NetBIOS options only while NetBIOS is enabled. When V(true), the NetBIOS options that are not given
+          are cleared. When V(false), they are removed.
+        - When not set, the NetBIOS settings are left unchanged.
+        type: bool
+      netbios_ntype:
+        description:
+        - 'NetBIOS Node Type. Possible options: b-node (broadcasts), p-node (point-to-point name queries to a WINS server),'
+        - m-node (broadcast then query name server), and h-node (query name server, then broadcast).
+        - V(none) when NetBIOS is enabled and this option is not given. Requires O(aggregated_openvpn_servers[].netbios_enable=true).
+        choices:
+        - none
+        - b-node
+        - p-node
+        - m-node
+        - h-node
+        type: str
+      netbios_scope:
+        description:
+        - NetBIOS Scope ID. Requires O(aggregated_openvpn_servers[].netbios_enable=true).
+        type: str
+      wins_server1:
+        description:
+        - WINS server 1 given to the clients, an IP address. Requires O(aggregated_openvpn_servers[].netbios_enable=true).
+        type: str
+      wins_server2:
+        description:
+        - WINS server 2 given to the clients, an IP address. Requires O(aggregated_openvpn_servers[].netbios_enable=true).
+        type: str
+      nbdd_server1:
+        description:
+        - NetBIOS over TCP/IP Datagram Distribution server 1 given to the clients, an IP address.
+        - Requires O(aggregated_openvpn_servers[].netbios_enable=true).
+        type: str
+      nbdd_server2:
+        description:
+        - NetBIOS over TCP/IP Datagram Distribution server 2 given to the clients, an IP address.
+        - Requires O(aggregated_openvpn_servers[].netbios_enable=true).
+        type: str
       create_gw:
         description: Which gateway types to create.
         default: both
