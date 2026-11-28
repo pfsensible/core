@@ -25,7 +25,7 @@ OPENVPN_CLIENT_ARGUMENT_SPEC = dict(
     server_port=dict(default=1194, required=False, type="int"),
     protocol=dict(default="UDP4", required=False, choices=["UDP4", "TCP4"]),
     dev_mode=dict(default="tun", required=False, choices=["tun", "tap"]),
-    tls=dict(required=False, type="str"),
+    tls=dict(required=False, type="str", no_log=True),
     tls_type=dict(default="auth", required=False, choices=["auth", "crypt"]),
     ca=dict(required=False, type="str"),
     crl=dict(required=False, type="str"),
@@ -85,6 +85,8 @@ OPENVPN_CLIENT_PHP_COMMAND_DEL = """
 require_once('openvpn.inc');
 openvpn_delete('client', array('vpnid' => '{vpnid}'));
 """
+
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 
 
 class PFSenseOpenVPNClientModule(PFSenseModuleBase):
@@ -225,7 +227,7 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
                     if not re.search(
                         "^-----BEGIN OpenVPN Static key V1-----.*-----END OpenVPN Static key V1-----$", key_decoded, flags=re.MULTILINE | re.DOTALL
                     ):
-                        self.module.fail_json(msg="Could not recognize {0} key format: {1}".format(param, key_decoded))
+                        self.module.fail_json(msg="Could not recognize {0} key format".format(param))
 
     def _nextvpnid(self):
         """find next available vpnid"""
@@ -309,6 +311,13 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
         super(PFSenseOpenVPNClientModule, self)._remove()
         if self.target_elt is not None:
             self.result["vpnid"] = int(self.diff["before"]["vpnid"])
+
+    def _run_post(self):
+        # Ansible hides only the keys given to the task, as given. The diff holds the stored keys, base64 encoded.
+        for side in ("before", "after"):
+            snapshot = self.diff[side]
+            if isinstance(snapshot, dict):
+                self.diff[side] = {key: REDACTED if key in ("shared_key", "tls") and value else value for key, value in snapshot.items()}
 
     def _update(self):
         """make the target pfsense reload"""

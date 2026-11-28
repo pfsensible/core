@@ -25,7 +25,7 @@ OPENVPN_SERVER_ARGUMENT_SPEC = dict(
     local_port=dict(default=1194, required=False, type="int"),
     protocol=dict(default="UDP4", required=False, choices=["UDP4", "TCP4"]),
     dev_mode=dict(default="tun", required=False, choices=["tun", "tap"]),
-    tls=dict(required=False, type="str"),
+    tls=dict(required=False, type="str", no_log=True),
     tls_type=dict(default="auth", required=False, choices=["auth", "crypt"]),
     ca=dict(required=False, type="str"),
     crl=dict(required=False, type="str"),
@@ -107,6 +107,8 @@ openvpn_delete('server', array('vpnid' => '{vpnid}'));
 # Define the line endings in bytes for binary mode
 UNIX_LINE_ENDING = b"\n"
 WINDOWS_LINE_ENDING = b"\r\n"
+
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 
 
 class PFSenseOpenVPNServerModule(PFSenseModuleBase):
@@ -280,7 +282,7 @@ class PFSenseOpenVPNServerModule(PFSenseModuleBase):
                     if not re.search(
                         "^-----BEGIN OpenVPN Static key V1-----.*-----END OpenVPN Static key V1-----$", key_decoded, flags=re.MULTILINE | re.DOTALL
                     ):
-                        self.module.fail_json(msg="Could not recognize {0} key format: {1}".format(param, key_decoded))
+                        self.module.fail_json(msg="Could not recognize {0} key format".format(param))
 
     def _openvpn_port_used(self, protocol, interface, port, vpnid=0):
         for elt in self.root_elt.findall("*[local_port]"):
@@ -407,6 +409,13 @@ class PFSenseOpenVPNServerModule(PFSenseModuleBase):
             )
 
         self.result["vpnid"] = int(self.diff["before"]["vpnid"])
+
+    def _run_post(self):
+        # Ansible hides only the keys given to the task, as given. The diff holds the stored keys, base64 encoded.
+        for side in ("before", "after"):
+            snapshot = self.diff[side]
+            if isinstance(snapshot, dict):
+                self.diff[side] = {key: REDACTED if key in ("shared_key", "tls") and value else value for key, value in snapshot.items()}
 
     def _update(self):
         """make the target pfsense reload"""

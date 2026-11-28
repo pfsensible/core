@@ -8,6 +8,7 @@ __metaclass__ = type
 import base64
 import pytest
 import sys
+import xml.etree.ElementTree as ET
 
 if sys.version_info < (2, 7):
     pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
@@ -42,6 +43,10 @@ TLSKEY = (
     "OTI2OTE3NWQKNzZiZjdhOWI1ZmM3NDAyNmE3MTVkNGVmODVkYzY2Y2UKMWE5MWQwNjNhODIwZDY4MTc0ODlmYjJkZjNmYzY2MmMKMmU2OWZiMzNiMzM5MjdjYjUyNThkZDQ4M2NkNDE0Y2QKMDJhZWE3Z"
     "jA3MmNhZmEwOTY5Yjg5NWVjYzNiYmExNGQKLS0tLS1FTkQgT3BlblZQTiBTdGF0aWMga2V5IFYxLS0tLS0K"
 )
+
+OTHER_TLSKEY = base64.b64encode(b"-----BEGIN OpenVPN Static key V1-----\n0123456789abcdef\n-----END OpenVPN Static key V1-----\n").decode()
+
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 
 
 class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
@@ -100,6 +105,10 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         data = data.replace("<if>re1</if>", "<if>re1</if><descr>LAN</descr>")
         with open(self.tmp_file, "w") as config:
             config.write(data)
+
+    def stored(self, name, field):
+        """a field of a server, as config.xml holds it"""
+        return ET.parse(self.tmp_file).getroot().find("openvpn/openvpn-server[description='{0}']".format(name)).findtext(field)
 
     def run_ovpns2(self, interface, changed):
         """ovpns2 as the fixture has it, on the given interface"""
@@ -314,6 +323,46 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         """test deletion of a OpenVPN server"""
         obj = dict(name="ovpns2")
         self.do_module_test(obj, command="delete openvpn_server 'ovpns2'", delete=True)
+
+    def test_openvpn_server_keys_no_log(self):
+        """Ansible hides the keys given to the task"""
+        self.assertTrue(pfsense_openvpn_server.OPENVPN_SERVER_ARGUMENT_SPEC["tls"]["no_log"])
+        self.assertTrue(pfsense_openvpn_server.OPENVPN_SERVER_ARGUMENT_SPEC["shared_key"]["no_log"])
+
+    def test_openvpn_server_diff_hides_keys(self):
+        """the diff hides the stored keys: the one replaced, the one given base64 encoded, and the shared key"""
+        obj = dict(name="ovpns2", mode="p2p_tls", ca="OpenVPN CA", local_port=1195, tls=OTHER_TLSKEY, tls_type="auth")
+        with set_module_args(obj):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["diff"]["before"]["tls"], REDACTED)
+        self.assertEqual(result["diff"]["after"]["tls"], REDACTED)
+        self.assertEqual(self.stored("ovpns2", "tls"), OTHER_TLSKEY)
+
+        obj = dict(name="ovpns3", mode="p2p_shared_key", shared_key=TLSKEY, local_port=1196)
+        with set_module_args(obj):
+            result = self.execute_module(changed=True)
+            self.assertEqual(result["diff"]["after"]["shared_key"], REDACTED)
+            result = self.changed(False)
+        self.assertEqual(result["diff"]["before"]["shared_key"], REDACTED)
+        self.assertEqual(result["diff"]["after"]["shared_key"], REDACTED)
+
+        with set_module_args(dict(name="ovpns2", state="absent")):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["diff"]["before"]["tls"], REDACTED)
+
+    def test_openvpn_server_generated_key_returned(self):
+        """a generated key is returned, and hidden in the diff"""
+        obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, tls="generate")
+        with set_module_args(obj):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["tls"], TLSKEY)
+        self.assertEqual(result["diff"]["after"]["tls"], REDACTED)
+        self.assertEqual(self.stored("ovpns3", "tls"), TLSKEY)
+
+    def test_openvpn_server_invalid_key_not_shown(self):
+        """the message for a key that is not recognized does not show the key"""
+        obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, tls=base64.b64encode(b"not a key").decode())
+        self.do_module_test(obj, failed=True, msg="Could not recognize tls key format")
 
     def test_openvpn_server_update_noop(self):
         """test not updating a OpenVPN server"""

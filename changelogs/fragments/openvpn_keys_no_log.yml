@@ -1,0 +1,6 @@
+bugfixes:
+  - >-
+    pfsense_openvpn_server, pfsense_openvpn_client - ``tls`` is now a ``no_log`` option, and the diff hides the stored
+    ``tls`` and ``shared_key`` keys. Ansible could not hide them there, since config.xml holds them base64 encoded, and
+    the diff also held a key that a change replaced. A key that is not recognized is no longer shown in the error message.
+    A generated key is still returned, and its documentation now says to set ``no_log`` on the task.

@@ -4,10 +4,15 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import base64
+
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_openvpn_client
 from .pfsense_module import TestPFSenseModule
+
+KEY = base64.b64encode(b"-----BEGIN OpenVPN Static key V1-----\n0123456789abcdef\n-----END OpenVPN Static key V1-----\n").decode()
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 
 
 class TestPFSenseOpenVPNClientModule(TestPFSenseModule):
@@ -48,6 +53,21 @@ class TestPFSenseOpenVPNClientModule(TestPFSenseModule):
             self.assertEqual(result["diff"]["after"]["interface"], "wan")
             self.assertEqual(result["diff"]["after"]["ipaddr"], "")
             self.changed(False)
+
+    def test_openvpn_client_keys_hidden(self):
+        """Ansible hides the keys given to the task, and the diff the stored ones"""
+        self.assertTrue(pfsense_openvpn_client.OPENVPN_CLIENT_ARGUMENT_SPEC["tls"]["no_log"])
+        self.assertTrue(pfsense_openvpn_client.OPENVPN_CLIENT_ARGUMENT_SPEC["shared_key"]["no_log"])
+        for obj, key in (
+            (dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", tls=KEY, data_ciphers=["AES-256-GCM"]), "tls"),
+            (dict(name="c1", mode="p2p_shared_key", shared_key=KEY, server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"]), "shared_key"),
+        ):
+            with self.subTest(key=key), set_module_args(obj):
+                result = self.execute_module(changed=True)
+                self.assertEqual(result["diff"]["after"][key], REDACTED)
+                result = self.changed(False)
+                self.assertEqual(result["diff"]["before"][key], REDACTED)
+                self.assertEqual(result["diff"]["after"][key], REDACTED)
 
     def test_openvpn_client_vip_prefix(self):
         """vip: and a VIP's address, as pfsense_ipsec takes it"""
