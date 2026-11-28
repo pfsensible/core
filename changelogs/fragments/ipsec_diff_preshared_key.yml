@@ -1,0 +1,4 @@
+bugfixes:
+  - pfsense_ipsec - the diff showed the stored pre-shared key of the phase 1, which Ansible does not hide when the task gives
+    another key or uses certificates. The diff now shows a placeholder instead of the key, and a different one for the
+    previous key when it changes.
