@@ -3,6 +3,7 @@ bugfixes:
     pfsense_openvpn_server, pfsense_openvpn_client - ``disable`` is stored as an empty element, as the web GUI does, and
     an instance that is disabled already, by the web GUI or by an earlier version, is no longer rewritten.
   - pfsense_openvpn_client - ``disable=false`` now enables a disabled client. The ``disable`` element was left in place.
+breaking_changes:
   - >-
-    pfsense_openvpn_server, pfsense_openvpn_client - an instance whose interface (ovpnsN or ovpncN) is assigned can no
-    longer be disabled, as in the web GUI.
+    pfsense_openvpn_server, pfsense_openvpn_client - disabling an instance whose interface (ovpnsN or ovpncN) is assigned
+    now fails, as in the web GUI.
