@@ -302,6 +302,27 @@ options:
     required: false
     type: int
     version_added: 0.8.0
+  maximumfrags:
+    description: >
+      Firewall Maximum Fragment Entries (System > Advanced > Firewall & NAT): the maximum number of packet fragments to hold for reassembly by scrub rules.
+      V(0) removes the setting, and pfSense then uses its default, 5000.
+    required: false
+    type: int
+    version_added: 0.8.0
+  aliasesresolveinterval:
+    description: >
+      Aliases Hostnames Resolve Interval (System > Advanced > Firewall & NAT): the interval, in seconds, at which the hostnames configured on aliases are
+      resolved. V(0) removes the setting, and pfSense then uses its default, 300.
+    required: false
+    type: int
+    version_added: 0.8.0
+  reflectiontimeout:
+    description: >
+      Reflection Timeout (System > Advanced > Firewall & NAT), in seconds. It only applies to reflection on port forwards in NAT + proxy mode.
+      V(0) removes the setting, and pfSense then uses its default, 2000.
+    required: false
+    type: int
+    version_added: 0.8.0
 """
 
 EXAMPLES = """
@@ -419,6 +440,9 @@ SETUP_ARGUMENT_SPEC = dict(
     althostnames=dict(required=False, type="list", elements="str"),
     ipv6allow=dict(required=False, type="bool"),
     maximumstates=dict(required=False, type="int"),
+    maximumfrags=dict(required=False, type="int"),
+    aliasesresolveinterval=dict(required=False, type="int"),
+    reflectiontimeout=dict(required=False, type="int"),
 )
 
 
@@ -497,6 +521,14 @@ SETUP_BOOL_VALUES = dict(
 )
 
 POWERD_PARAMS = ("powerd_enable", "powerd_ac_mode", "powerd_battery_mode", "powerd_normal_mode")
+
+# The Firewall & NAT values, which take 0 to remove the setting, with their labels on the page
+FIREWALL_VALUES = dict(
+    maximumstates="Firewall Maximum States",
+    maximumfrags="Firewall Maximum Fragment Entries",
+    aliasesresolveinterval="Aliases Hostnames Resolve Interval",
+    reflectiontimeout="Reflection Timeout",
+)
 
 # The login protection values, which take 0 to remove the setting
 SSHGUARD_VALUES = ("sshguard_threshold", "sshguard_blocktime", "sshguard_detection_time")
@@ -619,7 +651,7 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
         # As the web GUI does, no value removes the setting
         if self.params.get("althostnames") == []:
             webgui.pop("althostnames", None)
-        for param in ("maximumstates",) + SSHGUARD_VALUES:
+        for param in tuple(FIREWALL_VALUES) + SSHGUARD_VALUES:
             if self.params.get(param) == 0:
                 obj.pop(param, None)
                 self.params_to_delete.append(param)
@@ -651,8 +683,9 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
                 if not (self.pfsense.is_ipv4_address(althostname) or self.pfsense.is_ipv6_address(althostname)):
                     self._validate_hostname(althostname, "alternate hostname {0}".format(althostname))
 
-        if params.get("maximumstates") is not None and params["maximumstates"] < 0:
-            self.module.fail_json(msg="The Firewall Maximum States value must be 0 or more.")
+        for param, label in FIREWALL_VALUES.items():
+            if params.get(param) is not None and params[param] < 0:
+                self.module.fail_json(msg="The {0} value must be 0 or more.".format(label))
 
         # The web form takes a multiple of 10, 10 or more (min 10, step 10)
         for param in SSHGUARD_VALUES:
@@ -811,6 +844,10 @@ load_thermal_hardware();"""
             cmd += "prefer_ipv4_or_ipv6();\n"
         if self.obj.get("maximumstates") != self.diff["before"].get("maximumstates"):
             cmd += "setup_loader_settings();\n"
+        # The page kills filterdns when the alias resolve interval changes: the filter reload restarts it with the new
+        # interval. The fragment limit and the reflection timeout need only the filter reload.
+        if self.obj.get("aliasesresolveinterval") != self.diff["before"].get("aliasesresolveinterval"):
+            cmd += "if (isvalidpid(g_get('varrun_path') . '/filterdns.pid')) {\n    killbypid(g_get('varrun_path') . '/filterdns.pid');\n}\n"
 
         cmd += "$retval |= filter_configure();\n"
 
@@ -896,6 +933,9 @@ load_thermal_hardware();"""
         values += self.format_updated_cli_field(webgui, bwebgui, "althostnames", add_comma=(values), log_none=True)
         values += self.format_updated_cli_field(self.obj, self.diff["before"], "ipv6allow", fvalue=self.fvalue_bool, add_comma=(values), log_none=False)
         values += self.format_updated_cli_field(self.obj, self.diff["before"], "maximumstates", add_comma=(values), log_none=True)
+        values += self.format_updated_cli_field(self.obj, self.diff["before"], "maximumfrags", add_comma=(values), log_none=True)
+        values += self.format_updated_cli_field(self.obj, self.diff["before"], "aliasesresolveinterval", add_comma=(values), log_none=True)
+        values += self.format_updated_cli_field(self.obj, self.diff["before"], "reflectiontimeout", add_comma=(values), log_none=True)
         values += self.format_updated_cli_field(self.obj, self.diff["before"], "ipsec_mb", fvalue=self.fvalue_bool, add_comma=(values), log_none=False)
 
         return values

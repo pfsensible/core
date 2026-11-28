@@ -1,0 +1,4 @@
+minor_changes:
+  - pfsense_setup - add the ``aliasesresolveinterval`` option (System > Advanced > Firewall & NAT, Aliases Hostnames Resolve Interval).
+  - pfsense_setup - add the ``maximumfrags`` option (System > Advanced > Firewall & NAT, Firewall Maximum Fragment Entries).
+  - pfsense_setup - add the ``reflectiontimeout`` option (System > Advanced > Firewall & NAT, Reflection Timeout).
