@@ -1,0 +1,4 @@
+bugfixes:
+  - pfsense_dhcp_server - the diff showed the stored dynamic DNS keys of the server and of its static mappings, which Ansible
+    does not hide. The diff now shows a placeholder instead of each key, and a different one for the previous key of the
+    server when it changes.
