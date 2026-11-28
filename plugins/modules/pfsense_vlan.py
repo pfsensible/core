@@ -20,6 +20,9 @@ short_description: Manage pfSense VLANs
 description:
   - Manage pfSense VLANs
 notes:
+  - As in the webGUI, creating or changing a VLAN recreates its interface, then reconfigures the interface it is assigned to.
+    Traffic through the VLAN stops for a moment. Unlike the webGUI, a change of the description alone is only saved, since
+    pfSense does not apply it.
 options:
   vlan_id:
     description: The VLAN tag. Must be between 1 and 4094.

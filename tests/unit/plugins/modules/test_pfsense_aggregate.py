@@ -5,6 +5,9 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+from base64 import b64decode
+import json
+import re
 import xml.etree.ElementTree as ET
 
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
@@ -397,6 +400,11 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
             self.assert_not_find_vlan("vmx1", "1200")
             self.assert_find_vlan("vmx1", "101")
             self.assert_find_vlan("vmx2", "102")
+
+            # The description of vmx0.100 is only saved.
+            php = self.phpshell.call_args[0][0]
+            changes = json.loads(b64decode(re.search(r'base64_decode\("([^"]+)"\)', php).group(1)))
+            self.assertEqual([change.get("remove") or change["configure"]["vlanif"] for change in changes], ["vmx1.1200", "vmx1.101", "vmx2.102"])
 
     def test_aggregate_vlans_with_purge(self):
         """test creation of some vlans with purge"""

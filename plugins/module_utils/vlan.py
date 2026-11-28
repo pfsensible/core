@@ -141,11 +141,20 @@ class PFSenseVlanModule(PFSenseModuleBase):
         super(PFSenseVlanModule, self)._copy_and_add_target()
         self._queue_configure()
 
+    @staticmethod
+    def _applied_settings(vlan):
+        """Return the settings of a stored VLAN as interface_vlan_configure() applies them."""
+        applied = dict(vlan)
+        # It does not apply the description.
+        applied.pop("descr", None)
+        return applied
+
     def _copy_and_update_target(self):
         # Preserve names already in use by interface assignments.
         self.obj["vlanif"] = self.target_elt.findtext("vlanif") or self.obj["vlanif"]
         before, changed = super(PFSenseVlanModule, self)._copy_and_update_target()
-        if changed:
+        # Recreating the VLAN when pfSense would apply it the same way would only stop its traffic for a moment.
+        if self._applied_settings(before) != self._applied_settings(self.diff["after"]):
             self._queue_configure()
         return before, changed
 
@@ -170,6 +179,9 @@ class PFSenseVlanModule(PFSenseModuleBase):
         return APPLY_PHP % encoded
 
     def _update(self):
+        if not self.vlan_changes:
+            # Nothing that pfSense applies changed.
+            return 0, "", ""
         rc, stdout, stderr = self.pfsense.phpshell(self.get_update_cmds(), debug=False)
         if rc != 0:
             self.module.fail_json(msg="VLAN configuration was saved, but pfSense could not apply it", changed=True, rc=rc, stderr=stderr)
