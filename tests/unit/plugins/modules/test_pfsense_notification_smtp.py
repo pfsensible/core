@@ -98,6 +98,8 @@ class TestPFSenseNotificationSMTPModule(TestPFSenseModule):
         self.assertIsNotNone(config.find("notifications/telegram/enable"))
         self.assertEqual(result["commands"], ["update notification_smtp smtp set disable=False, ssl=False, sslvalidate='enabled', authmech='LOGIN'"])
         self.assertNotIn("stored-password", repr(result))
+        self.assertEqual(result["diff"]["before"]["password"], "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER")
+        self.assertEqual(result["diff"]["after"]["password"], "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER")
         self.run_module(disable=False, ssl=False, sslvalidate=True, authmech="LOGIN")
 
     def test_password_rotation_redacts_both_values(self):
@@ -111,7 +113,7 @@ class TestPFSenseNotificationSMTPModule(TestPFSenseModule):
             self.assertNotIn(secret, repr(result))
             self.assertNotIn(secret, trace)
         self.assertEqual(self.smtp_config().findtext("password"), "new&secret'456")
-        self.assertEqual(result["diff"]["before"]["password"], "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER")
+        self.assertEqual(result["diff"]["before"]["password"], "(previous value)")
         self.assertEqual(result["diff"]["after"]["password"], "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER")
         self.assertEqual(result["commands"], ["update notification_smtp smtp set password=VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"])
 

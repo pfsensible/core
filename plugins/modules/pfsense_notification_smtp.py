@@ -110,6 +110,7 @@ NOTIFICATION_SMTP_ARGUMENT_SPEC = dict(
 HOST_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 EMAIL_LOCAL_PART = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*")
 REDACTED_PASSWORD = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+REDACTED_PREVIOUS_PASSWORD = "(previous value)"
 
 
 def _valid_hostname(hostname):
@@ -200,9 +201,12 @@ class PFSenseNotificationSMTPModule(PFSenseModuleConfigBase):
 
     def _run_post(self):
         # Ansible's no_log only knows the supplied password, which may differ from the stored one.
-        for snapshot in self.diff.values():
-            if snapshot.get("password"):
-                snapshot["password"] = REDACTED_PASSWORD
+        # The previous password gets another placeholder so that the diff still shows a change.
+        before, after = self.diff["before"], self.diff["after"]
+        if before.get("password"):
+            before["password"] = REDACTED_PREVIOUS_PASSWORD if after.get("password") and after["password"] != before["password"] else REDACTED_PASSWORD
+        if after.get("password"):
+            after["password"] = REDACTED_PASSWORD
 
     ##############################
     # Logging
