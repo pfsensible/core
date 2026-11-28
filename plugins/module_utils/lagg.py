@@ -226,7 +226,9 @@ class PFSenseLaggModule(PFSenseModuleBase):
 
     def _copy_and_update_target(self):
         (before, changed) = super(PFSenseLaggModule, self)._copy_and_update_target()
-        if changed:
+        after = self.diff["after"]
+        # pfSense does not apply the description. Recreating the LAGG for it would only stop its traffic for a moment.
+        if any(before.get(field) != after.get(field) for field in set(before) | set(after) if field != "descr"):
             self.lagg_change = dict(configure=self.pfsense.element_to_dict(self.target_elt))
         return (before, changed)
 
@@ -244,6 +246,9 @@ class PFSenseLaggModule(PFSenseModuleBase):
         return APPLY_PHP % b64encode(json.dumps(self.lagg_change).encode()).decode()
 
     def _update(self):
+        if self.lagg_change is None:
+            # Only the description changed.
+            return 0, "", ""
         rc, stdout, stderr = self.pfsense.phpshell(self.get_update_cmds(), debug=False)
         if rc != 0:
             self.module.fail_json(msg="LAGG configuration was saved, but pfSense could not apply it", changed=True, rc=rc, stdout=stdout, stderr=stderr)

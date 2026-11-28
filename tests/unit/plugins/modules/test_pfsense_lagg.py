@@ -159,16 +159,25 @@ class TestPFSenseLaggModule(TestPFSenseModule):
         self.do_module_test(obj, changed=False)
 
     def test_lagg_update_descr(self):
-        """test updating the description"""
-        obj = dict(laggif="lagg2", descr="SPARE", members=["em0", "em1"], proto="roundrobin")
-        fields = [("members", "em0,em1"), ("descr", "SPARE"), ("laggif", "lagg2"), ("proto", "roundrobin")]
-        self.do_module_test(obj, command="update lagg 'lagg2' set descr='SPARE'", fields=fields)
+        """test updating the description, which is saved without recreating the LAGG"""
+        obj = dict(laggif="lagg0", descr="LAN", members=["ix0", "ix1"], proto="failover", failovermaster="ix1")
+        fields = [("members", "ix0,ix1"), ("descr", "LAN"), ("laggif", "lagg0"), ("proto", "failover"), ("failovermaster", "ix1")]
+        self.do_module_test(obj, command="update lagg 'lagg0' set descr='LAN'", fields=fields)
+        self.phpshell.assert_not_called()
 
     def test_lagg_update_descr_omitted(self):
         """test that an omitted description is empty"""
         obj = dict(laggif="lagg2", members=["em0", "em1"], proto="roundrobin")
         fields = [("members", "em0,em1"), ("descr", ""), ("laggif", "lagg2"), ("proto", "roundrobin")]
         self.do_module_test(obj, command="update lagg 'lagg2' set descr=''", fields=fields)
+        self.phpshell.assert_not_called()
+
+    def test_lagg_update_descr_and_proto(self):
+        """test that a description change with another change recreates the LAGG"""
+        obj = dict(laggif="lagg2", descr="SPARE", members=["em0", "em1"], proto="none")
+        fields = [("members", "em0,em1"), ("descr", "SPARE"), ("laggif", "lagg2"), ("proto", "none")]
+        self.do_module_test(obj, command="update lagg 'lagg2' set descr='SPARE', proto='none'", fields=fields)
+        self.assert_applied({"configure": dict(fields)})
 
     def test_lagg_update_members(self):
         """test updating the members"""
@@ -232,7 +241,7 @@ class TestPFSenseLaggModule(TestPFSenseModule):
     def test_lagg_update_apply_failure(self):
         """test that a failed apply is reported, the configuration being saved"""
         self.phpshell.return_value = (1, "", "Could not configure LAGG interface lagg2\n")
-        args = dict(laggif="lagg2", descr="SPARE", members=["em0", "em1"], proto="roundrobin")
+        args = dict(laggif="lagg2", descr="LAGG_UNUSED", members=["em0", "em1"], proto="none")
         result = self.run_module(args, failed=True, msg="LAGG configuration was saved, but pfSense could not apply it")
         self.assertTrue(result["changed"])
         self.assertTrue(os.path.exists(self.backup_file))
