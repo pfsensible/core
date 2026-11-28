@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_ipsec_p2 - return the diff of a phase 2 creation or update. It was always empty, so ``--diff`` showed nothing.
