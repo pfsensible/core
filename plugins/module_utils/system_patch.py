@@ -76,6 +76,8 @@ class PFSenseSystemPatchModule(PFSenseModuleBase):
             key="uniqid" if module.params["uniqid"] is not None else "descr",
             bool_style="absent/present",
             map_param=[("ignore_whitespace", "ignorewhitespace"), ("auto_apply", "autoapply")],
+            arg_route={"location": {"parse": PFSenseSystemPatchModule._parse_location}},
+            non_xml_params=("content", "src", "remote_src", "run"),
         )
 
     def _validate_params(self):
@@ -100,16 +102,11 @@ class PFSenseSystemPatchModule(PFSenseModuleBase):
         if basedir is not None and (not isabs(basedir) or not isdir(basedir)):
             self.module.fail_json(msg="basedir must be an existing absolute directory on the pfSense device")
 
-    def _params_to_obj(self, obj=None):
-        obj = super(PFSenseSystemPatchModule, self)._params_to_obj(obj)
-        for param in ("content", "src", "remote_src", "run"):
-            obj.pop(param, None)
-        if obj.get("location"):
-            try:
-                obj["location"] = _patch_url(obj["location"])
-            except ValueError as error:
-                self.module.fail_json(msg=f"Invalid patch location: {error}")
-        return obj
+    def _parse_location(self, name, params, obj):
+        try:
+            obj[name] = _patch_url(params[name]) if params[name] else params[name]
+        except ValueError as error:
+            self.module.fail_json(msg=f"Invalid patch location: {error}")
 
     def _find_target(self):
         value = self.obj[self.key]

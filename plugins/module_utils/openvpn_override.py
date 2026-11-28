@@ -70,7 +70,36 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
     # init
     #
     def __init__(self, module, pfsense=None):
-        super(PFSenseOpenVPNOverrideModule, self).__init__(module, pfsense)
+        super(PFSenseOpenVPNOverrideModule, self).__init__(
+            module,
+            pfsense,
+            key="common_name",
+            map_param=[("name", "common_name"), ("descr", "description")],
+            non_xml_params=("netbios_ntype", "netbios_scope"),
+            arg_route={
+                "server_list": {"parse": PFSenseOpenVPNOverrideModule._parse_server_list},
+                "netbios_enable": {"parse": PFSenseOpenVPNOverrideModule._parse_netbios},
+            },
+            param_force=dict.fromkeys(
+                (
+                    "descr",
+                    "custom_options",
+                    "tunnel_network",
+                    "tunnel_networkv6",
+                    "local_network",
+                    "local_networkv6",
+                    "remote_network",
+                    "remote_networkv6",
+                    "block",
+                    "gwredir",
+                ),
+                None,
+            ),
+        )
+        self.argument_spec = OPENVPN_OVERRIDE_ARGUMENT_SPEC  # Also used with pfsense_openvpn_aggregate.
+        self.param_force["server_list"] = ""
+        if self.pfsense.config_version < 23.4:
+            self.param_force["push_reset"] = None
         self.name = "pfsense_openvpn_override"
         self.root_elt = self.pfsense.get_element("openvpn")
         self.openvpn_csc_elt = self.root_elt.findall("openvpn-csc")
@@ -79,50 +108,24 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
     ##############################
     # params processing
     #
-    def _params_to_obj(self):
-        """return dict from module params"""
-        obj = dict()
-        obj["common_name"] = self.params["name"]
-        if self.params["state"] == "present":
-            # Find the ids for server names
-            server_list = list()
-            if self.params["server_list"] is not None:
-                for server in self.params["server_list"]:
-                    vpnid = ""
-                    if isinstance(server, int) or (isinstance(server, str) and server.isdigit()):
-                        openvpn_server_elt = self.pfsense.find_elt("openvpn-server", str(server), "vpnid", root_elt=self.root_elt)
-                    else:
-                        openvpn_server_elt = self.pfsense.find_elt("openvpn-server", server, "description", root_elt=self.root_elt)
-                    if openvpn_server_elt is None:
-                        self.module.fail_json(msg="Could not find openvpn server '%s'" % (server))
-                    vpnid = openvpn_server_elt.find("vpnid").text
-                    server_list.append(vpnid)
-            obj["server_list"] = ",".join(server_list)
-            self.result["vpnids"] = server_list
-
-            obj["custom_options"] = self.params["custom_options"]
-            obj["description"] = self.params["descr"]
-            self._get_ansible_param_bool(obj, "disable")
-            self._get_ansible_param_bool(obj, "block", force=True, value="yes")
-            self._get_ansible_param_bool(obj, "gwredir", force=True, value="yes")
-            if self.pfsense.config_version >= 23.4:
-                self._get_ansible_param_bool(obj, "push_reset")
+    def _parse_server_list(self, name, params, obj):
+        server_list = []
+        for server in params[name]:
+            if isinstance(server, int) or (isinstance(server, str) and server.isdigit()):
+                server_elt = self.pfsense.find_elt("openvpn-server", str(server), "vpnid", root_elt=self.root_elt)
             else:
-                self._get_ansible_param_bool(obj, "push_reset", force=True, value="yes")
-            obj["tunnel_network"] = self.params["tunnel_network"]
-            obj["tunnel_networkv6"] = self.params["tunnel_networkv6"]
-            obj["local_network"] = self.params["local_network"]
-            obj["local_networkv6"] = self.params["local_networkv6"]
-            obj["remote_network"] = self.params["remote_network"]
-            obj["remote_networkv6"] = self.params["remote_networkv6"]
-            self._get_ansible_param_bool(obj, "netbios_enable")
-            if self.params["netbios_enable"]:
-                obj["netbios_ntype"] = self.params["netbios_ntype"]
-                obj["netbios_scope"] = str(self.params["netbios_scope"])
-                self._get_ansible_param(obj, "netbios_scope")
-            self._get_ansible_param_bool(obj, "wins_server_enable")
+                server_elt = self.pfsense.find_elt("openvpn-server", server, "description", root_elt=self.root_elt)
+            if server_elt is None:
+                self.module.fail_json(msg="Could not find openvpn server '%s'" % server)
+            server_list.append(server_elt.find("vpnid").text)
+        obj[name] = ",".join(server_list)
+        self.result["vpnids"] = server_list
 
-        return obj
+    def _parse_netbios(self, name, params, obj):
+        self._get_ansible_param_bool(obj, name)
+        if params[name]:
+            obj["netbios_ntype"] = params["netbios_ntype"]
+            obj["netbios_scope"] = str(params["netbios_scope"])
 
     def _validate_params(self):
         """do some extra checks on input parameters"""
@@ -133,6 +136,8 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
 
         if params["state"] == "absent":
             return True
+
+        self.result["vpnids"] = []
 
         # check tunnel_networks - can be network alias or non-strict IP CIDR network
         self.pfsense.validate_openvpn_tunnel_network(params.get("tunnel_network"), "ipv4")

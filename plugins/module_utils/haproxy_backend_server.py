@@ -49,7 +49,14 @@ class PFSenseHaproxyBackendServerModule(PFSenseModuleBase):
     # init
     #
     def __init__(self, module, pfsense=None):
-        super(PFSenseHaproxyBackendServerModule, self).__init__(module, pfsense)
+        super(PFSenseHaproxyBackendServerModule, self).__init__(
+            module,
+            pfsense,
+            key="name",
+            non_xml_params=("backend",),
+            map_param=[("mode", "status"), ("ca", "ssl-server-ca"), ("crl", "ssl-server-crl"), ("clientcert", "ssl-server-clientcert")],
+            arg_route={param: {"parse": PFSenseHaproxyBackendServerModule._parse_tls_reference} for param in ("ca", "crl", "clientcert")},
+        )
         self.name = "pfsense_haproxy_backend_server"
         self.root_elt = None
         self.obj = dict()
@@ -66,48 +73,18 @@ class PFSenseHaproxyBackendServerModule(PFSenseModuleBase):
     ##############################
     # params processing
     #
-    def _params_to_obj(self):
-        """return a dict from module params"""
-        params = self.params
-
-        obj = dict()
-        obj["name"] = params["name"]
-        if params["state"] == "present":
-            obj["status"] = params["mode"]
-
-            for param in ["ssl", "checkssl", "sslserververify"]:
-                self._get_ansible_param_bool(obj, param)
-
-            self._get_ansible_param(obj, "forwardto")
-            self._get_ansible_param(obj, "address")
-            self._get_ansible_param(obj, "port")
-            self._get_ansible_param(obj, "weight")
-            self._get_ansible_param(obj, "verifyhost")
-
-            if "ca" in params and params["ca"] is not None and params["ca"] != "":
-                ca_elt = self.pfsense.find_ca_elt(params["ca"])
-                if ca_elt is None:
-                    self.module.fail_json(msg="%s is not a valid certificate authority" % (params["ca"]))
-                obj["ssl-server-ca"] = ca_elt.find("refid").text
-
-            if "crl" in params and params["crl"] is not None and params["crl"] != "":
-                crl_elt = self.pfsense.find_crl_elt(params["crl"])
-                if crl_elt is None:
-                    self.module.fail_json(msg="%s is not a valid certificate revocation list" % (params["crl"]))
-                obj["ssl-server-crl"] = crl_elt.find("refid").text
-
-            if "clientcert" in params and params["clientcert"] is not None and params["clientcert"] != "":
-                cert = self.pfsense.find_cert_elt(params["clientcert"])
-                if cert is None:
-                    self.module.fail_json(msg="%s is not a valid certificate" % (params["clientcert"]))
-                obj["ssl-server-clientcert"] = cert.find("refid").text
-
-            self._get_ansible_param(obj, "cookie")
-            self._get_ansible_param(obj, "maxconn")
-            self._get_ansible_param(obj, "advanced")
-            self._get_ansible_param(obj, "istemplate")
-
-        return obj
+    def _parse_tls_reference(self, name, params, obj):
+        if not params[name]:
+            return
+        lookup, label = {
+            "ca": (self.pfsense.find_ca_elt, "certificate authority"),
+            "crl": (self.pfsense.find_crl_elt, "certificate revocation list"),
+            "clientcert": (self.pfsense.find_cert_elt, "certificate"),
+        }[name]
+        element = lookup(params[name])
+        if element is None:
+            self.module.fail_json(msg=f"{params[name]} is not a valid {label}")
+        obj[name] = element.find("refid").text
 
     def _validate_params(self):
         """do some extra checks on input parameters"""

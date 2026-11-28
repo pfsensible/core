@@ -65,9 +65,10 @@ class PFSenseVlanModule(PFSenseModuleBase):
             root="vlans",
             create_root=True,
             node="vlan",
-            key="vlanif",
+            key=None,
             arg_route=dict(interface=dict(parse=PFSenseVlanModule._parse_parent)),
             map_param=[("interface", "if"), ("vlan_id", "tag"), ("priority", "pcp")],
+            param_force={"priority": ""},
             create_default=dict(tag_type="ctag"),
         )
         self.argument_spec = VLAN_ARGUMENT_SPEC  # Also used with pfsense_aggregate.
@@ -112,17 +113,9 @@ class PFSenseVlanModule(PFSenseModuleBase):
         return port
 
     def _parse_parent(self, name, params, obj):
-        obj[name] = self._parent_port(params[name])
-
-    def _params_to_obj(self):
-        """Retain the parent and tag as the identity for both states."""
-        if self.params.get("state") == "absent":
-            return {"if": self._parent_port(self.params["interface"]), "tag": str(self.params["vlan_id"])}
-
-        obj = super(PFSenseVlanModule, self)._params_to_obj()
-        obj.setdefault("pcp", "")
-        obj["vlanif"] = "{if}.{tag}".format(**obj)
-        return obj
+        parent = self._parent_port(params[name])
+        obj[name] = parent
+        obj["vlanif"] = f"{parent}.{params['vlan_id']}"
 
     def _validate_params(self):
         """Check VLAN tag and priority ranges."""
@@ -158,13 +151,17 @@ class PFSenseVlanModule(PFSenseModuleBase):
 
     def _find_target(self):
         """Find the VLAN by its parent port and tag."""
+        if self.params["state"] == "absent":
+            return self.pfsense.find_vlan(self._parent_port(self.params["interface"]), str(self.params["vlan_id"]))
         return self.pfsense.find_vlan(self.obj["if"], self.obj["tag"])
 
     def _pre_remove_target_elt(self):
         super(PFSenseVlanModule, self)._pre_remove_target_elt()
-        vlanif = self.target_elt.findtext("vlanif") or "{if}.{tag}".format(**self.obj)
+        parent = self.target_elt.findtext("if")
+        tag = self.target_elt.findtext("tag")
+        vlanif = self.target_elt.findtext("vlanif") or f"{parent}.{tag}"
         if self.pfsense.get_interface_by_port(vlanif) is not None:
-            self.module.fail_json(msg="vlan {tag} on {if} cannot be deleted because it is still being used as an interface".format(**self.obj))
+            self.module.fail_json(msg=f"vlan {tag} on {parent} cannot be deleted because it is still being used as an interface")
         self.vlan_changes.append({"remove": vlanif})
 
     def get_update_cmds(self):
@@ -183,6 +180,8 @@ class PFSenseVlanModule(PFSenseModuleBase):
     #
     def _get_obj_name(self):
         """return obj's name"""
+        if self.params["state"] == "absent":
+            return "'{0}.{1}'".format(self.target_elt.findtext("if"), self.target_elt.findtext("tag"))
         return "'{0}.{1}'".format(self.obj["if"], self.obj["tag"])
 
     def _log_fields(self, before=None):

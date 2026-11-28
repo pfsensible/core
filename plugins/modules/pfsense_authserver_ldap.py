@@ -206,6 +206,34 @@ class PFSenseAuthserverLDAPModule(PFSenseModuleBase):
             node="authserver",
             key="name",
             bool_style="absent/present",
+            bool_values={"extended_enabled": ("", "yes")},
+            map_param=[
+                (param, "ldap_" + param)
+                for param in (
+                    "port",
+                    "protver",
+                    "timeout",
+                    "scope",
+                    "basedn",
+                    "authcn",
+                    "extended_enabled",
+                    "extended_query",
+                    "binddn",
+                    "bindpw",
+                    "attr_user",
+                    "attr_group",
+                    "attr_member",
+                    "attr_groupobj",
+                )
+            ]
+            + [("transport", "ldap_urltype")],
+            non_xml_params=("ca",),
+            param_force={"basedn": None, "ldap_pam_groupdn": None},
+            arg_route={
+                "transport": {"parse": PFSenseAuthserverLDAPModule._parse_transport},
+                "binddn": {"parse": PFSenseAuthserverLDAPModule._parse_bind_argument},
+                "bindpw": {"parse": PFSenseAuthserverLDAPModule._parse_bind_argument},
+            },
             have_refid=True,
             create_default=AUTHSERVER_LDAP_CREATE_DEFAULT,
         )
@@ -219,71 +247,28 @@ class PFSenseAuthserverLDAPModule(PFSenseModuleBase):
         if int(self.params["timeout"]) < 1:
             self.module.fail_json(msg="timeout {0} must be greater than 1".format(self.params["timeout"]))
 
-    def _params_to_obj(self):
-        """return a dict from module params"""
-        params = self.params
+    def _parse_transport(self, name, params, obj):
+        transport = params[name]
+        if self.pfsense.config_version >= 20.1:
+            urltypes = {"tcp": "Standard TCP", "starttls": "STARTTLS Encrypted", "ssl": "SSL/TLS Encrypted"}
+        else:
+            urltypes = {"tcp": "TCP - Standard", "starttls": "TCP - STARTTLS", "ssl": "SSL - Encrypted"}
+        obj[name] = urltypes[transport]
+        obj["ldap_caref"] = self.pfsense.get_caref(params["ca"])
+        if transport != "tcp" and obj["ldap_caref"] is None:
+            self.module.fail_json(msg="Could not find CA '%s'" % (params["ca"]))
 
-        obj = dict()
-
-        obj["name"] = params["name"]
-        if params["state"] == "present":
-            obj["type"] = "ldap"
-            for option in ["host"]:
-                if option in params and params[option] is not None:
-                    obj[option] = params[option]
-
-            obj["ldap_port"] = params["port"]
-            if self.pfsense.config_version >= 20.1:
-                urltype = dict({"tcp": "Standard TCP", "starttls": "STARTTLS Encrypted", "ssl": "SSL/TLS Encrypted"})
-            else:
-                urltype = dict({"tcp": "TCP - Standard", "starttls": "TCP - STARTTLS", "ssl": "SSL - Encrypted"})
-            obj["ldap_urltype"] = urltype[params["transport"]]
-            obj["ldap_protver"] = params["protver"]
-            obj["ldap_timeout"] = params["timeout"]
-            obj["ldap_scope"] = params["scope"]
-            obj["ldap_basedn"] = params["basedn"]
-            obj["ldap_authcn"] = params["authcn"]
-            if params["extended_enabled"]:
-                obj["ldap_extended_enabled"] = "yes"
-            else:
-                obj["ldap_extended_enabled"] = ""
-            obj["ldap_extended_query"] = params["extended_query"]
-            if params["binddn"]:
-                obj["ldap_binddn"] = params["binddn"]
-            if params["bindpw"]:
-                obj["ldap_bindpw"] = params["bindpw"]
-            obj["ldap_attr_user"] = params["attr_user"]
-            obj["ldap_attr_group"] = params["attr_group"]
-            obj["ldap_attr_member"] = params["attr_member"]
-            obj["ldap_attr_groupobj"] = params["attr_groupobj"]
-            if params["ldap_utf8"]:
-                obj["ldap_utf8"] = ""
-            if params["ldap_nostrip_at"]:
-                obj["ldap_nostrip_at"] = ""
-            if params["ldap_rfc2307"]:
-                obj["ldap_rfc2307"] = ""
-
-            obj["ldap_pam_groupdn"] = params["ldap_pam_groupdn"]
-            if params["ldap_rfc2307_userdn"]:
-                obj["ldap_rfc2307_userdn"] = ""
-            if params["ldap_allow_unauthenticated"]:
-                obj["ldap_allow_unauthenticated"] = ""
-
-            # Find the caref id for the named CA
-            obj["ldap_caref"] = self.pfsense.get_caref(params["ca"])
-            # CA is required for SSL/TLS
-            if self.pfsense.config_version >= 20.1:
-                if obj["ldap_caref"] is None and obj["ldap_urltype"] != "Standard TCP":
-                    self.module.fail_json(msg="Could not find CA '%s'" % (params["ca"]))
-            else:
-                if obj["ldap_caref"] is None and obj["ldap_urltype"] != "TCP - Standard":
-                    self.module.fail_json(msg="Could not find CA '%s'" % (params["ca"]))
-
-        return obj
+    def _parse_bind_argument(self, name, params, obj):
+        if params[name]:
+            obj[name] = params[name]
 
     ##############################
     # XML processing
     #
+    def _create_target(self):
+        self.obj["type"] = "ldap"
+        return super(PFSenseAuthserverLDAPModule, self)._create_target()
+
     def _find_target(self):
         result = self.root_elt.findall("authserver[name='{0}'][type='ldap']".format(self.obj["name"]))
         if len(result) == 1:

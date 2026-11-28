@@ -230,7 +230,10 @@ class PFSenseModuleBase(object):
         if self.params.get("state", "present") == "present":
             return self._convert_params(obj)
         if self.key is not None:
-            obj[self.key] = self.params[self.key]
+            key_param = self.key
+            if key_param not in self.params:
+                key_param = next((param for param, field in self.map_param if field == self.key), self.key)
+            obj[self.key] = self.params[key_param]
         return obj
 
     def _convert_params(self, obj=None):
