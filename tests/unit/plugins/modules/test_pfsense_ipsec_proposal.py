@@ -5,12 +5,6 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-import pytest
-import sys
-
-if sys.version_info < (2, 7):
-    pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
-
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_ipsec_proposal
 from ansible_collections.pfsensible.core.plugins.module_utils.ipsec_proposal import PFSenseIpsecProposalModule
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args

@@ -5,14 +5,9 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-import sys
-import pytest
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_rule_separator
 from ansible_collections.pfsensible.core.plugins.module_utils.rule_separator import PFSenseRuleSeparatorModule
 from .pfsense_module import TestPFSenseModule
-
-if sys.version_info < (2, 7):
-    pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
 
 
 class TestPFSenseRuleSeparatorModule(TestPFSenseModule):

@@ -6,12 +6,7 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 import base64
-import pytest
-import sys
 import xml.etree.ElementTree as ET
-
-if sys.version_info < (2, 7):
-    pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_openvpn_server
@@ -78,11 +73,6 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         super(TestPFSenseOpenVPNServerModule, self).tearDown()
 
         self.run_command.stop()
-
-    @staticmethod
-    def runTest():
-        """dummy function needed to instantiate this test module from another in python 2.7"""
-        pass
 
     OVPNS2_BIND = "<interface>wan</interface>\n                        <ipaddr></ipaddr>\n"
     PROXYARP_VIP = (
