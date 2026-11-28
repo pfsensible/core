@@ -2115,7 +2115,7 @@
 		</gateway_item>
 		<gateway_item>
 			<interface>wan</interface>
-			<gateway>192.168.240.1</gateway>
+			<gateway>192.168.240.2</gateway>
 			<name>GW_DEFAULT</name>
 			<weight>1</weight>
 			<ipprotocol>inet</ipprotocol>
@@ -2124,7 +2124,7 @@
 		</gateway_item>
 		<gateway_item>
 			<interface>wan</interface>
-			<gateway>192.168.240.1</gateway>
+			<gateway>192.168.240.3</gateway>
 			<name>GW_WAN2</name>
 			<weight>1</weight>
 			<ipprotocol>inet</ipprotocol>
@@ -2133,7 +2133,7 @@
 		</gateway_item>
 		<gateway_item>
 			<interface>lan</interface>
-			<gateway>192.168.1.1</gateway>
+			<gateway>192.168.1.254</gateway>
 			<name>GW_LAN</name>
 			<weight>1</weight>
 			<ipprotocol>inet</ipprotocol>
@@ -2143,7 +2143,7 @@
 			<monitor_disable></monitor_disable>
 			<action_disable></action_disable>
 			<force_down></force_down>
-			<monitor>8.8.8.8</monitor>
+			<monitor>8.8.4.4</monitor>
 		</gateway_item>
 		<gateway_item>
 			<interface>opt3</interface>

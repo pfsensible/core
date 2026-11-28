@@ -227,6 +227,37 @@ class TestPFSenseGatewayModule(TestPFSenseModule):
         msg = "alert_interval (400) must be greater than or equal to interval (500)"
         self.do_module_test(obj, msg=msg, failed=True)
 
+    def test_gateway_create_duplicate_address(self):
+        """test: a gateway renamed in a task is not added as a second gateway on the same address"""
+        obj = dict(name="GW_WAN_RENAMED", interface="wan", gateway="192.168.240.1")
+        msg = 'The gateway IP address "192.168.240.1" already exists on gateway "GW_WAN".'
+        self.do_module_test(obj, msg=msg, failed=True)
+
+    def test_gateway_create_duplicate_monitor(self):
+        """test"""
+        obj = dict(name="test_gw", interface="lan", gateway="192.168.1.1", monitor="8.8.4.4")
+        msg = 'The monitor IP address "8.8.4.4" is already in use on gateway "GW_LAN". A different monitor IP must be chosen.'
+        self.do_module_test(obj, msg=msg, failed=True)
+
+    def test_gateway_create_monitor_gateway_address(self):
+        """test: a gateway without monitor address monitors its own address"""
+        obj = dict(name="test_gw", interface="lan", gateway="192.168.1.1", monitor="192.168.240.1")
+        msg = 'The monitor IP address "192.168.240.1" is already in use on gateway "GW_WAN". A different monitor IP must be chosen.'
+        self.do_module_test(obj, msg=msg, failed=True)
+
+    def test_gateway_create_monitor_gateway_address_monitor_disabled(self):
+        """test: a gateway with monitoring disabled and without monitor address monitors nothing"""
+        self.set_gw_wan(monitor_disable=None)
+        with set_module_args(dict(name="test_gw", interface="lan", gateway="192.168.1.1", monitor="192.168.240.1")):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["create gateway 'test_gw', interface='lan', gateway='192.168.1.1', monitor='192.168.240.1'"])
+
+    def test_gateway_update_duplicate_address(self):
+        """test"""
+        obj = dict(name="GW_WAN", interface="wan", gateway="192.168.240.2", descr="Interface wan Gateway")
+        msg = 'The gateway IP address "192.168.240.2" already exists on gateway "GW_DEFAULT".'
+        self.do_module_test(obj, msg=msg, failed=True)
+
     def test_gateway_create_data_payload_zero(self):
         """test"""
         obj = dict(name="test_gw", interface="lan", gateway="192.168.1.1", data_payload=0)
@@ -317,7 +348,7 @@ class TestPFSenseGatewayModule(TestPFSenseModule):
 
     def test_gateway_update_bools_and_monitor(self):
         """test"""
-        obj = dict(name="GW_LAN", interface="lan", gateway="192.168.1.1", descr="Interface lan Gateway")
+        obj = dict(name="GW_LAN", interface="lan", gateway="192.168.1.254", descr="Interface lan Gateway")
         command = "update gateway 'GW_LAN' set disabled=False, monitor=none, monitor_disable=False, action_disable=False, force_down=False"
         self.do_module_test(obj, command=command)
 

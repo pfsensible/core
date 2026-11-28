@@ -43,6 +43,7 @@ options:
     description:
       - Gateway IP address.
       - Required when O(state=present).
+      - As in the GUI, an address that another gateway uses is refused.
     required: false
     type: str
   descr:
@@ -55,7 +56,10 @@ options:
     default: false
     type: bool
   monitor:
-    description: Enter an alternative address here to be used to monitor the link.
+    description:
+      - Enter an alternative address here to be used to monitor the link.
+      - As in the GUI, an address that another gateway monitors is refused. A gateway without monitor address monitors its
+        gateway address, unless its monitoring is disabled.
     required: false
     type: str
   monitor_disable:

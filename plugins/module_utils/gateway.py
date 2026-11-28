@@ -230,6 +230,7 @@ class PFSenseGatewayModule(PFSenseModuleBase):
                 self.pfsense.check_ip_address(params["gateway"], params["ipprotocol"], "gateway", fail_ifnotip=True)
                 if params.get("monitor") is not None and params["monitor"] != "":
                     self.pfsense.check_ip_address(params["monitor"], params["ipprotocol"], "monitor", fail_ifnotip=True)
+                self._check_addresses()
 
             self.pfsense.check_name(params["name"], "gateway")
 
@@ -238,6 +239,31 @@ class PFSenseGatewayModule(PFSenseModuleBase):
                 self.module.fail_json(msg="The gateway use 'dynamic' as a target. You can not delete it")
             if not self._check_gateway_groups() or not self._check_routes():
                 self.module.fail_json(msg="The gateway is still in use. You can not delete it")
+
+    def _check_addresses(self):
+        """refuse a gateway or monitor address that another gateway uses, as validate_gateway() does"""
+
+        def same_address(addr1, addr2):
+            try:
+                return ip_address(addr1) == ip_address(addr2)
+            except ValueError:
+                return False
+
+        for gw_elt in self.root_elt.findall("gateway_item"):
+            name = gw_elt.findtext("name")
+            if name == self.params["name"]:
+                continue
+
+            if same_address(gw_elt.findtext("gateway"), self.params["gateway"]):
+                self.module.fail_json(msg='The gateway IP address "{0}" already exists on gateway "{1}".'.format(self.params["gateway"], name))
+
+            # without a monitor address, a gateway monitors its own address, unless monitoring is disabled
+            monitor = gw_elt.findtext("monitor")
+            if not monitor and gw_elt.find("monitor_disable") is None:
+                monitor = gw_elt.findtext("gateway")
+            if self.params.get("monitor") and same_address(monitor, self.params["monitor"]):
+                msg = 'The monitor IP address "{0}" is already in use on gateway "{1}". A different monitor IP must be chosen.'
+                self.module.fail_json(msg=msg.format(self.params["monitor"], name))
 
     def _check_monitoring_settings(self):
         """check the thresholds and timings against each other, as the pfSense GUI does. Only the rules that

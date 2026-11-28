@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_gateway - a gateway address or a monitor address that another gateway already uses is refused, as in the GUI. A gateway renamed in a task was added as a second gateway on the same address.
