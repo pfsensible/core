@@ -382,19 +382,20 @@ class TestPFSenseLogSettingsModule(TestPFSenseModule):
         command = "update log_settings syslog set rawfilter=True"
         self.do_module_test(syslog, command=command, state=None)
 
-    def assert_applied(self, filter_reload):
+    def assert_applied(self, filter_reload, filterlog_restart=False):
         """check the PHP code that applies the changes"""
         self.phpshell.assert_called_once()
         php = self.phpshell.call_args[0][0]
         self.assertIn("system_syslogd_start();", php)
         self.assertEqual("filter_configure();" in php, filter_reload, php)
+        self.assertIn("filter_pflog_start({0});".format("true" if filterlog_restart else "false"), php)
 
     def test_syslog_nologipoptions_true(self):
         """test log_settings nologipoptions=True, not set before"""
         syslog = dict(nologipoptions=True)
         command = "update log_settings syslog set nologipoptions=True"
         self.do_module_test(syslog, command=command, state=None)
-        self.assert_applied(filter_reload=True)
+        self.assert_applied(filter_reload=True, filterlog_restart=True)
 
     def test_syslog_nologipoptions_true_set(self):
         """test log_settings nologipoptions=True, set before"""
@@ -409,7 +410,7 @@ class TestPFSenseLogSettingsModule(TestPFSenseModule):
         syslog = dict(nologipoptions=False)
         command = "update log_settings syslog set nologipoptions=False"
         self.do_module_test(syslog, command=command, state=None)
-        self.assert_applied(filter_reload=True)
+        self.assert_applied(filter_reload=True, filterlog_restart=True)
 
     def test_syslog_nologipoptions_false_unset(self):
         """test log_settings nologipoptions=False, not set before"""
@@ -424,6 +425,13 @@ class TestPFSenseLogSettingsModule(TestPFSenseModule):
         command = "update log_settings syslog set rawfilter=True"
         self.do_module_test(syslog, command=command, state=None)
         self.assert_applied(filter_reload=False)
+
+    def test_syslog_nologdefaultblock_no_filterlog_restart(self):
+        """test log_settings nologdefaultblock=True reloads the filter but leaves filterlog running"""
+        syslog = dict(nologdefaultblock=True, nologipoptions=False)
+        command = "update log_settings syslog set nologdefaultblock=True"
+        self.do_module_test(syslog, command=command, state=None)
+        self.assert_applied(filter_reload=True)
 
     @parameterized.expand([["*"], ["debug"], ["info"], ["notice"], ["warning"], ["err"], ["crit"], ["alert"], ["emerg"]])
     def test_syslog_default_log_level(self, level):
