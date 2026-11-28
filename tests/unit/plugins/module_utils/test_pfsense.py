@@ -12,8 +12,9 @@ from ansible_collections.pfsensible.core.plugins.module_utils.module_base import
 from ansible_collections.pfsensible.core.plugins.module_utils.pfsense import PFSenseModule
 from ansible_collections.pfsensible.core.tests.unit.plugins.modules.pfsense_module import TestPFSenseModule
 
-# The test harness mocks phpshell(): keep the real one
+# Keep the real methods for tests that exercise them directly.
 PHPSHELL = PFSenseModule.phpshell
+GET_VERSION = PFSenseModule.get_version
 
 
 class TestPFSense(TestPFSenseModule):
@@ -69,6 +70,16 @@ class TestPFSense(TestPFSenseModule):
         self.assertIs(pfmodule.package_elt, package)
         self.assertIs(pfmodule.root_elt, packages.find("example/settings"))
         self.assertIsNone(root.find("example"))
+
+    @patch("ansible_collections.pfsensible.core.plugins.module_utils.pfsense.subprocess.check_output")
+    def test_get_version(self, check_output):
+        check_output.return_value = "2.8.0_1\n"
+        self.assertEqual(GET_VERSION(), "2.8.0_1")
+        check_output.assert_called_once_with(["pkg-static", "query", "%v", "pfSense-base"], text=True)
+
+        check_output.return_value = "\n"
+        with self.assertRaisesRegex(RuntimeError, "returned no version for pfSense-base"):
+            GET_VERSION()
 
     def test_is_version(self):
         self.pfsense.pfsense_version = None
