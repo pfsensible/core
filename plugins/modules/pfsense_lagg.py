@@ -81,6 +81,7 @@ options:
 notes:
   - As in the webGUI, creating or changing a LAGG recreates its interface, then reconfigures the interface it is assigned to,
     and its VLANs and their interfaces. Traffic through the LAGG stops for a moment.
+    Unlike the webGUI, a change of the description alone is only saved, since pfSense does not apply it.
   - As in the webGUI, a LAGG assigned to an interface or used by a VLAN cannot be deleted. The module also refuses to delete
     a LAGG used by a QinQ or a PPP.
   - pfSense does not synchronize LAGGs to a high availability peer. Configure them on each node.
