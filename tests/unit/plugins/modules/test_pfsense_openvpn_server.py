@@ -62,6 +62,7 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
 
         super(TestPFSenseOpenVPNServerModule, self).setUp()
         self.ovpns2_bind = None
+        self.assigned = None
 
         self.mock_run_command = patch("ansible.module_utils.basic.AnsibleModule.run_command")
         self.run_command = self.mock_run_command.start()
@@ -95,7 +96,8 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
     VIP_MSG = 'Cannot find virtual IP "{0}". OpenVPN can bind to IP alias and CARP virtual IPs.'
 
     def load_fixtures(self):
-        """the fixture, with ovpns2's interface and ipaddr replaced when set, a proxy ARP VIP, a gateway group and LAN's description"""
+        """the fixture, with ovpns2's interface and ipaddr replaced when set, a proxy ARP VIP, a gateway group, LAN's description
+        and, when set, opt1 assigned to an OpenVPN instance"""
         data = load_fixture(self.get_config_file())
         if self.ovpns2_bind is not None:
             self.assertIn(self.OVPNS2_BIND, data)
@@ -103,6 +105,8 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         data = data.replace("</virtualip>", self.PROXYARP_VIP)
         data = data.replace("<gateways></gateways>", self.GATEWAY_GROUP)
         data = data.replace("<if>re1</if>", "<if>re1</if><descr>LAN</descr>")
+        if self.assigned is not None:
+            data = data.replace("</interfaces>", "<opt1><if>{0}</if><descr>VPN</descr></opt1></interfaces>".format(self.assigned))
         with open(self.tmp_file, "w") as config:
             config.write(data)
 
@@ -300,6 +304,40 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         self.ovpns2_bind = "<interface>_viptestcarp</interface>\n                        <ipaddr>192.0.2.10</ipaddr>\n"
         obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1195, interface="Backup WAN IP")
         self.do_module_test(obj, failed=True, msg="The specified local_port (1195) is in use by vpn ID 2")
+
+    def test_openvpn_server_disable(self):
+        """disabled, stored as the web GUI does, then enabled"""
+        obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, disable=True)
+        with set_module_args(obj):
+            self.execute_module(changed=True)
+            self.changed(False)
+        self.assertEqual(self.stored("ovpns3", "disable"), "")
+        obj["disable"] = False
+        with set_module_args(obj):
+            self.changed(True)
+            self.changed(False)
+        self.assertIsNone(self.stored("ovpns3", "disable"))
+
+    def test_openvpn_server_disabled_kept(self):
+        """a server disabled by the web GUI, or by an earlier version, is left as it is"""
+        for disable in ("<disable></disable>", "<disable>yes</disable>"):
+            with self.subTest(disable=disable):
+                self.ovpns2_bind = self.OVPNS2_BIND + "                        " + disable + "\n"
+                obj = dict(name="ovpns2", mode="p2p_tls", ca="OpenVPN CA", local_port=1195, tls=TLSKEY, tls_type="auth", disable=True)
+                with set_module_args(obj):
+                    self.execute_module(changed=False)
+
+    def test_openvpn_server_disable_assigned(self):
+        """a server whose interface is assigned cannot be disabled, as in the web GUI"""
+        self.assigned = "ovpns2"
+        obj = dict(name="ovpns2", mode="p2p_tls", ca="OpenVPN CA", local_port=1195, tls=TLSKEY, tls_type="auth", disable=True)
+        self.do_module_test(
+            obj, failed=True, msg="Cannot disable the OpenVPN instance while the interface ovpns2 is assigned. Remove the interface assignment first."
+        )
+        # Disabled already: nothing to refuse
+        self.ovpns2_bind = self.OVPNS2_BIND + "                        <disable></disable>\n"
+        with set_module_args(obj):
+            self.execute_module(changed=False)
 
     def test_openvpn_server_port_of_disabled(self):
         """the port check skips a disabled instance, as the web GUI does"""

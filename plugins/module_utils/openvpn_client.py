@@ -119,7 +119,8 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
         obj["description"] = self.params["name"]
         if self.params["state"] == "present":
             obj["custom_options"] = self.params["custom_options"]
-            self._get_ansible_param_bool(obj, "disable")
+            # The web GUI stores <disable/>
+            self._get_ansible_param_bool(obj, "disable", value="")
             self._get_ansible_param_bool(obj, "strictusercn")
             obj["mode"] = self.params["mode"]
             obj["dev_mode"] = self.params["dev_mode"]
@@ -255,6 +256,11 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
             i += 1
         return i
 
+    def _get_params_to_remove(self):
+        """returns the list of params to remove if they are not set"""
+        # As the web GUI does: an enabled client has no disable element
+        return [] if self.params["disable"] else ["disable"]
+
     def _copy_and_update_target(self):
         """update the XML target_elt"""
         (before, changed) = super(PFSenseOpenVPNClientModule, self)._copy_and_update_target()
@@ -283,6 +289,16 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
         # Moved off a virtual IP: clear the address it was bound to
         if self.params["state"] == "present" and target_elt is not None and "ipaddr" not in self.obj and target_elt.findtext("ipaddr"):
             self.obj["ipaddr"] = ""
+        if self.params["state"] == "present" and target_elt is not None and self.params["disable"]:
+            if target_elt.find("disable") is not None:
+                # pfSense only tests that disable is set: keep the value of the web GUI or of an earlier version
+                self.obj["disable"] = target_elt.findtext("disable")
+            elif self.pfsense.interfaces.findall("*[if='ovpnc{0}']".format(target_elt.findtext("vpnid"))):
+                self.module.fail_json(
+                    msg="Cannot disable the OpenVPN instance while the interface ovpnc{0} is assigned. Remove the interface assignment first.".format(
+                        target_elt.findtext("vpnid")
+                    )
+                )
         for param in ["shared_key", "tls"]:
             current_elt = self.pfsense.get_element(param, target_elt)
             if self.params[param] == "generate":

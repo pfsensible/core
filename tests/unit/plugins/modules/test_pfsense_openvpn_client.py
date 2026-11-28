@@ -5,6 +5,7 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 import base64
+import xml.etree.ElementTree as ET
 
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
@@ -68,6 +69,56 @@ class TestPFSenseOpenVPNClientModule(TestPFSenseModule):
                 result = self.changed(False)
                 self.assertEqual(result["diff"]["before"][key], REDACTED)
                 self.assertEqual(result["diff"]["after"][key], REDACTED)
+
+    def edit_client(self, disable=None, assigned=None):
+        """change the stored client c1: its disable element, or an interface assigned to it"""
+        tree = ET.parse(self.tmp_file)
+        if disable is not None:
+            tree.getroot().find("openvpn/openvpn-client/disable").text = disable
+        if assigned is not None:
+            tree.getroot().find("interfaces").append(ET.fromstring("<opt1><if>{0}</if><descr>VPN</descr></opt1>".format(assigned)))
+        tree.write(self.tmp_file)
+
+    def stored_disable(self):
+        """the stored client's disable element: None when it is missing"""
+        return ET.parse(self.tmp_file).getroot().find("openvpn/openvpn-client").findtext("disable")
+
+    def test_openvpn_client_disable(self):
+        """disabled, stored as the web GUI does, then enabled"""
+        obj = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"], disable=True)
+        with set_module_args(obj):
+            self.execute_module(changed=True)
+            self.changed(False)
+        self.assertEqual(self.stored_disable(), "")
+        obj["disable"] = False
+        with set_module_args(obj):
+            self.changed(True)
+            self.changed(False)
+        self.assertIsNone(self.stored_disable())
+
+    def test_openvpn_client_disabled_kept(self):
+        """a client disabled by the web GUI, or by an earlier version, is left as it is"""
+        obj = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"], disable=True)
+        for disable in ("", "yes"):
+            with self.subTest(disable=disable), set_module_args(obj):
+                self.execute_module(changed=True)
+                self.edit_client(disable=disable)
+                self.changed(False)
+                self.assertEqual(self.stored_disable(), disable)
+
+    def test_openvpn_client_disable_assigned(self):
+        """a client whose interface is assigned cannot be disabled, as in the web GUI"""
+        obj = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"])
+        with set_module_args(obj):
+            result = self.execute_module(changed=True)
+        self.edit_client(assigned="ovpnc{0}".format(result["vpnid"]))
+        obj["disable"] = True
+        with set_module_args(obj):
+            result = self.failed()
+        self.assertEqual(
+            result["msg"],
+            "Cannot disable the OpenVPN instance while the interface ovpnc3 is assigned. Remove the interface assignment first.",
+        )
 
     def test_openvpn_client_vip_prefix(self):
         """vip: and a VIP's address, as pfsense_ipsec takes it"""
