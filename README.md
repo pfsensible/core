@@ -163,6 +163,7 @@ The following modules are currently available:
 * [pfsense_openvpn_client](https://github.com/pfsensible/core/wiki/pfsense_openvpn_client) for OpenVPN client configuration
 * [pfsense_openvpn_override](https://github.com/pfsensible/core/wiki/pfsense_openvpn_override) for OpenVPN override configuration
 * [pfsense_openvpn_server](https://github.com/pfsensible/core/wiki/pfsense_openvpn_server) for OpenVPN server configuration
+* [pfsense_package](plugins/modules/pfsense_package.py) to install and remove packages
 * [pfsense_phpshell](https://github.com/pfsensible/core/wiki/pfsense_phpshell) run commands with php-shell
 * [pfsense_rewrite_config](https://github.com/pfsensible/core/wiki/pfsense_rewrite_config) to rewrite config.xml
 * [pfsense_rfc2136](plugins/modules/pfsense_rfc2136.py) for RFC 2136 dynamic DNS clients
