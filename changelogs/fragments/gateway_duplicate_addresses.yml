@@ -1,2 +1,2 @@
-bugfixes:
-  - pfsense_gateway - a gateway address or a monitor address that another gateway already uses is refused, as in the GUI. A gateway renamed in a task was added as a second gateway on the same address.
+breaking_changes:
+  - pfsense_gateway - a gateway address or a monitor address that another gateway already uses is now refused, as in the GUI. A gateway renamed in a task was added as a second gateway on the same address. As in the GUI, a task on a gateway that already shares its address with another gateway fails until one of them is changed.
