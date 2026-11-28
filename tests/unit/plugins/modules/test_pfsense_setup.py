@@ -665,6 +665,89 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         with set_module_args(dict(maximumstates=-1)):
             self.assertEqual(self.failed()["msg"], "The Firewall Maximum States value must be 0 or more.")
 
+    FILTERDNS_KILL = "killbypid(g_get('varrun_path') . '/filterdns.pid');"
+
+    def test_setup_maximumfrags(self):
+        """test setup maximumfrags: set, again (no change), then back to the default with 0"""
+        self.load_fixtures()
+        with set_module_args(dict(maximumfrags=10000)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set maximumfrags='10000'"])
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/maximumfrags"), "10000")
+        cmd = self.phpshell.call_args[0][0]
+        self.assertIn("filter_configure();", cmd)
+        self.assertNotIn(self.FILTERDNS_KILL, cmd)
+        self.assertNotIn("setup_loader_settings();", cmd)
+        self.phpshell.reset_mock()
+        with set_module_args(dict(maximumfrags=10000)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        with set_module_args(dict(maximumfrags=0)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set maximumfrags=none"])
+        self.assertIsNone(ET.parse(self.tmp_file).find("system/maximumfrags"))
+        self.assertIn("filter_configure();", self.phpshell.call_args[0][0])
+        with set_module_args(dict(maximumfrags=0)):
+            self.assertEqual(self.changed(False)["commands"], [])
+
+    def test_setup_aliasesresolveinterval(self):
+        """test setup aliasesresolveinterval: set, again (no change), then back to the default with 0"""
+        self.load_fixtures()
+        with set_module_args(dict(aliasesresolveinterval=600)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set aliasesresolveinterval='600'"])
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/aliasesresolveinterval"), "600")
+        cmd = self.phpshell.call_args[0][0]
+        # As the page does, filterdns is killed before the filter reload, which restarts it with the new interval
+        self.assertIn("if (isvalidpid(g_get('varrun_path') . '/filterdns.pid')) {", cmd)
+        self.assertLess(cmd.index(self.FILTERDNS_KILL), cmd.index("filter_configure();"))
+        self.assertNotIn("setup_loader_settings();", cmd)
+        self.phpshell.reset_mock()
+        with set_module_args(dict(aliasesresolveinterval=600)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        with set_module_args(dict(aliasesresolveinterval=0)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set aliasesresolveinterval=none"])
+        self.assertIsNone(ET.parse(self.tmp_file).find("system/aliasesresolveinterval"))
+        self.assertIn(self.FILTERDNS_KILL, self.phpshell.call_args[0][0])
+        with set_module_args(dict(aliasesresolveinterval=0)):
+            self.assertEqual(self.changed(False)["commands"], [])
+
+    def test_setup_reflectiontimeout(self):
+        """test setup reflectiontimeout: set, again (no change), then back to the default with 0"""
+        self.load_fixtures()
+        with set_module_args(dict(reflectiontimeout=30)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set reflectiontimeout='30'"])
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/reflectiontimeout"), "30")
+        cmd = self.phpshell.call_args[0][0]
+        self.assertIn("filter_configure();", cmd)
+        self.assertNotIn(self.FILTERDNS_KILL, cmd)
+        self.assertNotIn("setup_loader_settings();", cmd)
+        self.phpshell.reset_mock()
+        with set_module_args(dict(reflectiontimeout=30)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        with set_module_args(dict(reflectiontimeout=0)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set reflectiontimeout=none"])
+        self.assertIsNone(ET.parse(self.tmp_file).find("system/reflectiontimeout"))
+        with set_module_args(dict(reflectiontimeout=0)):
+            self.assertEqual(self.changed(False)["commands"], [])
+
+    def test_setup_firewall_values_invalid(self):
+        """test setup firewall values below 0"""
+        self.load_fixtures()
+        for param, label in (
+            ("maximumfrags", "Firewall Maximum Fragment Entries"),
+            ("aliasesresolveinterval", "Aliases Hostnames Resolve Interval"),
+            ("reflectiontimeout", "Reflection Timeout"),
+        ):
+            with set_module_args({param: -1}):
+                self.assertEqual(self.failed()["msg"], "The {0} value must be 0 or more.".format(label))
+        self.assertFalse(self.load_xml_result())
+
     def test_setup_sshguard(self):
         """test setup login protection: set, again (no change), then back to the defaults with 0"""
         self.load_fixtures()
