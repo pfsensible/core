@@ -173,11 +173,9 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             if params.get("ipv6_prefixlen") is not None and params["ipv6_prefixlen"] < 1 or params["ipv6_prefixlen"] > 128:
                 self.module.fail_json(msg="ipv6_prefixlen must be between 1 and 128.")
 
-            if params.get("mtu") is not None and params["mtu"] < 1:
-                self.module.fail_json(msg="mtu must be above 0")
-
-            if params.get("mss") is not None and params["mss"] < 1:
-                self.module.fail_json(msg="mss must be above 0")
+            # The range of interfaces.php.
+            if params.get("mss") is not None and (params["mss"] < 576 or params["mss"] > 65535):
+                self.module.fail_json(msg="mss must be between 576 and 65535.")
 
             interfaces = self._get_interface_list()
             if params.get("interface") is not None:
@@ -194,6 +192,12 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
                             params["interface"] = interface
             else:
                 self.module.fail_json(msg="one of the following is required: interface, interface_descr")
+
+            if params.get("mtu") is not None:
+                # interfaces.php allows a smaller range on a GIF tunnel.
+                (min_mtu, max_mtu) = (1280, 8192) if (params["interface"] or "").startswith("gif") else (576, 9000)
+                if params["mtu"] < min_mtu or params["mtu"] > max_mtu:
+                    self.module.fail_json(msg="mtu must be between {0} and {1}.".format(min_mtu, max_mtu))
 
             media_modes = set(self._get_media_mode(params["interface"]))
             media_modes.add("autoselect")

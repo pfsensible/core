@@ -55,11 +55,11 @@ options:
     required: false
     type: str
   mtu:
-    description: Maximum transmission unit
+    description: Maximum transmission unit. Must be between 576 and 9000, or between 1280 and 8192 on a GIF tunnel.
     required: false
     type: int
   mss:
-    description: MSS clamping for TCP connections.
+    description: MSS clamping for TCP connections. Must be between 576 and 65535.
     required: false
     type: int
   speed_duplex:
