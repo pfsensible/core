@@ -14,6 +14,7 @@ if sys.version_info < (2, 7):
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_log_settings
 
 from .pfsense_module import TestPFSenseModule, load_fixture
+from parameterized import parameterized
 
 
 class TestPFSenseLogSettingsModule(TestPFSenseModule):
@@ -32,15 +33,20 @@ class TestPFSenseLogSettingsModule(TestPFSenseModule):
         }
         # value of syslog/logconfigchanges in the config before the test (None: absent)
         self.logconfigchanges_before = None
+        # value of syslog/sourceip in the config before the test (None: absent), empty in the fixture
+        self.sourceip_before = ""
 
     ##############
     # tests utils
     #
     def load_fixtures(self):
-        """loading data, with the logconfigchanges value of the test"""
+        """loading data, with the logconfigchanges and sourceip values of the test"""
         config = load_fixture(self.get_config_file())
         if self.logconfigchanges_before is not None:
             config = config.replace("<syslog>", "<syslog>\n\t\t<logconfigchanges>{0}</logconfigchanges>".format(self.logconfigchanges_before), 1)
+        if self.sourceip_before != "":
+            sourceip = "" if self.sourceip_before is None else "<sourceip>{0}</sourceip>".format(self.sourceip_before)
+            config = config.replace("<sourceip></sourceip>", sourceip, 1)
         with open(self.tmp_file, "w") as config_file:
             config_file.write(config)
 
@@ -510,6 +516,40 @@ class TestPFSenseLogSettingsModule(TestPFSenseModule):
         syslog = dict(enable=True, remoteserver="1.2.3.4", logall=True, sourceip=None)
         command = "update log_settings syslog set enable=True, remoteserver='1.2.3.4', logall=True"
         self.do_module_test(syslog, command=command, state=None)
+
+    def test_syslog_sourceip_empty_unchanged(self):
+        """test log_settings sourceip='' when it is already empty"""
+        syslog = dict(sourceip="")
+        self.do_module_test(syslog, changed=False, state=None)
+
+    def test_syslog_sourceip_empty_from_wan(self):
+        """test log_settings sourceip='' replaces a source address, as the Default (any) choice of the webGUI does"""
+        self.sourceip_before = "wan"
+        syslog = dict(sourceip="")
+        command = "update log_settings syslog set sourceip=''"
+        self.do_module_test(syslog, command=command, state=None)
+
+    def test_syslog_sourceip_empty_from_absent(self):
+        """test log_settings sourceip='' without a sourceip element"""
+        self.sourceip_before = None
+        syslog = dict(enable=True, remoteserver="1.2.3.4", sourceip="")
+        command = "update log_settings syslog set enable=True, sourceip='', remoteserver='1.2.3.4'"
+        self.do_module_test(syslog, command=command, state=None)
+
+    @parameterized.expand(
+        [
+            (dict(nentries=4), "nentries must be an integer from 5 to 200000"),
+            (dict(logfilesize=99999), "logfilesize must be an integer greater or equal than 100000"),
+            (dict(rotatecount=100), "rotatecount must be an integer from 0 to 99"),
+            (dict(enable=True), "Need at least one remote syslog server when remote logging is enabled"),
+            (dict(enable=True, remoteserver="1234:0"), "Invalid port 0"),
+            (dict(logall=True, system=True), "system = True is invalid when logall is True"),
+        ]
+    )
+    def test_syslog_sourceip_empty_checks_other_params(self, params, msg):
+        """test log_settings sourceip='' still checks the other parameters"""
+        syslog = dict(sourceip="", **params)
+        self.do_module_test(syslog, msg=msg, state=None, failed=True)
 
     def test_syslog_sourceip_valid_vip_ip(self):
         """test log_settings sourceip=_vip5c0a4b6139b05"""
