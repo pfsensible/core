@@ -28,7 +28,8 @@ options:
   network:
     description:
       - Destination network for this static route
-      - As in the GUI, a network that another route already covers is refused, unless the route is disabled.
+      - As in the GUI, a network that another route already has, directly or through an alias, is refused, unless the route
+        is disabled or already had this network.
     required: false
     type: str
   gateway:
@@ -42,7 +43,9 @@ options:
   match_network:
     description:
       - When no route has the description O(descr), manage the route to O(network) instead, and set its description to O(descr).
+        The networks are compared with the aliases expanded. The task fails if several routes go to O(network).
       - This takes over a route created in the GUI, or renames a route, without adding a second route to the same network.
+      - With O(state=absent), the route to O(network) is deleted when no route has the description O(descr).
     default: false
     type: bool
     version_added: 0.8.0

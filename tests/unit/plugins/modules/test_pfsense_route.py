@@ -177,6 +177,18 @@ class TestPFSenseRouteModule(TestPFSenseModule):
         msg = "A route to these destination networks already exists: 172.16.2.0/24"
         self.do_module_test(obj, msg=msg, failed=True)
 
+    def test_route_update_existing_duplicate(self):
+        """test: as in the GUI, a route that already shares its network with another route can be saved again"""
+        self.add_route(network="10.3.0.0/16", gateway="GW_LAN", descr="backup")
+        with set_module_args(dict(descr="GW_WAN route", network="10.3.0.0/16", gateway="GW_WAN")):
+            self.changed(False)
+        with set_module_args(dict(descr="GW_WAN route", network="10.3.0.0/16", gateway="GW_LAN")):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update route 'GW_WAN route' set gateway='GW_LAN'"])
+        with set_module_args(dict(descr="test_route", network="10.3.0.0/16", gateway="GW_WAN")):
+            result = self.failed()
+        self.assertEqual(result["msg"], "A route to these destination networks already exists: 10.3.0.0/16")
+
     def test_route_create_with_route_without_descr(self):
         """test: a route without description in the config"""
         self.add_route(network="10.5.0.0/16", gateway="GW_WAN")
@@ -188,7 +200,7 @@ class TestPFSenseRouteModule(TestPFSenseModule):
     def test_route_match_network(self):
         """test: the route to the network is renamed"""
         obj = dict(descr="test_route", network="10.3.0.0/16", gateway="GW_WAN", match_network=True)
-        command = "update route 'test_route' set descr='test_route'"
+        command = "update route 'GW_WAN route' set descr='test_route'"
         self.do_module_test(obj, command=command)
         self.assertEqual([route_elt.findtext("descr") for route_elt in self.routes_to("10.3.0.0/16")], ["test_route"])
 
@@ -198,7 +210,7 @@ class TestPFSenseRouteModule(TestPFSenseModule):
         args = dict(descr="test_route", network="10.5.0.0/16", gateway="GW_LAN", match_network=True)
         with set_module_args(args):
             result = self.changed(True)
-        self.assertEqual(result["commands"], ["update route 'test_route' set descr='test_route', gateway='GW_LAN'"])
+        self.assertEqual(result["commands"], ["update route '10.5.0.0/16' set descr='test_route', gateway='GW_LAN'"])
         self.assertEqual([route_elt.findtext("descr") for route_elt in self.routes_to("10.5.0.0/16")], ["test_route"])
         with set_module_args(args):
             self.changed(False)
@@ -225,6 +237,6 @@ class TestPFSenseRouteModule(TestPFSenseModule):
     def test_route_match_network_delete(self):
         """test"""
         obj = dict(descr="test_route", network="10.3.0.0/16", match_network=True)
-        command = "delete route 'test_route'"
+        command = "delete route 'GW_WAN route'"
         self.do_module_test(obj, command=command, delete=True)
         self.assertEqual(self.routes_to("10.3.0.0/16"), [])
