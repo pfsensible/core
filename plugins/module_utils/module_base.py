@@ -102,25 +102,24 @@ class PFSenseModuleBase(object):
 
         self.apply = True  # apply configuration at the end
 
-        # xml parent of target_elt, node named by root
-        # TODO - handle paths with creation - e.g.  <nat> <outbound>
+        # XML parent of target_elt, specified by a path such as nat/outbound.
         if root is not None:
             if root == "pfsense":
                 self.root_elt = self.pfsense.root
                 self.root_is_exclusive = False
             else:
                 if package is not None:
-                    self.package_elt = self.pfsense.find_elt("package", package, search_field="name", root_elt=self.pfsense.root.find("installedpackages"))
+                    packages = self.pfsense.root.find("installedpackages")
+                    self.package_elt = None
+                    if packages is not None:
+                        self.package_elt = self.pfsense.find_elt("package", package, search_field="name", root_elt=packages)
                     if self.package_elt is None:
                         self.module.fail_json(msg=f"Unable to find package {package} in installed packages.  Are you sure that it is installed?")
-                    self.root_elt = self.pfsense.get_element(root, root_elt=self.pfsense.root.find("installedpackages"), create_node=create_root)
+                    self.root_elt = self.pfsense.get_element(root, root_elt=packages, create_node=create_root)
                     if self.root_elt is None:
                         self.module.fail_json(msg=f"Unable to find configuration for the package {package}.  Are you sure that it is installed?")
                 else:
-                    root_elt = self.pfsense.root
-                    for this in root.split("/"):
-                        root_elt = self.pfsense.get_element(this, root_elt=root_elt, create_node=create_root)
-                    self.root_elt = root_elt
+                    self.root_elt = self.pfsense.get_element(root, create_node=create_root)
 
                 if root in ["system"]:
                     self.root_is_exclusive = False
@@ -133,6 +132,8 @@ class PFSenseModuleBase(object):
 
         # List of elements named node
         if node is not None:
+            if self.root_elt is None:
+                self.module.fail_json(msg=f"Unable to find configuration path {root!r}.")
             self.elements = self.root_elt.findall(node)
         else:
             self.elements = None

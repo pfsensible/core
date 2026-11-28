@@ -773,17 +773,19 @@ try {
         return elt
 
     def get_element(self, node, root_elt=None, create_node=False):
-        """return <node> configuration element"""
+        """Find a configuration element by path, optionally creating missing elements."""
         if root_elt is None:
             root_elt = self.root
         top_elt = root_elt
         for item in node.split("/"):
             elt = top_elt.find(item)
-            if elt is None and create_node:
+            if elt is None:
+                if not create_node:
+                    return None
                 elt = self.new_element(item)
                 top_elt.append(elt)
             top_elt = elt
-        return elt
+        return top_elt
 
     def get_elements(self, node, root_elt=None):
         """return all <node> configuration elements"""
