@@ -88,6 +88,12 @@ class TestPFSenseOpenVPNClientModule(TestPFSenseModule):
                 stored = ET.parse(self.tmp_file).getroot().find("openvpn/openvpn-client[description='c1']").findtext(param)
                 self.assertEqual(stored, KEY)
 
+    def test_openvpn_client_invalid_key_not_shown(self):
+        """the message for a key that is not recognized does not show the key"""
+        obj = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", tls=base64.b64encode(b"not a key").decode(), data_ciphers=["AES-256-GCM"])
+        with set_module_args(obj):
+            self.execute_module(failed=True, msg="Could not recognize tls key format")
+
     def edit_client(self, disable=None, assigned=None):
         """change the stored client c1: its disable element, or an interface assigned to it"""
         tree = ET.parse(self.tmp_file)
