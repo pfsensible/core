@@ -5,6 +5,10 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+from base64 import b64decode
+import json
+import re
+
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_vlan
 from ansible_collections.pfsensible.core.plugins.module_utils.vlan import PFSenseVlanModule
 from .pfsense_module import TestPFSenseModule
@@ -48,6 +52,12 @@ class TestPFSenseVlanModule(TestPFSenseModule):
         else:
             self.assert_xml_elt_is_none_or_empty(target_elt, "pcp")
 
+    def assert_applied(self, changes):
+        """check the changes passed to the apply code"""
+        self.phpshell.assert_called_once()
+        php = self.phpshell.call_args[0][0]
+        self.assertEqual(json.loads(b64decode(re.search(r'base64_decode\("([^"]+)"\)', php).group(1))), changes)
+
     ##############
     # tests
     #
@@ -56,6 +66,7 @@ class TestPFSenseVlanModule(TestPFSenseModule):
         vlan = dict(vlan_id=100, interface="vmx0")
         command = "create vlan 'vmx0.100', descr='', priority=''"
         self.do_module_test(vlan, command=command)
+        self.assert_applied([{"configure": {"tag_type": "ctag", "if": "vmx0", "tag": "100", "pcp": "", "descr": "", "vlanif": "vmx0.100"}}])
 
     def test_vlan_create_with_assigned_name(self):
         """test creation of a new vlan using assigned name"""
@@ -121,13 +132,22 @@ class TestPFSenseVlanModule(TestPFSenseModule):
         self.do_module_test(vlan, changed=False)
 
     def test_vlan_update_priority(self):
-        """test updating priority"""
+        """test updating priority, which recreates the VLAN"""
         vlan = dict(vlan_id=1100, interface="vmx1", priority=1)
         command = "update vlan 'vmx1.1100' set priority='1'"
         self.do_module_test(vlan, changed=True, command=command)
+        self.assert_applied([{"configure": {"if": "vmx1", "tag": "1100", "pcp": "1", "descr": "", "vlanif": "vmx1.1100", "tag_type": "ctag"}}])
 
     def test_vlan_update_descr(self):
-        """test updating descr"""
+        """test updating descr, which is saved without recreating the VLAN"""
         vlan = dict(vlan_id=1100, interface="vmx1", descr="test")
         command = "update vlan 'vmx1.1100' set descr='test'"
         self.do_module_test(vlan, changed=True, command=command)
+        self.phpshell.assert_not_called()
+
+    def test_vlan_update_descr_and_priority(self):
+        """test that a description change with another change recreates the VLAN"""
+        vlan = dict(vlan_id=1100, interface="vmx1", descr="test", priority=1)
+        command = "update vlan 'vmx1.1100' set priority='1', descr='test'"
+        self.do_module_test(vlan, changed=True, command=command)
+        self.assert_applied([{"configure": {"if": "vmx1", "tag": "1100", "pcp": "1", "descr": "test", "vlanif": "vmx1.1100", "tag_type": "ctag"}}])
