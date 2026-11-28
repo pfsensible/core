@@ -30,7 +30,13 @@ class PFSenseDefaultGatewayModule(PFSenseModuleBase):
     # init
     #
     def __init__(self, module, pfsense=None):
-        super(PFSenseDefaultGatewayModule, self).__init__(module, pfsense, root="gateways")
+        super(PFSenseDefaultGatewayModule, self).__init__(
+            module,
+            pfsense,
+            root="gateways",
+            non_xml_params=("ipprotocol",),
+            arg_route={"gateway": {"parse": PFSenseDefaultGatewayModule._parse_gateway}},
+        )
         self.name = "pfsense_default_gateway"
         self.target_elt = self.root_elt
         self.interface_elt = None
@@ -39,28 +45,15 @@ class PFSenseDefaultGatewayModule(PFSenseModuleBase):
     ##############################
     # params processing
     #
-    def _params_to_obj(self):
-        """return a dict from module params
-        gateway     required, str
-        ipprotocol  default : inet, choice inet/inet6
-        """
-        params = self.params
-
-        obj = dict()
-
-        # Modification
-        if params["gateway"]:
-            my_defaultgw = self._gw2machine(params["gateway"])
-            if params["ipprotocol"] == "inet":
-                obj["defaultgw4"] = my_defaultgw
-                self.result["defaultgw4"] = params["gateway"]
-            elif params["ipprotocol"] == "inet6":
-                obj["defaultgw6"] = my_defaultgw
-                self.result["defaultgw6"] = params["gateway"]
-            else:
-                self.module.fail_json(msg="Please specify a valid ipprotocol (inet/inet6)")
-
-        return obj
+    def _parse_gateway(self, name, params, obj):
+        gateway = params[name]
+        if not gateway:
+            return
+        field = {"inet": "defaultgw4", "inet6": "defaultgw6"}.get(params["ipprotocol"])
+        if field is None:
+            self.module.fail_json(msg="Please specify a valid ipprotocol (inet/inet6)")
+        obj[field] = self._gw2machine(gateway)
+        self.result[field] = gateway
 
     def _validate_params(self):
         """do some extra checks on input parameters

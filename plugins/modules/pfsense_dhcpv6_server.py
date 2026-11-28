@@ -188,7 +188,23 @@ class PFSenseDHCPv6ServerModule(PFSenseModuleBase):
         return DHCPV6_SERVER_ARGUMENT_SPEC
 
     def __init__(self, module, pfsense=None):
-        super(PFSenseDHCPv6ServerModule, self).__init__(module, pfsense, name="pfsense_dhcpv6_server", update_php=DHCPV6_SERVER_PHP_COMMAND)
+        super(PFSenseDHCPv6ServerModule, self).__init__(
+            module,
+            pfsense,
+            name="pfsense_dhcpv6_server",
+            update_php=DHCPV6_SERVER_PHP_COMMAND,
+            key=None,
+            bool_style="absent/present",
+            non_xml_params=("interface", "range_to", "prefixrange_to"),
+            arg_route={
+                "range_from": {"parse": PFSenseDHCPv6ServerModule._parse_range},
+                "prefixrange_from": {"parse": PFSenseDHCPv6ServerModule._parse_prefix_range},
+                "prefixrange_length": {"parse": PFSenseDHCPv6ServerModule._parse_prefix_length},
+                "domainsearchlist": {"parse": PFSenseDHCPv6ServerModule._parse_domain_search_list},
+                "dnsserver": {"remove_if": []},
+                "ntpserver": {"remove_if": []},
+            },
+        )
         self.root_elt = self.pfsense.get_element("dhcpdv6", create_node=True)
         self.target = None
         self.current = dict()
@@ -301,44 +317,19 @@ class PFSenseDHCPv6ServerModule(PFSenseModuleBase):
         if enabled and not self._wanted("range_from", "range/from") and self.current.get("ramode") != "stateless_dhcp":
             self._fail("A range is required to enable the DHCPv6 server, unless the Router Advertisement mode is Stateless DHCP")
 
-    def _params_to_obj(self):
-        """return a dict from module params"""
-        params = self.params
-        obj = dict()
-        if params["state"] == "absent":
-            return obj
+    def _parse_range(self, name, params, obj):
+        obj["range"] = dict(self.current.get("range") or {}, **{"from": params[name], "to": params["range_to"]})
 
-        if params.get("enable"):
-            obj["enable"] = ""
-        if params.get("range_from") is not None:
-            obj["range"] = dict(self.current.get("range") or {}, **{"from": params["range_from"], "to": params["range_to"]})
-        if params.get("prefixrange_from") is not None or params.get("prefixrange_length") is not None:
-            prefixrange = dict(self.current.get("prefixrange") or {})
-            if params.get("prefixrange_from") is not None:
-                prefixrange.update({"from": params["prefixrange_from"], "to": params["prefixrange_to"]})
-            if params.get("prefixrange_length") is not None:
-                prefixrange["prefixlength"] = str(params["prefixrange_length"])
-            obj["prefixrange"] = prefixrange
-        for option in ["defaultleasetime", "maxleasetime"]:
-            if params.get(option) is not None:
-                obj[option] = str(params[option])
-        if params.get("domain") is not None:
-            obj["domain"] = params["domain"]
-        if params.get("domainsearchlist") is not None:
-            obj["domainsearchlist"] = ";".join(params["domainsearchlist"])
-        for option in ["dnsserver", "ntpserver"]:
-            if params.get(option):
-                obj[option] = list(params[option])
-        return obj
+    def _parse_prefix_range(self, name, params, obj):
+        prefixrange = obj.setdefault("prefixrange", dict(self.current.get("prefixrange") or {}))
+        prefixrange.update({"from": params[name], "to": params["prefixrange_to"]})
 
-    def _get_params_to_remove(self):
-        """the fields removed by the task"""
-        to_remove = []
-        if self.params.get("enable") is False:
-            to_remove.append("enable")
-        if self.params.get("domainsearchlist") == []:
-            to_remove.append("domainsearchlist")
-        return to_remove
+    def _parse_prefix_length(self, name, params, obj):
+        prefixrange = obj.setdefault("prefixrange", dict(self.current.get("prefixrange") or {}))
+        prefixrange["prefixlength"] = str(params[name])
+
+    def _parse_domain_search_list(self, name, params, obj):
+        obj[name] = ";".join(params[name])
 
     ##############################
     # XML processing

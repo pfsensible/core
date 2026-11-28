@@ -125,7 +125,9 @@ class PFSenseAuthserverRADIUSModule(PFSenseModuleBase):
         return AUTHSERVER_RADIUS_SPEC
 
     def __init__(self, module, pfsense=None):
-        super(PFSenseAuthserverRADIUSModule, self).__init__(module, pfsense)
+        super(PFSenseAuthserverRADIUSModule, self).__init__(
+            module, pfsense, key="name", map_param=[(param, field) for param, field in AUTHSERVER_RADIUS_FIELDS if param != field]
+        )
         self.name = "pfsense_authserver_radius"
         self.root_elt = self.pfsense.get_element("system")
         self.authservers = self.root_elt.findall("authserver")
@@ -138,26 +140,6 @@ class PFSenseAuthserverRADIUSModule(PFSenseModuleBase):
 
         if int(self.params["timeout"]) < 1:
             self.module.fail_json(msg="timeout {0} must be greater than 1".format(self.params["timeout"]))
-
-    def _params_to_obj(self):
-        """return a dict from module params"""
-        params = self.params
-
-        obj = dict()
-        self.obj = obj
-
-        obj["name"] = params["name"]
-        if params["state"] == "present":
-            obj["type"] = "radius"
-            self._get_ansible_param(obj, "host")
-            self._get_ansible_param(obj, "auth_port", fname="radius_auth_port")
-            self._get_ansible_param(obj, "acct_port", fname="radius_acct_port")
-            self._get_ansible_param(obj, "protocol", fname="radius_protocol")
-            self._get_ansible_param(obj, "secret", fname="radius_secret")
-            self._get_ansible_param(obj, "timeout", fname="radius_timeout")
-            self._get_ansible_param(obj, "nasip_attribute", fname="radius_nasip_attribute")
-
-        return obj
 
     ##############################
     # XML processing
@@ -176,6 +158,7 @@ class PFSenseAuthserverRADIUSModule(PFSenseModuleBase):
 
     def _create_target(self):
         """create the XML target_elt"""
+        self.obj["type"] = "radius"
         elt = self.pfsense.new_element("authserver")
         elt.append(self.pfsense.new_element("refid", text=self.pfsense.uniqid()))
         return elt

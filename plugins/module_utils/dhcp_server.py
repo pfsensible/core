@@ -64,6 +64,38 @@ DHCPSERVER_ARGUMENT_SPEC = dict(
 )
 
 
+DHCP_SERVER_FORCE = dict.fromkeys(
+    (
+        "range_from",
+        "range_to",
+        "failover_peerip",
+        "defaultleasetime",
+        "maxleasetime",
+        "netmask",
+        "gateway",
+        "domain",
+        "domainsearchlist",
+        "ddnsdomain",
+        "ddnsdomainprimary",
+        "ddnsdomainkeyname",
+        "ddnsdomainkey",
+        "ddnsclientupdates",
+        "tftp",
+        "ldap",
+        "nextserver",
+        "filename",
+        "filename32",
+        "filename64",
+        "rootpath",
+        "numberoptions",
+        "mac_allow",
+        "mac_deny",
+    ),
+    "",
+)
+DHCP_SERVER_FORCE["ddnsdomainkeyalgorithm"] = "hmac-md5"
+
+
 class PFSenseDHCPServerModule(PFSenseModuleBase):
     """module managing pfsense DHCP server settings"""
 
@@ -76,7 +108,20 @@ class PFSenseDHCPServerModule(PFSenseModuleBase):
     # init
     #
     def __init__(self, module, pfsense=None):
-        super(PFSenseDHCPServerModule, self).__init__(module, pfsense)
+        super(PFSenseDHCPServerModule, self).__init__(
+            module,
+            pfsense,
+            key=None,
+            bool_style="absent/present",
+            bool_values={"dhcpinlocaltime": (None, "yes"), "statsgraph": (None, "yes")},
+            non_xml_params=("interface",),
+            map_param=[("range_from", "range/from"), ("range_to", "range/to")],
+            arg_route={
+                **{param: {"parse": PFSenseDHCPServerModule._parse_mac_list} for param in MAC_LIST_OPTIONS},
+                "denyunknown": {"remove_if": "disabled"},
+            },
+            param_force=DHCP_SERVER_FORCE,
+        )
         self.name = "pfsense_dhcp_server"
         self.obj = dict()
 
@@ -122,68 +167,8 @@ class PFSenseDHCPServerModule(PFSenseModuleBase):
     def _is_valid_macaddr(self, macaddr):
         return bool(re.fullmatch(r"(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}", macaddr, re.I))
 
-    def _params_to_obj(self):
-        """return a dict from module params"""
-        params = self.params
-
-        obj = dict()
-        self.obj = obj
-
-        if params["state"] == "present":
-            self._get_ansible_param(obj, "range", force_value={}, force=True)
-            self._get_ansible_param(obj["range"], "range_from", fname="from", force=True)
-            self._get_ansible_param(obj["range"], "range_to", fname="to", force=True)
-
-            # Forced options
-            for option in [
-                "failover_peerip",
-                "defaultleasetime",
-                "maxleasetime",
-                "netmask",
-                "gateway",
-                "domain",
-                "domainsearchlist",
-                "ddnsdomain",
-                "ddnsdomainprimary",
-                "ddnsdomainkeyname",
-                "ddnsdomainkeyalgorithm",
-                "ddnsdomainkey",
-                "ddnsclientupdates",
-                "tftp",
-                "ldap",
-                "nextserver",
-                "filename",
-                "filename32",
-                "filename64",
-                "rootpath",
-                "numberoptions",
-            ]:
-                self._get_ansible_param(obj, option, force=True)
-
-            for option in MAC_LIST_OPTIONS:
-                obj[option] = ",".join(params.get(option) or [])
-
-            # Non-forced options
-            for option in ["winsserver", "dnsserver", "ntpserver"]:
-                self._get_ansible_param(obj, option)
-
-            for option in ["enable", "ignorebootp", "nonak", "ignoreclientuids", "staticarp", "disablepingcheck"]:
-                self._get_ansible_param_bool(obj, option, value="")
-
-            for option in ["dhcpinlocaltime", "statsgraph"]:
-                self._get_ansible_param_bool(obj, option, value="yes")
-
-            # Only managed when set: unset, the current value is kept
-            self._get_ansible_param_bool(obj, "netboot", value="")
-
-            self._get_ansible_param(obj, "denyunknown")
-            if obj.get("denyunknown") == "disabled":
-                del obj["denyunknown"]
-
-            # Defaulted options
-            self._get_ansible_param(obj, "ddnsdomainkeyalgorithm", force_value="hmac-md5", force=True)
-
-        return obj
+    def _parse_mac_list(self, name, params, obj):
+        obj[name] = ",".join(params[name])
 
     def _validate_params(self):
         """do some extra checks on input parameters"""
@@ -245,8 +230,7 @@ class PFSenseDHCPServerModule(PFSenseModuleBase):
     def _get_params_to_remove(self):
         """returns the list of params to remove if they are not set"""
         params = ["enable", "ignorebootp", "nonak", "ignoreclientuids", "staticarp", "disablepingcheck", "dhcpinlocaltime", "statsgraph"]
-        if self.params.get("denyunknown") == "disabled":
-            params.append("denyunknown")
+        params.extend(self._get_params_to_clear())
         if self.params.get("netboot") is False:
             params.append("netboot")
         return params

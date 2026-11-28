@@ -42,7 +42,14 @@ class PFSenseHaproxyBackendModule(PFSenseModuleBase):
     # init
     #
     def __init__(self, module, pfsense=None):
-        super(PFSenseHaproxyBackendModule, self).__init__(module, pfsense)
+        super(PFSenseHaproxyBackendModule, self).__init__(
+            module,
+            pfsense,
+            key="name",
+            arg_route={"balance": {"parse": PFSenseHaproxyBackendModule._parse_balance}},
+            map_param=[("check_frequency", "checkinter"), ("log_checks", "log-health-checks")],
+            param_force=[param for param in HAPROXY_BACKEND_ARGUMENT_SPEC if param not in ("state", "name")],
+        )
         self.name = "pfsense_haproxy_backend"
         self.obj = dict()
 
@@ -55,30 +62,8 @@ class PFSenseHaproxyBackendModule(PFSenseModuleBase):
     ##############################
     # params processing
     #
-    def _params_to_obj(self):
-        """return a backend dict from module params"""
-        obj = dict()
-        obj["name"] = self.params["name"]
-        if self.params["state"] == "present":
-            self._get_ansible_param(obj, "balance", force=True)
-            if obj["balance"] == "none":
-                obj["balance"] = None
-            self._get_ansible_param(obj, "balance_urilen", force=True)
-            self._get_ansible_param(obj, "balance_uridepth", force=True)
-            self._get_ansible_param(obj, "connection_timeout", force=True)
-            self._get_ansible_param(obj, "server_timeout", force=True)
-            self._get_ansible_param(obj, "check_type", force=True)
-            self._get_ansible_param(obj, "check_frequency", fname="checkinter", force=True)
-            self._get_ansible_param(obj, "retries", force=True)
-            self._get_ansible_param_bool(obj, "log_checks", fname="log-health-checks", force=True)
-            self._get_ansible_param_bool(obj, "balance_uriwhole", force=True)
-            self._get_ansible_param(obj, "httpcheck_method", force=True)
-            self._get_ansible_param(obj, "monitor_uri", force=True)
-            self._get_ansible_param(obj, "monitor_httpversion", force=True)
-            self._get_ansible_param(obj, "monitor_username", force=True)
-            self._get_ansible_param(obj, "monitor_domain", force=True)
-
-        return obj
+    def _parse_balance(self, name, params, obj):
+        obj[name] = None if params[name] == "none" else params[name]
 
     def _validate_params(self):
         """do some extra checks on input parameters"""

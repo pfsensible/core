@@ -119,12 +119,22 @@ class PFSenseIpsecModule(PFSenseModuleBase):
     #
     def __init__(self, module, pfsense=None):
         super(PFSenseIpsecModule, self).__init__(
-            module, pfsense, arg_route=IPSEC_ARG_ROUTE, bool_values=IPSEC_BOOL_VALUES, map_param=IPSEC_MAP_PARAM, create_default=IPSEC_CREATE_DEFAULT
+            module,
+            pfsense,
+            arg_route={
+                **IPSEC_ARG_ROUTE,
+                "authentication_method": {"parse": PFSenseIpsecModule._parse_authentication_method},
+                "preshared_key": {"parse": PFSenseIpsecModule._parse_preshared_key},
+                "disable_reauth": {"parse": PFSenseIpsecModule._parse_disable_reauth},
+            },
+            bool_values=IPSEC_BOOL_VALUES,
+            map_param=IPSEC_MAP_PARAM,
+            create_default=IPSEC_CREATE_DEFAULT,
+            non_xml_params=("apply", "enable_dpd"),
         )
         # Override for use with aggregate
         self.argument_spec = IPSEC_ARGUMENT_SPEC
         self.name = "pfsense_ipsec"
-        self.apply = True
 
         self.root_elt = self.pfsense.ipsec
 
@@ -188,39 +198,30 @@ class PFSenseIpsecModule(PFSenseModuleBase):
     ##############################
     # params processing
     #
-    def _params_to_obj(self):
-        """return an ipsec dict from module params"""
+    def _parse_authentication_method(self, name, params, obj):
+        obj[name] = params[name]
+        if params[name] != "rsasig":
+            obj["caref"] = ""
+            obj["certref"] = ""
+            return
+        ca = self.pfsense.find_ca_elt(params["certificate_authority"])
+        if ca is None:
+            self.module.fail_json(msg="%s is not a valid certificate authority" % params["certificate_authority"])
+        cert = self.pfsense.find_cert_elt(params["certificate"])
+        if cert is None:
+            self.module.fail_json(msg="%s is not a valid certificate" % params["certificate"])
+        obj["caref"] = ca.find("refid").text
+        obj["certref"] = cert.find("refid").text
+        obj["pre-shared-key"] = ""
 
-        ipsec = super(PFSenseIpsecModule, self)._params_to_obj()
-        params = self.params
-        self.apply = params["apply"]
-        ipsec.pop("apply", None)
+    def _parse_preshared_key(self, name, params, obj):
+        if params["authentication_method"] != "rsasig":
+            obj[name] = params[name]
 
-        if params["state"] == "present":
-            if params["authentication_method"] == "rsasig":
-                ca_elt = self.pfsense.find_ca_elt(params["certificate_authority"])
-                if ca_elt is None:
-                    self.module.fail_json(msg="%s is not a valid certificate authority" % (params["certificate_authority"]))
-                ipsec["caref"] = ca_elt.find("refid").text
-
-                cert = self.pfsense.find_cert_elt(params["certificate"])
-                if cert is None:
-                    self.module.fail_json(msg="%s is not a valid certificate" % (params["certificate"]))
-                ipsec["certref"] = cert.find("refid").text
-                ipsec["pre-shared-key"] = ""
-            else:
-                ipsec["caref"] = ""
-                ipsec["certref"] = ""
-
-            if params.get("enable_dpd"):
-                ipsec["dpd_delay"] = str(params["dpd_delay"])
-                ipsec["dpd_maxfail"] = str(params["dpd_maxfail"])
-                del ipsec["enable_dpd"]
-
-            if params.get("disable_reauth"):
-                ipsec["reauth_enable"] = ""
-
-        return ipsec
+    def _parse_disable_reauth(self, name, params, obj):
+        self._get_ansible_param_bool(obj, name)
+        if params[name]:
+            obj["reauth_enable"] = ""
 
     def _validate_params(self):
         """do some extra checks on input parameters"""

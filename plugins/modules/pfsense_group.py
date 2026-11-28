@@ -99,7 +99,7 @@ class PFSenseGroupModule(PFSenseModuleBase):
     """module managing pfsense user groups"""
 
     def __init__(self, module, pfsense=None):
-        super(PFSenseGroupModule, self).__init__(module, pfsense)
+        super(PFSenseGroupModule, self).__init__(module, pfsense, key="name", map_param=[("descr", "description")], param_force={"descr": None})
         self.name = "pfsense_group"
         self.root_elt = self.pfsense.get_element("system")
         self.groups = self.root_elt.findall("group")
@@ -107,24 +107,6 @@ class PFSenseGroupModule(PFSenseModuleBase):
     ##############################
     # params processing
     #
-    def _params_to_obj(self):
-        """return a dict from module params"""
-        params = self.params
-
-        obj = dict()
-        self.obj = obj
-
-        obj["name"] = params["name"]
-        state = params["state"]
-
-        if state == "present":
-            obj["description"] = params["descr"]
-            for option in ["scope", "gid", "priv"]:
-                if option in params and params[option] is not None:
-                    obj[option] = params[option]
-
-        return obj
-
     def _validate_params(self):
         """do some extra checks on input parameters"""
 

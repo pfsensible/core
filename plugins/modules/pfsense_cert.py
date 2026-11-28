@@ -279,7 +279,29 @@ class PFSenseCertModule(PFSenseModuleBase):
     # init
     #
     def __init__(self, module, pfsense=None):
-        super(PFSenseCertModule, self).__init__(module, pfsense, root="pfsense", node="cert")
+        super(PFSenseCertModule, self).__init__(
+            module,
+            pfsense,
+            root="pfsense",
+            node="cert",
+            map_param=[("name", "descr"), ("ca", "caref"), ("certificate", "crt"), ("key", "prv")],
+            arg_route={"ca": {"parse": PFSenseCertModule._parse_ca}},
+            non_xml_params=(
+                "method",
+                "certtype",
+                "keytype",
+                "digestalg",
+                "ecname",
+                "keylen",
+                "lifetime",
+                "dn_country",
+                "dn_state",
+                "dn_city",
+                "dn_organization",
+                "dn_organizationalunit",
+                "altnames",
+            ),
+        )
         self.name = "pfsense_cert"
 
     ##############################
@@ -326,31 +348,11 @@ class PFSenseCertModule(PFSenseModuleBase):
             else:
                 self.module.fail_json(msg="Could not recognize key format: %s" % (key))
 
-    def _params_to_obj(self):
-        """return a dict from module params"""
-        params = self.params
-
-        obj = dict()
-        self.obj = obj
-
-        # certificate description
-        obj["descr"] = params["name"]
-        if params["state"] == "present":
-            if params["ca"] is not None:
-                # found CA
-                ca = self._find_ca(params["ca"])
-                if ca is not None:
-                    # get CA refid
-                    obj["caref"] = ca.find("refid").text
-                else:
-                    self.module.fail_json(msg="CA (%s) not found" % params["ca"])
-
-            if "certificate" in params and params["certificate"] is not None:
-                obj["crt"] = params["certificate"]
-            if "key" in params and params["key"] is not None:
-                obj["prv"] = params["key"]
-
-        return obj
+    def _parse_ca(self, name, params, obj):
+        ca = self._find_ca(params[name])
+        if ca is None:
+            self.module.fail_json(msg="CA (%s) not found" % params[name])
+        obj[name] = ca.find("refid").text
 
     ##############################
     # XML processing

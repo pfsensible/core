@@ -39,33 +39,33 @@ class PFSenseInterfaceGroupModule(PFSenseModuleBase):
     # init
     #
     def __init__(self, module, pfsense=None):
-        super(PFSenseInterfaceGroupModule, self).__init__(module, pfsense, root="ifgroups", create_root=True, node="ifgroupentry", key="ifname")
+        super(PFSenseInterfaceGroupModule, self).__init__(
+            module,
+            pfsense,
+            root="ifgroups",
+            create_root=True,
+            node="ifgroupentry",
+            key="ifname",
+            map_param=[("name", "ifname")],
+            param_force={"descr": None},
+            arg_route={"members": {"parse": PFSenseInterfaceGroupModule._parse_members}},
+        )
         self.name = "pfsense_interface_group"
 
     ##############################
     # params processing
     #
-    def _params_to_obj(self):
-        """return an interface dict from module params"""
-        params = self.params
-
-        obj = dict()
-        self.obj = obj
-        obj["ifname"] = params["name"]
-        if params["state"] == "present":
-            obj["descr"] = params["descr"]
-            members = []
-            for interface in params["members"]:
-                if self.pfsense.is_interface_display_name(interface):
-                    members.append(self.pfsense.get_interface_by_display_name(interface))
-                elif self.pfsense.is_interface_port(interface):
-                    members.append(interface)
-                else:
-                    self.module.fail_json(msg='Unknown interface name "{0}".'.format(interface))
-            obj["members"] = " ".join(members)
-            self.result["member_ifnames"] = members
-
-        return obj
+    def _parse_members(self, name, params, obj):
+        members = []
+        for interface in params[name]:
+            if self.pfsense.is_interface_display_name(interface):
+                members.append(self.pfsense.get_interface_by_display_name(interface))
+            elif self.pfsense.is_interface_port(interface):
+                members.append(interface)
+            else:
+                self.module.fail_json(msg='Unknown interface name "{0}".'.format(interface))
+        obj[name] = " ".join(members)
+        self.result["member_ifnames"] = members
 
     def _validate_params(self):
         """do some extra checks on input parameters"""

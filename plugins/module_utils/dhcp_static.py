@@ -57,6 +57,40 @@ DHCP_STATIC_REQUIRED_ONE_OF = [
 ]
 
 
+DHCP_STATIC_FORCE = dict.fromkeys(
+    (
+        "name",
+        "macaddr",
+        "ipaddr",
+        "hostname",
+        "descr",
+        "filename",
+        "rootpath",
+        "defaultleasetime",
+        "maxleasetime",
+        "gateway",
+        "domain",
+        "domainsearchlist",
+        "ddnsdomain",
+        "ddnsdomainprimary",
+        "ddnsdomainsecondary",
+        "ddnsdomainkeyname",
+        "ddnsdomainkey",
+        "tftp",
+        "ldap",
+        "nextserver",
+        "filename32",
+        "filename64",
+        "filename32arm",
+        "filename64arm",
+        "uefihttpboot",
+        "numberoptions",
+    ),
+    "",
+)
+DHCP_STATIC_FORCE["ddnsdomainkeyalgorithm"] = "hmac-md5"
+
+
 class PFSenseDHCPStaticModule(PFSenseModuleBase):
     """module managing pfsense dhcp static configuration"""
 
@@ -69,7 +103,16 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
     # init
     #
     def __init__(self, module, pfsense=None):
-        super(PFSenseDHCPStaticModule, self).__init__(module, pfsense)
+        super(PFSenseDHCPStaticModule, self).__init__(
+            module,
+            pfsense,
+            key=None,
+            bool_style="absent/present",
+            non_xml_params=("netif",),
+            map_param=[("name", "cid"), ("macaddr", "mac")],
+            arg_route={"macaddr": {"parse": PFSenseDHCPStaticModule._parse_mac}},
+            param_force=DHCP_STATIC_FORCE,
+        )
         self.name = "pfsense_dhcp_static"
         # Override for use with aggregate
         self.argument_spec = DHCP_STATIC_ARGUMENT_SPEC
@@ -104,54 +147,8 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
             if addr not in self.network:
                 self.module.fail_json(msg="The IP address must lie in the {0} subnet.".format(self.netif))
 
-    def _params_to_obj(self):
-        """return a dict from module params"""
-        params = self.params
-
-        obj = dict()
-        self.obj = obj
-        # client identifier
-        self._get_ansible_param(obj, "name", fname="cid", force=True)
-        obj["mac"] = (params["macaddr"] or "").lower()
-
-        if params["state"] == "present":
-            # Forced options
-            for option in [
-                "ipaddr",
-                "hostname",
-                "descr",
-                "filename",
-                "rootpath",
-                "defaultleasetime",
-                "maxleasetime",
-                "gateway",
-                "domain",
-                "domainsearchlist",
-                "ddnsdomain",
-                "ddnsdomainprimary",
-                "ddnsdomainsecondary",
-                "ddnsdomainkeyname",
-                "ddnsdomainkeyalgorithm",
-                "ddnsdomainkey",
-                "tftp",
-                "ldap",
-                "nextserver",
-                "filename32",
-                "filename64",
-                "filename32arm",
-                "filename64arm",
-                "uefihttpboot",
-                "numberoptions",
-            ]:
-                self._get_ansible_param(obj, option, force=True)
-            # Non-forced options
-            for option in ["winsserver", "dnsserver", "ntpserver"]:
-                self._get_ansible_param(obj, option)
-            # Defaulted options
-            self._get_ansible_param(obj, "ddnsdomainkeyalgorithm", force_value="hmac-md5", force=True)
-            self._get_ansible_param_bool(obj, "arp_table_static_entry", value="")
-
-        return obj
+    def _parse_mac(self, name, params, obj):
+        obj[name] = params[name].lower()
 
     ##############################
     # XML processing
@@ -206,7 +203,7 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
         if len(result) == 1:
             return result[0]
         elif len(result) > 1:
-            self.module.fail_json(msg="Found multiple static maps for cid {0}.".format(self.obj["cid"]))
+            self.module.fail_json(msg="Found multiple static maps for cid {0}.".format(name or ""))
         else:
             return None
 
@@ -245,7 +242,9 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
     #
     def _get_obj_name(self):
         """return obj's name"""
-        return "'{0}'".format(self.obj["cid"] or self.obj["mac"])
+        if self.obj:
+            return "'{0}'".format(self.obj["cid"] or self.obj["mac"])
+        return "'{0}'".format(self.params["name"] or (self.params["macaddr"] or "").lower())
 
     def _log_fields(self, before=None):
         """generate pseudo-CLI command fields parameters to create an obj"""
