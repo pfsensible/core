@@ -1156,29 +1156,41 @@ try {
         uid = vip.findtext("uniqid") if vip is not None else None
         return "_vip" + uid if uid else None
 
-    def resolve_openvpn_interface(self, value):
-        """Resolve a VIP description to the web GUI's selector form, `_vip<uniqid>|<address>`.
-        OpenVPN stores the two parts apart: use get_openvpn_bind to get them."""
-        if not value or value in ("any", "lo0") or self.is_interface_port(value):
-            return value
-        if value.startswith("_vip") and "|" in value:
-            return value
-
-        vip = self.find_virtual_ip(value, fields=("descr",), modes=("carp", "ipalias"))
-        if vip is not None and vip.findtext("uniqid") and vip.findtext("subnet") and not self.is_gateway_group(value):
-            return "_vip{0}|{1}".format(vip.findtext("uniqid"), vip.findtext("subnet"))
-        return value
-
     def get_openvpn_bind(self, value):
         """Return the interface and the address an OpenVPN instance binds to.
-        As the web GUI does, a VIP is stored as its interface (_vip<uniqid>) and, apart, its address (ipaddr):
+        As the web GUI does (openvpn_build_if_list()), only an interface, a gateway group, any, lo0, or an IP alias
+        or CARP VIP is valid. A VIP is stored as its interface (_vip<uniqid>) and, apart, its address (ipaddr):
         openvpn.inc binds to ipaddr, and does not resolve an interface holding both."""
-        interface, separator, address = self.resolve_openvpn_interface(value).partition("|")
-        if not separator and interface.startswith("_vip"):
-            # As for a description, only the VIPs the web GUI offers to OpenVPN
-            vip = self.find_virtual_ip(interface[4:], fields=("uniqid",), modes=("carp", "ipalias"))
-            address = vip.findtext("subnet", "") if vip is not None else ""
-        return interface, address
+        value = value or ""
+        if value in ("any", "lo0") or self.is_interface_port(value) or self.is_gateway_group(value):
+            return value, ""
+
+        modes = ("carp", "ipalias")
+        name = value
+        if value.lower().startswith("vip:"):
+            # A VIP by description or address, as pfsense_ipsec takes it
+            name = value[4:]
+            vip = self.find_virtual_ip(name, modes=modes)
+        elif value.startswith("_vip"):
+            # The interface the web GUI stores, or its selector form _vip<uniqid>|<address>
+            uniqid, separator, address = value[4:].partition("|")
+            vip = self.find_virtual_ip(uniqid, fields=("uniqid",), modes=modes)
+            if vip is not None and separator and address != vip.findtext("subnet"):
+                vip = None
+        else:
+            vip = self.find_virtual_ip(value, fields=("descr",), modes=modes)
+            if vip is None:
+                interface = self.get_interface_by_display_name(value) if value else None
+                if interface is None:
+                    self.module.fail_json(
+                        msg='"{0}" is not a valid interface for OpenVPN. Use an interface, a gateway group, any, lo0, '
+                        "or vip: followed by the description or the address of a virtual IP.".format(value)
+                    )
+                return interface, ""
+
+        if vip is None or not vip.findtext("uniqid") or not vip.findtext("subnet"):
+            self.module.fail_json(msg='Cannot find virtual IP "{0}". OpenVPN can bind to IP alias and CARP virtual IPs.'.format(name))
+        return "_vip" + vip.findtext("uniqid"), vip.findtext("subnet")
 
     def find_queue(self, name, interface=None, enabled=False):
         """return QOS queue if found"""

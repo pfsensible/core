@@ -82,14 +82,22 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         "<vip><mode>proxyarp</mode><interface>wan</interface><uniqid>testparp</uniqid><descr>Proxy ARP IP</descr>"
         "<type>single</type><subnet_bits>32</subnet_bits><subnet>198.51.100.7</subnet></vip></virtualip>"
     )
+    GATEWAY_GROUP = "<gateways><gateway_group><name>WANGROUP</name><item>GW_WAN|1|address</item><trigger>down</trigger></gateway_group></gateways>"
+    INTERFACE_MSG = (
+        '"{0}" is not a valid interface for OpenVPN. Use an interface, a gateway group, any, lo0, '
+        "or vip: followed by the description or the address of a virtual IP."
+    )
+    VIP_MSG = 'Cannot find virtual IP "{0}". OpenVPN can bind to IP alias and CARP virtual IPs.'
 
     def load_fixtures(self):
-        """the fixture, with ovpns2's interface and ipaddr replaced when set, and a proxy ARP VIP"""
+        """the fixture, with ovpns2's interface and ipaddr replaced when set, a proxy ARP VIP, a gateway group and LAN's description"""
         data = load_fixture(self.get_config_file())
         if self.ovpns2_bind is not None:
             self.assertIn(self.OVPNS2_BIND, data)
             data = data.replace(self.OVPNS2_BIND, self.ovpns2_bind)
         data = data.replace("</virtualip>", self.PROXYARP_VIP)
+        data = data.replace("<gateways></gateways>", self.GATEWAY_GROUP)
+        data = data.replace("<if>re1</if>", "<if>re1</if><descr>LAN</descr>")
         with open(self.tmp_file, "w") as config:
             config.write(data)
 
@@ -227,10 +235,48 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         self.assertEqual(result["diff"]["after"]["interface"], "wan")
         self.assertEqual(result["diff"]["after"]["ipaddr"], "")
 
+    def test_openvpn_server_bind_to_vip_prefix(self):
+        """vip: and a VIP's description or address, as pfsense_ipsec takes it"""
+        for interface in ("vip:Backup WAN IP", "vip:192.0.2.10", "VIP:192.0.2.10"):
+            with self.subTest(interface=interface):
+                obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, interface=interface)
+                with set_module_args(obj):
+                    result = self.execute_module(changed=True)
+                    self.changed(False)
+                self.assertEqual(result["diff"]["after"]["interface"], "_viptestcarp")
+                self.assertEqual(result["diff"]["after"]["ipaddr"], "192.0.2.10")
+
+    def test_openvpn_server_bind_to_interface(self):
+        """an interface, a gateway group, any and lo0 are stored as given, an interface description as the interface"""
+        for interface, stored in (("lan", "lan"), ("LAN", "lan"), ("WANGROUP", "WANGROUP"), ("any", "any"), ("lo0", "lo0")):
+            with self.subTest(interface=interface):
+                obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, interface=interface)
+                with set_module_args(obj):
+                    result = self.execute_module(changed=True)
+                    self.changed(False)
+                self.assertEqual(result["diff"]["after"]["interface"], stored)
+                self.assertNotIn("ipaddr", result["diff"]["after"])
+
+    def test_openvpn_server_invalid_interface(self):
+        """what the web GUI does not offer fails, and config.xml is left as it is"""
+        for interface, error in (
+            ("wan2", self.INTERFACE_MSG.format("wan2")),
+            ("Renamed VIP", self.INTERFACE_MSG.format("Renamed VIP")),
+            ("192.0.2.10", self.INTERFACE_MSG.format("192.0.2.10")),
+            ("", self.INTERFACE_MSG.format("")),
+            ("vip:Renamed VIP", self.VIP_MSG.format("Renamed VIP")),
+            ("vip:198.51.100.7", self.VIP_MSG.format("198.51.100.7")),
+            ("_vipnone", self.VIP_MSG.format("_vipnone")),
+            ("_viptestcarp|192.0.2.99", self.VIP_MSG.format("_viptestcarp|192.0.2.99")),
+        ):
+            with self.subTest(interface=interface):
+                obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, interface=interface)
+                self.do_module_test(obj, failed=True, msg=error)
+
     def test_openvpn_server_gui_vip_unchanged(self):
-        """an instance the web GUI bound to a VIP, given by description, uniqid or selector form"""
+        """an instance the web GUI bound to a VIP, given by description, address, uniqid or selector form"""
         self.ovpns2_bind = "<interface>_viptestcarp</interface>\n                        <ipaddr>192.0.2.10</ipaddr>\n"
-        for interface in ("Backup WAN IP", "_viptestcarp", "_viptestcarp|192.0.2.10"):
+        for interface in ("Backup WAN IP", "vip:Backup WAN IP", "vip:192.0.2.10", "_viptestcarp", "_viptestcarp|192.0.2.10"):
             self.run_ovpns2(interface, False)
 
     def test_openvpn_server_single_value_vip_fixed(self):
@@ -253,12 +299,16 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         with set_module_args(obj):
             self.execute_module(changed=True)
 
-    def test_openvpn_server_proxyarp_vip_not_bound(self):
-        """the web GUI does not offer proxy ARP VIPs to OpenVPN: no address to bind to"""
-        obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, interface="_viptestparp")
-        with set_module_args(obj):
-            result = self.execute_module(changed=True)
-        self.assertNotIn("ipaddr", result["diff"]["after"])
+    def test_openvpn_server_proxyarp_vip_invalid(self):
+        """the web GUI does not offer proxy ARP VIPs to OpenVPN"""
+        for interface, error in (
+            ("_viptestparp", self.VIP_MSG.format("_viptestparp")),
+            ("vip:Proxy ARP IP", self.VIP_MSG.format("Proxy ARP IP")),
+            ("Proxy ARP IP", self.INTERFACE_MSG.format("Proxy ARP IP")),
+        ):
+            with self.subTest(interface=interface):
+                obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, interface=interface)
+                self.do_module_test(obj, failed=True, msg=error)
 
     def test_openvpn_server_delete(self):
         """test deletion of a OpenVPN server"""
