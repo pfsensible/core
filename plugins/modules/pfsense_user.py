@@ -109,8 +109,9 @@ USER_MAP_PARAM = [
     ("password", "bcrypt-hash"),
 ]
 
-# The password hashes local_user_set_password() writes, and the older ones local_backed() still accepts
-USER_HASH_FIELDS = ["bcrypt-hash", "sha512-hash", "md5-hash", "password"]
+# The password hashes local_user_set_password() writes, the older ones local_backed() still accepts, and the IPsec
+# pre-shared key of the user, stored in clear
+USER_SECRET_FIELDS = ["bcrypt-hash", "sha512-hash", "md5-hash", "password", "ipsecpsk"]
 
 REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 REDACTED_PREVIOUS = "(previous value)"
@@ -335,10 +336,10 @@ class PFSenseUserModule(PFSenseModuleBase):
                         break
 
     def _run_post(self):
-        # The diff holds the stored user. Ansible only hides the hash given to this task: hide the stored ones too, and
+        # The diff holds the stored user. Ansible only hides the hash given to this task: hide the stored secrets too, and
         # give the previous hash another placeholder so that the diff still shows a change
         before, after = dict(self.diff["before"]), dict(self.diff["after"])
-        for field in USER_HASH_FIELDS:
+        for field in USER_SECRET_FIELDS:
             if before.get(field):
                 before[field] = REDACTED_PREVIOUS if after.get(field) and after[field] != before[field] else REDACTED
             if after.get(field):
