@@ -110,7 +110,7 @@ class TestPFSenseInterfaceModule(TestPFSenseModule):
 
         # mac, mss, mtu
         if obj.get("mac"):
-            self.assert_xml_elt_equal(target_elt, "spoofmac", obj["mac"])
+            self.assert_xml_elt_equal(target_elt, "spoofmac", obj["mac"].lower().replace("-", ":"))
         else:
             self.assert_xml_elt_is_none_or_empty(target_elt, "spoofmac")
 
@@ -382,6 +382,32 @@ class TestPFSenseInterfaceModule(TestPFSenseModule):
         )
         command = "update interface 'lan_1100' set mac='00:11:22:33:44:55'"
         self.do_module_test(interface, changed=True, command=command)
+
+    def test_interface_update_mac_upper_case_dashes(self):
+        """test updating mac with an upper case address with dashes, stored in lower case with colons"""
+        interface = dict(
+            descr="lan_1100",
+            interface="vmx1.1100",
+            enable=True,
+            ipv4_type="static",
+            ipv4_address="172.16.151.210",
+            ipv4_prefixlen=24,
+            mac="00-11-22-AA-BB-CC",
+        )
+        command = "update interface 'lan_1100' set mac='00:11:22:aa:bb:cc'"
+        self.do_module_test(interface, changed=True, command=command)
+
+    def test_interface_create_mac_lower_case(self):
+        """test creation of a new interface with a lower case mac"""
+        interface = dict(descr="VOICE", interface="vmx0.100", mac="00:11:22:aa:bb:cc")
+        command = "create interface 'VOICE', port='vmx0.100', mac='00:11:22:aa:bb:cc'"
+        self.do_module_test(interface, command=command)
+
+    def test_interface_error_mac(self):
+        """test error invalid mac"""
+        interface = dict(descr="VOICE", interface="vmx0.100", mac="00:11:22:aa:bb:cg")
+        msg = "MAC address must be in the following format: xx:xx:xx:xx:xx:xx (or blank)."
+        self.do_module_test(interface, failed=True, msg=msg)
 
     def test_interface_update_blocks(self):
         """test updating block fields"""

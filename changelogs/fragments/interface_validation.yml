@@ -1,5 +1,9 @@
 bugfixes:
   - pfsense_interface - ``mss`` without ``mtu`` no longer makes the module fail with a ``TypeError``. The ``mss`` check tested ``mtu``.
+  - pfsense_interface and pfsense_aggregate - ``mac`` accepts a lower case address and is stored in lower case with colons, as the
+    web GUI does. pfSense did not apply an address with dashes, and set an upper case address again each time it configured the
+    interface, which takes the link down and up. An address that an earlier version stored in upper case or with dashes is rewritten
+    on the next run, which reconfigures the interface once.
 breaking_changes:
   - pfsense_interface and pfsense_aggregate - ``mtu`` and ``mss`` are checked against the ranges of the web GUI. ``mtu`` must be
     between 576 and 9000, or between 1280 and 8192 on a GIF tunnel, and ``mss`` between 576 and 65535. Any value above 0 was
