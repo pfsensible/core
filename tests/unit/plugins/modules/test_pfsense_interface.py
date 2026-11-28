@@ -403,6 +403,12 @@ class TestPFSenseInterfaceModule(TestPFSenseModule):
         command = "create interface 'VOICE', port='vmx0.100', mac='00:11:22:aa:bb:cc'"
         self.do_module_test(interface, command=command)
 
+    def test_interface_create_mac_upper_case_dashes(self):
+        """test creation of a new interface with an upper case mac with dashes, logged as it is stored"""
+        interface = dict(descr="VOICE", interface="vmx0.100", mac="00-11-22-AA-BB-CC")
+        command = "create interface 'VOICE', port='vmx0.100', mac='00:11:22:aa:bb:cc'"
+        self.do_module_test(interface, command=command)
+
     def test_interface_error_mac(self):
         """test error invalid mac"""
         interface = dict(descr="VOICE", interface="vmx0.100", mac="00:11:22:aa:bb:cg")

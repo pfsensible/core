@@ -577,7 +577,7 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
                 values += self.format_cli_field(self.obj, "ipaddrv6", fname="ipv6_address")
             values += self.format_cli_field(self.obj, "subnetv6", fname="ipv6_prefixlen")
             values += self.format_cli_field(self.obj, "gatewayv6", fname="ipv6_gateway")
-            values += self.format_cli_field(self.params, "mac")
+            values += self.format_cli_field(self.obj, "spoofmac", fname="mac", default="")
             values += self.format_cli_field(self.obj, "mtu")
             values += self.format_cli_field(self.obj, "mss")
             values += self.format_cli_field(self.obj, "blockpriv", fvalue=self.fvalue_bool)
