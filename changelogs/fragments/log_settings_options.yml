@@ -1,0 +1,3 @@
+minor_changes:
+  - pfsense_log_settings - add the ``nologipoptions`` option (Status > System Logs > Settings, Packets blocked due to IP options). A change reloads the filter and restarts filterlog, as the webGUI does.
+  - pfsense_log_settings - add the ``default_log_level`` option (Status > System Logs > Settings, Default Log Level). An empty string removes the setting, as the Default choice of the webGUI does.

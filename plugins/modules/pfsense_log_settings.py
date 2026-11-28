@@ -35,6 +35,19 @@ options:
     description: GUI Log Entries
     required: false
     type: int
+  default_log_level:
+    description:
+      - Default Log Level, the minimum severity of the messages that are logged. Settings of some programs may override it.
+      - An empty string removes the setting, which is the Default choice of the webGUI. V(*) is the Any choice.
+    required: false
+    type: str
+    choices: ['', '*', 'debug', 'info', 'notice', 'warning', 'err', 'crit', 'alert', 'emerg']
+    version_added: "0.8.0"
+  nologipoptions:
+    description: Don't log packets that are blocked due to unmatched IP options in pass rules.
+    required: false
+    type: bool
+    version_added: "0.8.0"
   nologdefaultblock:
     description: Don't log packets that are blocked by the implicit default block rule.
     required: false
@@ -207,6 +220,8 @@ LOG_SETTINGS_ARGUMENT_SPEC = dict(
     logformat=dict(required=False, type="str", choices=["rfc3164", "rfc5424"]),
     reverse=dict(required=False, type="bool"),
     nentries=dict(required=False, type="int"),
+    default_log_level=dict(required=False, type="str", choices=["", "*", "debug", "info", "notice", "warning", "err", "crit", "alert", "emerg"]),
+    nologipoptions=dict(required=False, type="bool"),
     nologdefaultblock=dict(required=False, type="bool"),
     nologdefaultpass=dict(required=False, type="bool"),
     nologbogons=dict(required=False, type="bool"),
@@ -250,6 +265,9 @@ params_map = {
 
 # fields with inverted logic
 inverted_list = ["nologdefaultpass"]
+
+# fields removed when set to an empty string, as the webGUI does
+removable_list = ["default_log_level"]
 
 # boolean fields stored as a value (true, false) instead of by the presence of the element
 value_bools = {
@@ -295,8 +313,10 @@ class PFSenseLogSettingsModule(PFSenseModuleBase):
             # get possibly mapped settings name
             _param = params_map.get(param, param)
             if params.get(param) is not None:
+                if param in removable_list and params[param] == "":
+                    target.pop(_param, None)
                 # An empty sourceip is the default (any) source address, stored empty as the webGUI does
-                if param == "sourceip" and params[param] != "":
+                elif param == "sourceip" and params[param] != "":
                     target[param] = self._get_source_ip_interface(params[param])
                 else:
                     if isinstance(params[param], str):
@@ -416,7 +436,7 @@ class PFSenseLogSettingsModule(PFSenseModuleBase):
         """Remove from target_elt a few deleted params"""
         changed = False
         for param in LOG_SETTINGS_ARGUMENT_SPEC:
-            if LOG_SETTINGS_ARGUMENT_SPEC[param]["type"] == "bool":
+            if LOG_SETTINGS_ARGUMENT_SPEC[param]["type"] == "bool" or param in removable_list:
                 _param = params_map.get(param, param)
                 if self.pfsense.remove_deleted_param_from_elt(self.target_elt, _param, self.obj):
                     changed = True
@@ -444,7 +464,7 @@ require_once("filter.inc");
 $retval = 0;
 $retval |= system_syslogd_start();"""
 
-        for param in ["nologdefaultblock", "nologdefaultpass", "nologbogons", "nologprivatenets", "nologlinklocal4", "nologsnort2c"]:
+        for param in ["nologipoptions", "nologdefaultblock", "nologdefaultpass", "nologbogons", "nologprivatenets", "nologlinklocal4", "nologsnort2c"]:
             if self.params.get(param) is not None:
                 if self.params[param] and param not in self.before or not self.params[param] and param in self.before:
                     cmd += "$retval |= filter_configure();\n"
