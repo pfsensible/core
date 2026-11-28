@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_setup - list the ``sshguard_whitelist`` changes in ``commands``, which showed only ``update setup general set`` for them.
