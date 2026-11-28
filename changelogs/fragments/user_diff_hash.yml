@@ -1,0 +1,4 @@
+bugfixes:
+  - pfsense_user - the diff showed the stored password hash of the user, which Ansible does not hide when the task gives
+    another password or none. The diff now shows a placeholder instead of each hash, and a different one for the previous hash
+    when it changes.

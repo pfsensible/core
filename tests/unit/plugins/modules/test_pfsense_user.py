@@ -11,8 +11,12 @@ import sys
 if sys.version_info < (2, 7):
     pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
 
+from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_user
 from .pfsense_module import TestPFSenseModule
+
+TESTDEL_HASH = "$2b$12$D2jkq4Iut3ODUBN0BCrDk.bV3J5N.MrY5YEnGvTXwxeNBkyxjbbtW"
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 
 
 class TestPFSenseUserModule(TestPFSenseModule):
@@ -76,6 +80,24 @@ class TestPFSenseUserModule(TestPFSenseModule):
             name="testdel", descr="Keep Me", uid="2000", password="$2b$12$D2jkq4Iut3ODUBN0BCrDk.bV3J5N.MrY5YEnGvTXwxeNBkyxjbbtW", priv=["page-dashboard-all"]
         )
         self.do_module_test(obj, command="update user 'testdel' set descr='Keep Me'")
+
+    def test_user_update_diff_hides_password_hash(self):
+        """test that the diff hides the password hashes and only shows whether they change"""
+        new_hash = "$2y$10$PZnBRWq0TIM8b0ZDmNbqreQYvSGPF5jgOaFZ0hxkvEIQy0Ppw7Lzi"
+        for password, before in ((TESTDEL_HASH, REDACTED), (new_hash, "(previous value)")):
+            with set_module_args(dict(name="testdel", descr="Keep Me", password=password, _ansible_diff=True)):
+                result = self.execute_module(changed=True)
+            self.assertNotIn(TESTDEL_HASH, repr(result))
+            self.assertEqual(result["diff"]["before"]["bcrypt-hash"], before)
+            self.assertEqual(result["diff"]["after"]["bcrypt-hash"], REDACTED)
+            self.assertEqual(result["diff"]["after"]["descr"], "Keep Me")
+
+    def test_user_delete_diff_hides_password_hash(self):
+        """test that the diff of a deletion hides the password hash"""
+        with set_module_args(dict(name="testdel", state="absent", _ansible_diff=True)):
+            result = self.execute_module(changed=True)
+        self.assertNotIn(TESTDEL_HASH, repr(result))
+        self.assertEqual(result["diff"]["before"]["bcrypt-hash"], REDACTED)
 
     ##############
     # misc
