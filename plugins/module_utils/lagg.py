@@ -227,11 +227,24 @@ class PFSenseLaggModule(PFSenseModuleBase):
         super(PFSenseLaggModule, self)._copy_and_add_target()
         self.lagg_change = dict(configure=self.pfsense.element_to_dict(self.target_elt))
 
+    @staticmethod
+    def _applied_settings(lagg):
+        """Return the settings of a stored LAGG as interface_lagg_configure() applies them."""
+        applied = dict(lagg)
+        # It does not apply the description.
+        applied.pop("descr", None)
+        # It applies an option only with the protocols that use it, and a missing option as its default value.
+        for option, spec in LAGG_PROTO_OPTIONS.items():
+            if lagg.get("proto") in spec["protos"]:
+                applied[option] = lagg.get(option, spec["default"])
+            else:
+                applied.pop(option, None)
+        return applied
+
     def _copy_and_update_target(self):
         (before, changed) = super(PFSenseLaggModule, self)._copy_and_update_target()
-        after = self.diff["after"]
-        # pfSense does not apply the description. Recreating the LAGG for it would only stop its traffic for a moment.
-        if any(before.get(field) != after.get(field) for field in set(before) | set(after) if field != "descr"):
+        # Recreating the LAGG when pfSense would apply it the same way would only stop its traffic for a moment.
+        if self._applied_settings(before) != self._applied_settings(self.diff["after"]):
             self.lagg_change = dict(configure=self.pfsense.element_to_dict(self.target_elt))
         return (before, changed)
 
@@ -250,7 +263,7 @@ class PFSenseLaggModule(PFSenseModuleBase):
 
     def _update(self):
         if self.lagg_change is None:
-            # Only the description changed.
+            # Nothing that pfSense applies changed.
             return 0, "", ""
         rc, stdout, stderr = self.pfsense.phpshell(self.get_update_cmds(), debug=False)
         if rc != 0:
