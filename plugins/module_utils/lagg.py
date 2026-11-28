@@ -144,12 +144,15 @@ class PFSenseLaggModule(PFSenseModuleBase):
     def _check_members(self):
         """Accept the free physical interfaces, which the page offers as members."""
         ports = self._get_system_interfaces()["ports"]
+        # get_interface_list() leaves out the virtual interfaces by their name without its last digit, so it keeps
+        # lagg10 and above. The page removes the configured LAGGs from the list.
+        laggifs = [lagg.findtext("laggif") for lagg in self.root_elt.findall(self.node)]
         target = self._find_target()
         laggif = target.findtext("laggif") if target is not None else None
         for idx, member in enumerate(self.params["members"]):
             if member in self.params["members"][:idx]:
                 self.module.fail_json(msg="{0} is listed more than once in members.".format(member))
-            if member not in ports:
+            if member not in ports or member in laggifs:
                 self.module.fail_json(msg="{0} is not a physical interface of this system.".format(member))
             # The page does not offer the interfaces assigned (even disabled) or members of another LAGG.
             # A LAGG also takes over the traffic of its members, so a VLAN, QinQ or PPP on a member would
