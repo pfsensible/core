@@ -13,10 +13,11 @@ import xml.etree.ElementTree as ET
 if sys.version_info < (2, 7):
     pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
 
+from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_openvpn_server
 from .pfsense_module import TestPFSenseModule, load_fixture
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
-from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
+from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import AnsibleExitJson, set_module_args
 
 CERTIFICATE = (
     "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tDQpNSUlFQ0RDQ0F2Q2dBd0lCQWdJSUZqRk9oczFuTXpRd0RRWUpLb1pJaHZjTkFRRUxCUUF3WERFVE1CRUdBMVVFDQpBeE1LYjNCbGJuWndiaTFqWVRF"
@@ -401,6 +402,22 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         """the message for a key that is not recognized does not show the key"""
         obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, tls=base64.b64encode(b"not a key").decode())
         self.do_module_test(obj, failed=True, msg="Could not recognize tls key format")
+
+    def test_openvpn_server_module_args_keep_key(self):
+        """a key given as text is encoded on a copy: the module arguments, which Ansible hides, keep it as given"""
+        key = base64.b64decode(OTHER_TLSKEY).decode()
+        module_args = {}
+
+        def exit_json(module, **kwargs):
+            module_args.update(module.params)
+            raise AnsibleExitJson(kwargs)
+
+        for param, mode in (("tls", "p2p_tls"), ("shared_key", "p2p_shared_key")):
+            obj = {"name": "ovpns3", "mode": mode, "ca": "OpenVPN CA", "local_port": 1196, param: key}
+            with self.subTest(param=param), set_module_args(obj), patch.object(AnsibleModule, "exit_json", exit_json):
+                self.execute_module(changed=True)
+                self.assertEqual(module_args[param], key)
+                self.assertEqual(base64.b64decode(self.stored("ovpns3", param)), key.replace("\n", "\r\n").encode())
 
     def test_openvpn_server_update_noop(self):
         """test not updating a OpenVPN server"""
