@@ -225,6 +225,40 @@ class TestPFSenseLaggModule(TestPFSenseModule):
         command = "update lagg 'lagg1' set proto='roundrobin', lacptimeout=none, lagghash=none"
         self.do_module_test(obj, command=command, fields=fields)
 
+    def remove_field(self, laggif, field):
+        """remove a field from a LAGG of the fixture, as in a LAGG saved by an older version"""
+
+        def edit(root):
+            for lagg in root.findall("laggs/lagg"):
+                if lagg.findtext("laggif") == laggif:
+                    lagg.remove(lagg.find(field))
+
+        self.edit_config = edit
+
+    def test_lagg_update_missing_failovermaster(self):
+        """test that the default failover master, added where it was missing, is saved without recreating the LAGG"""
+        self.remove_field("lagg0", "failovermaster")
+        obj = dict(laggif="lagg0", descr="LAGG_LAN", members=["ix0", "ix1"], proto="failover")
+        fields = [("members", "ix0,ix1"), ("descr", "LAGG_LAN"), ("laggif", "lagg0"), ("proto", "failover"), ("failovermaster", "auto")]
+        self.do_module_test(obj, command="update lagg 'lagg0' set failovermaster='auto'", fields=fields)
+        self.phpshell.assert_not_called()
+
+    def test_lagg_update_missing_hash(self):
+        """test that the default hash, added where it was missing, is saved without recreating the LAGG"""
+        self.remove_field("lagg4", "lagghash")
+        obj = dict(laggif="lagg4", descr="LAGG_TRUNK", members=["ix2"], proto="loadbalance")
+        fields = [("members", "ix2"), ("descr", "LAGG_TRUNK"), ("laggif", "lagg4"), ("proto", "loadbalance"), ("lagghash", "l2,l3,l4")]
+        self.do_module_test(obj, command="update lagg 'lagg4' set lagghash='l2,l3,l4'", fields=fields)
+        self.phpshell.assert_not_called()
+
+    def test_lagg_update_missing_lacptimeout_not_default(self):
+        """test that an option added where it was missing recreates the LAGG when it is not the default"""
+        self.remove_field("lagg1", "lacptimeout")
+        obj = dict(laggif="lagg1", descr="LAGG_UPLINK", members=["igb1", "igb2"], proto="lacp", lacptimeout="fast", lagghash="l2,l3")
+        fields = [("members", "igb1,igb2"), ("descr", "LAGG_UPLINK"), ("laggif", "lagg1"), ("proto", "lacp"), ("lagghash", "l2,l3"), ("lacptimeout", "fast")]
+        self.do_module_test(obj, command="update lagg 'lagg1' set lacptimeout='fast'", fields=fields)
+        self.assert_applied({"configure": dict(fields)})
+
     def test_lagg_update_diff(self):
         """test the diff of an update"""
         result = self.run_module(dict(laggif="lagg1", descr="LAGG_UPLINK", members=["igb1", "igb2"], proto="lacp", lagghash="l2"), changed=True)
