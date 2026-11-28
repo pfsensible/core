@@ -236,6 +236,9 @@ class PFSenseVirtualIPModule(PFSenseModuleBase):
             and before
             and (not after or any(before.get(field) != after.get(field) for field in ("interface", "subnet", "subnet_bits", "vhid")))
         )
+        if not remove and not self.runtime_changed and self.mode != "proxyarp":
+            # Only fields that pfSense does not apply changed, such as the description.
+            return 0, "", ""
         proxy_interfaces = {vip.get("interface") or "wan" for vip in (before, after) if vip} if self.mode == "proxyarp" else set()
         data = {
             "current": after.get("uniqid"),
