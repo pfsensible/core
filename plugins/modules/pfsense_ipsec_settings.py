@@ -459,8 +459,8 @@ class PFSenseIpsecSettingsModule(PFSenseModuleBase):
                 rules.append(dict(source=source, srcmask=srcmask, destination=destination, dstmask=dstmask))
         if rules:
             obj["bypassrules"] = dict(rule=rules)
-        elif rules is not None and obj.get("bypassrules"):
-            # The page leaves an empty element when there is no rule
+        elif rules is not None:
+            # The page always saves the rules, as an empty element when there is none
             obj["bypassrules"] = ""
 
         return obj
@@ -553,7 +553,8 @@ class PFSenseIpsecSettingsModule(PFSenseModuleBase):
                     if old.get(cat) != new.get(cat):
                         fields.append("logging.{0}='{1}'".format(cat, new[cat]))
             elif param == "bypassrules":
-                if self._log_rules(before) != self._log_rules(after):
+                # No element and an empty one both log as none: compare what is stored
+                if before.get("bypassrules") != after.get("bypassrules"):
                     fields.append("bypassrules={0}".format(self._log_rules(after)))
             elif self._log_value(before, param) != self._log_value(after, param):
                 fields.append("{0}={1}".format(param, self._log_value(after, param)))
