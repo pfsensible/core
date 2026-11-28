@@ -32,6 +32,9 @@ GATEWAY_ARGUMENT_SPEC = dict(
     alert_interval=dict(required=False, type="int"),
     data_payload=dict(required=False, type="int"),
     nonlocalgateway=dict(default=False, type="bool"),
+    # $gateway_state_kill_modes in gwlb.inc
+    gw_down_kill_states=dict(required=False, type="str", choices=["", "none", "down"]),
+    dpinger_dont_add_static_route=dict(required=False, type="bool"),
 )
 
 # The monitoring defaults of pfSense (return_dpinger_defaults() in gwlb.inc)
@@ -192,6 +195,12 @@ class PFSenseGatewayModule(PFSenseModuleBase):
             self._get_ansible_param_bool(obj, "action_disable", value=None)
             self._get_ansible_param_bool(obj, "force_down", value=None)
             self._get_ansible_param_bool(obj, "nonlocalgateway", value=None)
+            # Unlike the boxes above, an unset option keeps the stored value.
+            self._get_ansible_param_bool(obj, "dpinger_dont_add_static_route", value=None)
+            self._get_ansible_param(obj, "gw_down_kill_states")
+            if self.target_elt is None and "gw_down_kill_states" not in obj:
+                # The GUI always stores it, empty for the global setting.
+                obj["gw_down_kill_states"] = ""
 
         return obj
 
@@ -317,7 +326,10 @@ class PFSenseGatewayModule(PFSenseModuleBase):
         """returns the list of params to remove if they are not set"""
         if self.interface_elt is not None:
             return []
-        return ["disabled", "monitor", "monitor_disable", "action_disable", "force_down", "nonlocalgateway"]
+        params = ["disabled", "monitor", "monitor_disable", "action_disable", "force_down", "nonlocalgateway"]
+        if self.params.get("dpinger_dont_add_static_route") is False:
+            params.append("dpinger_dont_add_static_route")
+        return params
 
     ##############################
     # run
@@ -378,13 +390,15 @@ if ($retval == 0) clear_subsystem_dirty('staticroutes');
             values += self.format_cli_field(self.obj, "alert_interval")
             values += self.format_cli_field(self.obj, "data_payload")
             values += self.format_cli_field(self.params, "nonlocalgateway", fvalue=self.fvalue_bool, default=False)
+            values += self.format_cli_field(self.obj, "gw_down_kill_states", default="")
+            values += self.format_cli_field(self.params, "dpinger_dont_add_static_route", fvalue=self.fvalue_bool, default=False)
         else:
             fbefore = dict()
             fbefore["interface"] = self.pfsense.get_interface_display_name(before["interface"])
 
             # a ticked box is an empty element: log it from its presence
-            bools = ["disabled", "monitor_disable", "action_disable", "force_down", "nonlocalgateway"]
-            bools_after = dict((param, param in self.obj) for param in bools)
+            bools = ["disabled", "monitor_disable", "action_disable", "force_down", "nonlocalgateway", "dpinger_dont_add_static_route"]
+            bools_after = dict((param, param in self.diff["after"]) for param in bools)
             bools_before = dict((param, param in before) for param in bools)
 
             values += self.format_updated_cli_field(self.params, fbefore, "interface", add_comma=(values))
@@ -403,5 +417,8 @@ if ($retval == 0) clear_subsystem_dirty('staticroutes');
                 if param in self.obj:
                     values += self.format_updated_cli_field(self.obj, before, param, add_comma=(values))
             values += self.format_updated_cli_field(bools_after, bools_before, "nonlocalgateway", fvalue=self.fvalue_bool, add_comma=(values))
+            if "gw_down_kill_states" in self.obj:
+                values += self.format_updated_cli_field(self.obj, before, "gw_down_kill_states", add_comma=(values))
+            values += self.format_updated_cli_field(bools_after, bools_before, "dpinger_dont_add_static_route", fvalue=self.fvalue_bool, add_comma=(values))
 
         return values

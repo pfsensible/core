@@ -1,0 +1,6 @@
+minor_changes:
+  - pfsense_gateway - new ``gw_down_kill_states`` option, State Killing on Gateway Failure for this gateway (``none``, ``down``, or an
+    empty string for the global setting). A new gateway gets an empty string as in the GUI, also when pfsense_interface creates it
+    (https://github.com/pfsensible/core/issues/277).
+  - pfsense_gateway - new ``dpinger_dont_add_static_route`` option, to not add a static route through the gateway to its monitor
+    address.
