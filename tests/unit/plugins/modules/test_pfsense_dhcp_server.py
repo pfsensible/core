@@ -201,6 +201,32 @@ class TestPFSenseDHCPServerModule(TestPFSenseModule):
         self.assertEqual(result["diff"]["before"]["ddnsdomainkey"], REDACTED)
         self.assertEqual(result["diff"]["before"]["staticmap"]["ddnsdomainkey"], REDACTED)
 
+    def test_dhcp_server_diff_hides_omapi_and_pool_keys(self):
+        """test that the diff of an update and of a deletion hides the OMAPI key and the dynamic DNS keys of the pools"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        server = tree.find("dhcpd/lan")
+        ET.SubElement(server, "omapi_port").text = "7911"
+        ET.SubElement(server, "omapi_key").text = "b21hcGkta2V5"
+        for idx in range(2):
+            pool = ET.SubElement(server, "pool")
+            ET.SubElement(pool, "ddnsdomainkey").text = "cG9vbC1rZXk{0}".format(idx)
+        tree.write(self.tmp_file, encoding="utf-8")
+        secrets = ("b21hcGkta2V5", "cG9vbC1rZXk")
+        with set_module_args(dict(interface="lan", range_from="192.168.1.50", range_to="192.168.1.150", _ansible_diff=True)):
+            result = self.changed(True)
+        for secret in secrets:
+            self.assertNotIn(secret, repr(result))
+        for side in ("before", "after"):
+            self.assertEqual(result["diff"][side]["omapi_key"], REDACTED)
+            self.assertEqual([pool["ddnsdomainkey"] for pool in result["diff"][side]["pool"]], [REDACTED, REDACTED])
+        self.assertEqual(ET.parse(self.tmp_file).findtext("dhcpd/lan/omapi_key"), "b21hcGkta2V5")
+        with set_module_args(dict(interface="lan", state="absent", _ansible_diff=True)):
+            result = self.changed(True)
+        for secret in secrets:
+            self.assertNotIn(secret, repr(result))
+        self.assertEqual(result["diff"]["before"]["omapi_key"], REDACTED)
+
     def test_dhcp_server_create_invalid_interface(self):
         """test creation with an invalid interface"""
         obj = dict(interface="invalid_interface", enable=True, range_from="192.168.1.100", range_to="192.168.1.200")
