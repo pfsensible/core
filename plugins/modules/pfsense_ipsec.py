@@ -31,7 +31,9 @@ options:
     choices: [ 'inet', 'inet6', 'both' ]
     type: str
   interface:
-    description: Interface for the local endpoint of this phase1 entry.  Can be a virtual IP name or address prefixed with "vip:".
+    description:
+      - Interface or gateway group name for the local endpoint of this Phase 1 entry.
+      - To use a virtual IP, prefix its name or address with "vip:".
     required: false
     type: str
   remote_gateway:

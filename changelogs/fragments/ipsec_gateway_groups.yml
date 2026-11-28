@@ -1,0 +1,2 @@
+minor_changes:
+  - pfsense_ipsec and pfsense_ipsec_aggregate - accept a gateway group name as the local interface for an IPsec Phase 1 tunnel.

@@ -89,14 +89,12 @@ IPSEC_SECRET_FIELDS = ("pre-shared-key", "pkcs11pin")
 
 
 def p2o_ipsec_interface(self, name, params, obj):
-    # Valid interfaces are physical, virtual IPs, and gateway groups
-    # TODO - handle gateway groups
     if params[name].lower().startswith("vip:"):
         obj[name] = self.pfsense.get_virtual_ip_interface(params[name][4:])
         if obj[name] is None:
             self.module.fail_json(msg='Cannot find virtual IP "{0}".'.format(params[name][4:]))
     else:
-        obj[name] = self.pfsense.parse_interface(params[name], with_virtual=False)
+        obj[name] = self.pfsense.parse_interface(params[name], with_virtual=False, with_gwgroup=True)
 
 
 IPSEC_ARG_ROUTE = dict(

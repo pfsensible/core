@@ -317,6 +317,27 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
         )
         self.do_module_test(ipsec, changed=False)
 
+    def test_ipsec_update_interface_to_gateway_group(self):
+        self.load_fixtures()
+        ipsec = dict(
+            descr="test_tunnel",
+            interface="WAN_FAILOVER",
+            remote_gateway="1.2.4.8",
+            iketype="ikev2",
+            authentication_method="pre_shared_key",
+            preshared_key="1234",
+        )
+        with set_module_args(dict(ipsec, _ansible_check_mode=True)):
+            preview = self.changed(True)
+        self.assertEqual(preview["diff"]["after"]["interface"], "WAN_FAILOVER")
+        self.phpshell.assert_not_called()
+
+        with set_module_args(ipsec):
+            self.changed(True)
+            self.changed(False)
+        self.assertEqual(ET.parse(self.tmp_file).findtext("ipsec/phase1[descr='test_tunnel']/interface"), "WAN_FAILOVER")
+        self.assertEqual(self.phpshell.call_count, 1)
+
     def test_ipsec_update_ike(self):
         """test updating ike"""
         ipsec = dict(
