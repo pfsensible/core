@@ -160,6 +160,25 @@ class TestPFSenseLogFileSettingsModule(TestPFSenseModule):
         self.assertFalse(os.path.exists(self.backup_file))
         self.phpshell.assert_not_called()
 
+    def test_remove_unlisted_log(self):
+        # Settings stored for a log that has no page in pfSense CE, as relayd_settings was before upgrade_config.inc removed it
+        self.write_config("<relayd_settings><nentries>500</nentries><rotatecount>3</rotatecount></relayd_settings>")
+        result = self.run_module(changed=True, _ansible_diff=True, name="relayd", state="absent")
+        self.assertEqual(result["commands"], ["delete log_file_settings 'relayd'"])
+        self.assertIsNone(self.stored("relayd_settings"))
+        self.assertEqual(result["diff"], dict(before=dict(nentries="500", rotatecount="3"), after=dict()))
+        self.assert_general_untouched()
+        self.assertIn(RESTART, self.phpshell.call_args[0][0])
+
+        os.remove(self.backup_file)
+        self.run_module(name="relayd", state="absent")
+        self.assertFalse(os.path.exists(self.backup_file))
+
+    @parameterized.expand([("pkg-example.0",), ("a_b",)])
+    def test_absent_unlisted_log_when_missing(self, name):
+        self.assertEqual(self.run_module(name=name, state="absent")["commands"], [])
+        self.assertFalse(os.path.exists(self.backup_file))
+
     def test_tag_with_a_dot(self):
         self.run_module(changed=True, name="dmesg.boot", nentries=1000)
         self.assertEqual(self.stored("dmesg.boot_settings"), [("nentries", "1000")])
@@ -183,8 +202,19 @@ class TestPFSenseLogFileSettingsModule(TestPFSenseModule):
         self.assertFalse(os.path.exists(self.backup_file))
         self.phpshell.assert_not_called()
 
-    def test_invalid_name(self):
-        self.assertIn("value of name must be one of", self.fail_module(name="vpn_settings"))
+    @parameterized.expand([("vpn_settings",), ("relayd",)])
+    def test_invalid_name(self, name):
+        # state=present accepts the logs whose page has the panel only
+        self.write_config("<{0}_settings></{0}_settings>".format(name))
+        msg = self.fail_module(name=name, nentries=100)
+        self.assertTrue(msg.startswith("name must be one of: system, filter, dhcpd, "), msg)
+        self.assertTrue(msg.endswith(", userlog, got: {0}. Any log name is accepted with state=absent".format(name)), msg)
+        self.assertFalse(os.path.exists(self.backup_file))
+
+    @parameterized.expand([("",), ("IPsec",), ("ipsec settings",), ("../ipsec",), ("ipsec/x",), ("ipsec\n",)])
+    def test_invalid_name_absent(self, name):
+        msg = self.fail_module(name=name, state="absent")
+        self.assertEqual(msg, "name must be a log name made of lowercase letters, digits, '.', '_' and '-', got: {0}".format(name))
         self.assertFalse(os.path.exists(self.backup_file))
 
     @parameterized.expand(

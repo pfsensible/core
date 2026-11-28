@@ -35,10 +35,13 @@ options:
       - The log, as the C(logfile) argument of its page names it.
       - For example V(ipsec) for the IPsec tab, V(filter) for the Firewall tab, V(system) for System > General, V(auth) for
         Authentication > General, and V(vpn), V(poes) and V(l2tps) for the PPPoE/L2TP Server tab.
+      - With O(state=present), one of the logs whose page has the panel in pfSense CE, V(system), V(filter), V(dhcpd), V(auth),
+        V(portalauth), V(ipsec), V(ppp), V(vpn), V(poes), V(l2tps), V(openvpn), V(ntpd), V(gateways), V(routing), V(resolver),
+        V(wireless), V(nginx), V(dmesg.boot), V(utx) or V(userlog).
+      - With O(state=absent), any log name made of lowercase letters, digits, V(.), V(_) and V(-), so that settings stored for
+        another log, for example by pfSense Plus or by an older version, can be removed too.
     required: true
     type: str
-    choices: [system, filter, dhcpd, auth, portalauth, ipsec, ppp, vpn, poes, l2tps, openvpn, ntpd, gateways, routing, resolver,
-              wireless, nginx, dmesg.boot, utx, userlog]
   state:
     description: State in which to leave the settings of the log.
     default: present
@@ -108,10 +111,12 @@ commands:
     sample: ["create log_file_settings 'ipsec', cronorder='reverse', nentries='2000'", "delete log_file_settings 'ipsec'"]
 """
 
+import re
+
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
 
-# The logs with a Manage Log panel: status_logs.php, status_logs_filter.php and status_logs_vpn.php
+# The logs with a Manage Log panel, which state=present accepts: status_logs.php, status_logs_filter.php and status_logs_vpn.php
 LOG_NAMES = [
     "system",
     "filter",
@@ -135,9 +140,13 @@ LOG_NAMES = [
     "userlog",
 ]
 
+# Any log name, which state=absent accepts: pfSense Plus can have other log pages, and an older version other logs
+# (upgrade_config.inc removes syslog/relayd_settings, of the load balancer log)
+LOG_NAME_RE = re.compile(r"[a-z0-9._-]+")
+
 # The fields of the panel, in the order the page stores them
 LOG_FILE_SETTINGS_ARGUMENT_SPEC = dict(
-    name=dict(required=True, type="str", choices=LOG_NAMES),
+    name=dict(required=True, type="str"),
     state=dict(type="str", default="present", choices=["present", "absent"]),
     cronorder=dict(type="str", choices=["forward", "reverse", "general"]),
     nentries=dict(type="int"),
@@ -183,8 +192,14 @@ class PFSenseLogFileSettingsModule(PFSenseModuleBase):
     #
     def _validate_params(self):
         """do the checks of the panel"""
+        name = self.params["name"]
         if self.params["state"] == "absent":
+            if not LOG_NAME_RE.fullmatch(name):
+                self.module.fail_json(msg="name must be a log name made of lowercase letters, digits, '.', '_' and '-', got: {0}".format(name))
             return
+
+        if name not in LOG_NAMES:
+            self.module.fail_json(msg="name must be one of: {0}, got: {1}. Any log name is accepted with state=absent".format(", ".join(LOG_NAMES), name))
 
         for param, minimum, maximum in RANGES:
             value = self.params.get(param)
