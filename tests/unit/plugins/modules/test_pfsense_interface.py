@@ -257,6 +257,18 @@ class TestPFSenseInterfaceModule(TestPFSenseModule):
         command = "create interface 'VOICE', port='vmx0.100', mac='00:11:22:33:44:55', mtu='1500', mss='1100'"
         self.do_module_test(interface, command=command)
 
+    def test_interface_create_mss_without_mtu(self):
+        """test creation of a new interface with mss and without mtu"""
+        interface = dict(descr="VOICE", interface="vmx0.100", mss=1400)
+        command = "create interface 'VOICE', port='vmx0.100', mss='1400'"
+        self.do_module_test(interface, command=command)
+
+    def test_interface_error_mss(self):
+        """test error invalid mss"""
+        interface = dict(descr="VOICE", interface="vmx0.100", mtu=1500, mss=0)
+        msg = "mss must be above 0"
+        self.do_module_test(interface, failed=True, msg=msg)
+
     def test_interface_delete(self):
         """test deletion of an interface"""
         interface = dict(descr="vt1")

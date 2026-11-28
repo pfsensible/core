@@ -176,8 +176,8 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             if params.get("mtu") is not None and params["mtu"] < 1:
                 self.module.fail_json(msg="mtu must be above 0")
 
-            if params.get("mss") is not None and params["mtu"] < 1:
-                self.module.fail_json(msg="mtu must be above 0")
+            if params.get("mss") is not None and params["mss"] < 1:
+                self.module.fail_json(msg="mss must be above 0")
 
             interfaces = self._get_interface_list()
             if params.get("interface") is not None:
