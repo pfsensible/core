@@ -62,12 +62,14 @@ class TestPFSenseNotificationSlackModule(TestPFSenseModule):
         result = self.run_module(changed=True, api=new_token, _ansible_diff=True)
         for token in (TOKEN, new_token):
             self.assertNotIn(token, repr(result))
-        self.assertEqual(result["diff"]["before"]["api"], REDACTED)
+        self.assertEqual(result["diff"]["before"]["api"], "(previous value)")
         self.assertEqual(result["diff"]["after"]["api"], REDACTED)
         self.assertEqual(result["commands"], ["update notification_slack slack set api='" + REDACTED + "'"])
         self.assertEqual(self.slack_config().findtext("api"), new_token)
         self.assertEqual(self.slack_config().findtext("channel"), "firewall")
-        self.run_module(changed=True, channel="a" * 80)
+        result = self.run_module(changed=True, channel="a" * 80)
+        self.assertEqual(result["diff"]["before"]["api"], REDACTED)
+        self.assertEqual(result["diff"]["after"]["api"], REDACTED)
         self.assertEqual(self.slack_config().findtext("channel"), "a" * 80)
         self.assertEqual(self.slack_config().findtext("api"), new_token)
 
