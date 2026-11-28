@@ -8,15 +8,11 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 import re
+from ipaddress import ip_network
+
 from ansible_collections.pfsensible.core.plugins.module_utils.gateway import GATEWAY_ARGUMENT_SPEC, PFSenseGatewayModule
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
 from ansible_collections.pfsensible.core.plugins.module_utils.rule import PFSenseRuleModule
-
-try:
-    from ipaddress import ip_network
-except ImportError:
-    from ansible_collections.community.general.plugins.module_utils.compat.ipaddress import ip_network
-
 
 INTERFACE_ARGUMENT_SPEC = dict(
     state=dict(default="present", choices=["present", "absent"]),
