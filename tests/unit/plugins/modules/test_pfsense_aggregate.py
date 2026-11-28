@@ -406,6 +406,15 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
             changes = json.loads(b64decode(re.search(r'base64_decode\("([^"]+)"\)', php).group(1)))
             self.assertEqual([change.get("remove") or change["configure"]["vlanif"] for change in changes], ["vmx1.1200", "vmx1.101", "vmx2.102"])
 
+    def test_aggregate_vlans_descr(self):
+        """test that a change of the description of a vlan alone is only saved"""
+        args = dict(purge_vlans=False, aggregated_vlans=[dict(vlan_id=100, interface="vmx0", descr="voice")])
+        with set_module_args(args):
+            result = self.execute_module(changed=True)
+            self.assertEqual(result["result_vlans"], ["update vlan 'vmx0.100' set descr='voice'"])
+            self.assert_find_vlan("vmx0", "100")
+            self.phpshell.assert_not_called()
+
     def test_aggregate_vlans_with_purge(self):
         """test creation of some vlans with purge"""
         args = dict(

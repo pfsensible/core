@@ -839,7 +839,8 @@ class PFSenseModuleAggregate(object):
         run = False
         cmd = 'require_once("filter.inc");\n'
         # TODO: manage one global list of commands as ordering can be important between modules
-        if self.pfsense_vlans.result["changed"]:
+        # pfSense does not apply a VLAN description: such a change is only saved.
+        if self.pfsense_vlans.vlan_changes:
             run = True
             cmd += self.pfsense_vlans.get_update_cmds()
 

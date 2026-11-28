@@ -285,6 +285,7 @@ class AliasTests(unittest.TestCase):
         aggregate = SimpleNamespace(pfsense=self.helper, pfsense_aliases=self.alias)
         for name in ("vlans", "interfaces", "dhcp_statics", "rules", "rule_separators", "nat_port_forwards", "nat_outbounds"):
             setattr(aggregate, "pfsense_" + name, SimpleNamespace(result={"changed": False}))
+        aggregate.pfsense_vlans.vlan_changes = []
         namespace["_update"](aggregate)
         self.assertEqual(self.events, ["initialize", "reload"])
 
