@@ -5,12 +5,6 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-import pytest
-import sys
-
-if sys.version_info < (2, 7):
-    pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
-
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_rule
 from ansible_collections.pfsensible.core.plugins.module_utils.rule import PFSenseRuleModule
 from ansible_collections.pfsensible.core.plugins.module_utils.pfsense import PFSenseModule
@@ -24,11 +18,6 @@ class TestPFSenseRuleModule(TestPFSenseModule):
         super(TestPFSenseRuleModule, self).__init__(*args, **kwargs)
         self.config_file = "pfsense_rule_config.xml"
         self.pfmodule = PFSenseRuleModule
-
-    @staticmethod
-    def runTest():
-        """dummy function needed to instantiate this test module from another in python 2.7"""
-        pass
 
     def parse_address(self, addr):
         """return address parsed in dict"""

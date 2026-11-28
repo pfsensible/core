@@ -5,12 +5,6 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-import pytest
-import sys
-
-if sys.version_info < (2, 7):
-    pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
-
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_ca
 from .pfsense_module import TestPFSenseModule
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
@@ -75,11 +69,6 @@ class TestPFSenseCAModule(TestPFSenseModule):
         self.mock_php = patch("ansible_collections.pfsensible.core.plugins.module_utils.pfsense.PFSenseModule.php")
         self.php = self.mock_php.start()
         self.php.return_value = "12000"
-
-    @staticmethod
-    def runTest():
-        """dummy function needed to instantiate this test module from another in python 2.7"""
-        pass
 
     def get_target_elt(self, obj, absent=False, module_result=None):
         """return target elt from XML"""

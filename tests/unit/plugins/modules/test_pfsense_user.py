@@ -5,12 +5,7 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-import pytest
-import sys
 import xml.etree.ElementTree as ET
-
-if sys.version_info < (2, 7):
-    pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
 
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_user
@@ -27,11 +22,6 @@ class TestPFSenseUserModule(TestPFSenseModule):
         super(TestPFSenseUserModule, self).__init__(*args, **kwargs)
         self.config_file = "pfsense_user_config.xml"
         self.pfmodule = pfsense_user.PFSenseUserModule
-
-    @staticmethod
-    def runTest():
-        """dummy function needed to instantiate this test module from another in python 2.7"""
-        pass
 
     def get_target_elt(self, obj, absent=False, module_result=None):
         """return target elt from XML"""
