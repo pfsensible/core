@@ -39,12 +39,15 @@ options:
     description:
       - Default Log Level, the minimum severity of the messages that are logged. Settings of some programs may override it.
       - An empty string removes the setting, which is the Default choice of the webGUI. V(*) is the Any choice.
+      - pfSense versions older than CE 2.9.0 and Plus 26.03 ignore it.
     required: false
     type: str
     choices: ['', '*', 'debug', 'info', 'notice', 'warning', 'err', 'crit', 'alert', 'emerg']
     version_added: "0.8.0"
   nologipoptions:
-    description: Don't log packets that are blocked due to unmatched IP options in pass rules.
+    description:
+      - Don't log packets that are blocked due to unmatched IP options in pass rules.
+      - pfSense versions older than CE 2.9.0 and Plus 25.11 ignore it.
     required: false
     type: bool
     version_added: "0.8.0"
