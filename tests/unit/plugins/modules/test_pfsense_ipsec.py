@@ -26,6 +26,8 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
     def __init__(self, *args, **kwargs):
         super(TestPFSenseIpsecModule, self).__init__(*args, **kwargs)
         self.pfmodule = PFSenseIpsecModule
+        # remove the phase 1 and phase 2 entries of the fixture
+        self.no_tunnel = False
 
     def get_config_file(self):
         """get config file"""
@@ -35,6 +37,16 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
     ##############
     # tests utils
     #
+    def load_fixtures(self):
+        """loading data, without the tunnels when the test asks for it"""
+        super(TestPFSenseIpsecModule, self).load_fixtures()
+        if self.no_tunnel:
+            tree = ET.parse(self.tmp_file)
+            ipsec_elt = tree.getroot().find("ipsec")
+            for elt in ipsec_elt.findall("phase1") + ipsec_elt.findall("phase2"):
+                ipsec_elt.remove(elt)
+            tree.write(self.tmp_file)
+
     def get_target_elt(self, obj, absent=False, module_result=None):
         """get the generated ipsec xml definition"""
         elt_filter = {}
@@ -252,6 +264,33 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
             "disable_rekey=False, margintime='', startaction='trap', closeaction='trap', nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
         )
         self.do_module_test(ipsec, command=command)
+
+    def test_ipsec_create_vip_inexistent(self):
+        """test creation of a new ipsec tunnel with a vip: interface that does not exist"""
+        ipsec = dict(
+            descr="new_tunnel",
+            interface="vip:no such vip",
+            remote_gateway="1.2.3.4",
+            iketype="ikev2",
+            authentication_method="pre_shared_key",
+            preshared_key="1234",
+        )
+        msg = 'Cannot find virtual IP "no such vip".'
+        self.do_module_test(ipsec, msg=msg, failed=True)
+
+    def test_ipsec_create_vip_inexistent_first_tunnel(self):
+        """test creation of the first ipsec tunnel with a vip: interface that does not exist"""
+        self.no_tunnel = True
+        ipsec = dict(
+            descr="new_tunnel",
+            interface="vip:no such vip",
+            remote_gateway="1.2.3.4",
+            iketype="ikev2",
+            authentication_method="pre_shared_key",
+            preshared_key="1234",
+        )
+        msg = 'Cannot find virtual IP "no such vip".'
+        self.do_module_test(ipsec, msg=msg, failed=True)
 
     def test_ipsec_create_auto(self):
         """test creation of a new ipsec tunnel"""

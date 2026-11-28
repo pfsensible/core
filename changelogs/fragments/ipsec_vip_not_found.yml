@@ -1,0 +1,3 @@
+bugfixes:
+  - pfsense_ipsec, pfsense_ipsec_aggregate - fail when a ``vip:<value>`` interface matches no virtual IP. When there was no other phase 1, the tunnel was saved
+    with an empty interface.
