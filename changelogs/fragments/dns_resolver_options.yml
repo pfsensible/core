@@ -1,0 +1,13 @@
+minor_changes:
+  - >-
+    pfsense_dns_resolver - new ``dnsrecordcache``, ``aggressivensec``, ``disable_auto_added_access_control``,
+    ``disable_auto_added_host_entries`` and ``use_caps`` options, from the Advanced Settings page of the DNS Resolver
+    ("Serve Expired", "Aggressive NSEC", "Disable Auto-added Access Control", "Disable Auto-added Host Entries" and
+    "Experimental Bit 0x20 Support"). When not set, the current setting is left unchanged.
+  - >-
+    pfsense_dns_resolver - new ``dns64``, ``dns64_prefix`` and ``allow_dns64_for_localhost`` options ("DNS64 Support",
+    "DNS64 Prefix" and "DNS64 for Localhost"). They are stored as the page of the running pfSense version stores them,
+    as a dns64 element since configuration version 24.1 and as flat fields before. When not set, the current setting is left unchanged.
+  - >-
+    pfsense_dns_resolver - warn when ``disable_auto_added_access_control`` is set and the DNS Resolver has no access list,
+    as it then answers no client but the firewall.
