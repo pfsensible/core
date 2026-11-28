@@ -1,0 +1,6 @@
+minor_changes:
+  - >-
+    pfsense_ipsec, pfsense_ipsec_aggregate - new ``prfselect_enable`` option, the "PRF Selection" setting of a phase 1
+    ("Enable manual Pseudo-Random Function (PRF) selection"). It is stored as ``yes`` or removed, as the web GUI does.
+    Without it, pfSense leaves the PRF out of the IKE proposals and the ``prf`` of pfsense_ipsec_proposal is not used.
+    When not set, the current setting is left unchanged.
