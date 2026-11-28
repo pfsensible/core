@@ -19,6 +19,7 @@ version_added: "0.7.2"
 description:
   - Manage pfSense gateway groups.
   - The changes are applied as with the Apply button of the GUI (routing, filter, gateway monitoring, dynamic DNS).
+  - A gateway group used as the default gateway, by a static route or in another gateway group cannot be deleted.
 
 options:
   name:
@@ -158,6 +159,24 @@ class PFSenseGatewayGroupModule(PFSenseModuleBase):
             arg_route=GATEWAY_GROUP_ARG_ROUTE,
             create_default=GATEWAY_GROUP_CREATE_DEFAULT,
         )
+
+    def _pre_remove_target_elt(self):
+        """refuse to delete a gateway group that is still in use"""
+        name = self.params["name"]
+        if name in (self.root_elt.findtext("defaultgw4"), self.root_elt.findtext("defaultgw6")):
+            self.module.fail_json(msg='Gateway group "{0}" cannot be deleted because it is used as the default gateway'.format(name))
+
+        for group_elt in self.root_elt.findall("gateway_group"):
+            if any(item_elt.text and item_elt.text.split("|")[0] == name for item_elt in group_elt.findall("item")):
+                msg = 'Gateway group "{0}" cannot be deleted because it is in use on Gateway Group "{1}"'
+                self.module.fail_json(msg=msg.format(name, group_elt.findtext("name")))
+
+        for route_elt in self.pfsense.get_elements("staticroutes/route"):
+            if route_elt.findtext("gateway") == name:
+                msg = 'Gateway group "{0}" cannot be deleted because it is in use on Static Route "{1}"'
+                self.module.fail_json(msg=msg.format(name, route_elt.findtext("network")))
+
+        super(PFSenseGatewayGroupModule, self)._pre_remove_target_elt()
 
 
 def main():

@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_gateway_group - a gateway group used as the default gateway, by a static route or in another gateway group is no longer deleted. The task fails and names what uses the group. The GUI also refuses to delete the default gateway group.
