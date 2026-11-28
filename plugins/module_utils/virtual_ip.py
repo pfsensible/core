@@ -244,7 +244,8 @@ class PFSenseVirtualIPModule(PFSenseModuleBase):
             "proxy_interfaces": sorted(proxy_interfaces),
         }
         encoded = b64encode(json.dumps(data).encode()).decode()
+        # Leave stdout out: with pfSense debugging enabled, it echoes the CARP commands with the VIP password.
         code, _stdout, stderr = self.pfsense.phpshell(APPLY_PHP % encoded, debug=False)
-        if code != 0 or stderr:
-            self.module.fail_json(msg="VIP configuration was saved, but pfSense could not apply it", changed=True, rc=code)
-        return code, "", ""
+        if code != 0:
+            self.module.fail_json(msg="VIP configuration was saved, but pfSense could not apply it", changed=True, rc=code, stderr=stderr)
+        return code, "", stderr
