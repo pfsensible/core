@@ -382,21 +382,26 @@ if ($retval == 0) clear_subsystem_dirty('staticroutes');
             fbefore = dict()
             fbefore["interface"] = self.pfsense.get_interface_display_name(before["interface"])
 
+            # a ticked box is an empty element: log it from its presence
+            bools = ["disabled", "monitor_disable", "action_disable", "force_down", "nonlocalgateway"]
+            bools_after = dict((param, param in self.obj) for param in bools)
+            bools_before = dict((param, param in before) for param in bools)
+
             values += self.format_updated_cli_field(self.params, fbefore, "interface", add_comma=(values))
             values += self.format_updated_cli_field(self.obj, before, "ipprotocol", default="inet", add_comma=(values))
             values += self.format_updated_cli_field(self.obj, before, "gateway", add_comma=(values))
             values += self.format_updated_cli_field(self.obj, before, "descr", default="", add_comma=(values))
-            values += self.format_updated_cli_field(self.obj, before, "disabled", fvalue=self.fvalue_bool, default=False, add_comma=(values))
+            values += self.format_updated_cli_field(bools_after, bools_before, "disabled", fvalue=self.fvalue_bool, add_comma=(values))
             values += self.format_updated_cli_field(self.obj, before, "monitor", add_comma=(values))
-            values += self.format_updated_cli_field(self.obj, before, "monitor_disable", fvalue=self.fvalue_bool, default=False, add_comma=(values))
-            values += self.format_updated_cli_field(self.obj, before, "action_disable", fvalue=self.fvalue_bool, default=False, add_comma=(values))
-            values += self.format_updated_cli_field(self.obj, before, "force_down", fvalue=self.fvalue_bool, default=False, add_comma=(values))
+            values += self.format_updated_cli_field(bools_after, bools_before, "monitor_disable", fvalue=self.fvalue_bool, add_comma=(values))
+            values += self.format_updated_cli_field(bools_after, bools_before, "action_disable", fvalue=self.fvalue_bool, add_comma=(values))
+            values += self.format_updated_cli_field(bools_after, bools_before, "force_down", fvalue=self.fvalue_bool, add_comma=(values))
             values += self.format_updated_cli_field(self.obj, before, "weight", default="1", add_comma=(values))
             # only when set: an unset option leaves the stored value as it is (configs from older pfSense versions,
             # like the test fixture, can also hold an empty interval)
             for param in ["latencylow", "latencyhigh", "losslow", "losshigh", "interval", "loss_interval", "time_period", "alert_interval", "data_payload"]:
                 if param in self.obj:
                     values += self.format_updated_cli_field(self.obj, before, param, add_comma=(values))
-            values += self.format_updated_cli_field(self.obj, before, "nonlocalgateway", fvalue=self.fvalue_bool)
+            values += self.format_updated_cli_field(bools_after, bools_before, "nonlocalgateway", fvalue=self.fvalue_bool, add_comma=(values))
 
         return values

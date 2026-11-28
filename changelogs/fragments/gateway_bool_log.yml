@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_gateway - an update logs ``disabled``, ``monitor_disable``, ``action_disable``, ``force_down`` and ``nonlocalgateway`` from the ticked boxes. A box that stayed ticked was logged as ``=False``, and a box the task ticked was not logged.
