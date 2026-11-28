@@ -5,7 +5,10 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+from xml.etree import ElementTree as ET
+
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import Mock, patch
+from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
 from ansible_collections.pfsensible.core.plugins.module_utils.pfsense import PFSenseModule
 from ansible_collections.pfsensible.core.tests.unit.plugins.modules.pfsense_module import TestPFSenseModule
 
@@ -29,6 +32,43 @@ class TestPFSense(TestPFSenseModule):
 
     def my_get_version(self):
         return self.version
+
+    def test_nested_root_creation(self):
+        module = Mock(argument_spec={})
+        root = self.pfsense.root
+        unrelated = ET.SubElement(root, "outbound")
+
+        self.assertIsNone(self.pfsense.get_element("nat/outbound"))
+        self.assertIsNone(PFSenseModuleBase(module, self.pfsense, root="nat/outbound").root_elt)
+        self.assertIsNone(root.find("nat"))
+
+        pfmodule = PFSenseModuleBase(module, self.pfsense, root="nat/outbound", create_root=True, node="rule")
+        self.assertIs(pfmodule.root_elt, root.find("nat/outbound"))
+        self.assertIs(root.find("outbound"), unrelated)
+        self.assertEqual(pfmodule.elements, [])
+
+        repeated = PFSenseModuleBase(module, self.pfsense, root="nat/outbound", create_root=True, node="rule")
+        self.assertIs(repeated.root_elt, pfmodule.root_elt)
+        self.assertEqual(len(root.findall("nat/outbound")), 1)
+
+    def test_missing_root_for_node_fails_cleanly(self):
+        module = Mock(argument_spec={})
+        module.fail_json.side_effect = RuntimeError
+        with self.assertRaises(RuntimeError):
+            PFSenseModuleBase(module, self.pfsense, root="nat/outbound", node="rule")
+        module.fail_json.assert_called_once_with(msg="Unable to find configuration path 'nat/outbound'.")
+
+    def test_nested_package_root_creation(self):
+        module = Mock(argument_spec={})
+        root = self.pfsense.root
+        packages = ET.SubElement(root, "installedpackages")
+        package = ET.SubElement(packages, "package")
+        ET.SubElement(package, "name").text = "Example Package"
+
+        pfmodule = PFSenseModuleBase(module, self.pfsense, package="Example Package", root="example/settings", create_root=True)
+        self.assertIs(pfmodule.package_elt, package)
+        self.assertIs(pfmodule.root_elt, packages.find("example/settings"))
+        self.assertIsNone(root.find("example"))
 
     def test_is_version(self):
         self.pfsense.pfsense_version = None
