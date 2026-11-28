@@ -1,0 +1,9 @@
+bugfixes:
+  - >-
+    pfsense_setup - run the General Setup apply steps (hostname, hosts file, resolv.conf, DNS Resolver or Forwarder restart,
+    time zone and NTP) only when a System > General Setup option changes. A change of a System > Advanced or
+    System > User Manager > Settings option alone now runs only what its page runs on save.
+  - >-
+    pfsense_setup - do not reload the filter when only ``consolebell``, ``session_timeout``, ``authmode`` or ``shellauth``
+    changes, as their pages do not. Run ``set_pam_auth()`` when ``authmode`` or ``shellauth`` changes, not each time
+    ``shellauth`` is given, and ``load_crypto()`` or ``load_thermal_hardware()`` only when their setting changes.

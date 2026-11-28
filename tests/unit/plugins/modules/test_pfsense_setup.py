@@ -491,9 +491,9 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         ipsec_mb = ET.parse(self.tmp_file).find("system/ipsec_mb")
         self.assertIsNotNone(ipsec_mb)
         self.assertFalse(ipsec_mb.text)
-        # The usual apply step (it already runs load_crypto()), and nothing more
+        # What the Miscellaneous page runs for the crypto modules, and nothing more
         self.assertIn("load_crypto();", self.phpshell.call_args[0][0])
-        for step in ("setup_loader_settings();", "prefer_ipv4_or_ipv6();", "activate_powerd();"):
+        for step in ("setup_loader_settings();", "prefer_ipv4_or_ipv6();", "activate_powerd();", "system_hostname_configure();"):
             self.assertNotIn(step, self.phpshell.call_args[0][0])
         self.phpshell.reset_mock()
         with set_module_args(dict(ipsec_mb=True)):
@@ -577,6 +577,9 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.assertNotIn("dns2host", after)
         self.assertEqual(result["commands"], ["update setup general set dns_hostnames='updated.example.com'"])
         self.run_command.assert_not_called()
+        # A General Setup option: the General Setup steps restart the DNS Resolver, which reads the hostnames for DNS over TLS
+        for step in self.GENERAL_SETUP_STEPS + ("services_unbound_configure();",):
+            self.assertIn(step, self.phpshell.call_args[0][0])
 
     def test_setup_dns_gateway_only(self):
         self.configure_dns_fixture(addresses=("8.8.4.4",))
@@ -590,6 +593,9 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.assertEqual(after["dns2host"], "resolver.example.com")
         self.assertEqual(result["commands"], ["update setup general set dns_gateways='GW_WAN'"])
         self.run_command.assert_called_once_with("/sbin/route delete 8.8.4.4")
+        # A General Setup option: the General Setup steps add the route of the new gateway (system_resolvconf_generate())
+        for step in self.GENERAL_SETUP_STEPS:
+            self.assertIn(step, self.phpshell.call_args[0][0])
 
     def test_setup_dns_addresses_invalid(self):
         """test setup dns"""
@@ -1036,3 +1042,101 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.assertEqual(result["diff"]["after"]["webgui"]["webguifixedmenu"], "fixed")
         self.assertEqual(result["diff"]["after"]["dnsserver"], "8.8.8.8")
         self.assertEqual(ET.parse(self.tmp_file).findtext("system/user/bcrypt-hash"), password_hash)
+
+    GENERAL_SETUP_STEPS = (
+        "system_hostname_configure();",
+        "system_hosts_generate();",
+        "system_resolvconf_generate();",
+        "system_timezone_configure();",
+        "system_ntp_configure();",
+    )
+
+    # The apply steps, by name, with the code that shows each one. The DNS server restart is counted apart, since
+    # the General Setup steps restart it too.
+    APPLY_STEPS = dict(
+        general="system_hostname_configure();",
+        dns_reload='send_event("service reload dns");',
+        pam="set_pam_auth();",
+        prefer_ip="prefer_ipv4_or_ipv6();",
+        loader="setup_loader_settings();",
+        filterdns="killbypid(g_get('varrun_path') . '/filterdns.pid');",
+        filter="filter_configure();",
+        sshguard="system_sshguard_stop();",
+        bell="set_single_sysctl('kern.vt.enable_bell',",
+        powerd="activate_powerd();",
+        crypto="load_crypto();",
+        thermal="load_thermal_hardware();",
+        webgui="restart_GUI();",
+    )
+
+    def apply_steps(self, params):
+        """return the names of the apply steps the module runs for params, on the fixture"""
+        self.load_fixtures()
+        self.phpshell.reset_mock()
+        with set_module_args(dict(params)):
+            self.changed(True)
+        cmd = self.phpshell.call_args[0][0]
+        steps = set(name for name, code in self.APPLY_STEPS.items() if code in cmd)
+        general = "general" in steps
+        for code in self.GENERAL_SETUP_STEPS:
+            self.assertEqual(code in cmd, general, code)
+        restarts = cmd.count("services_unbound_configure();")
+        self.assertLessEqual(restarts, 1, cmd)
+        if restarts and not general:
+            steps.add("dns_restart")
+        return steps
+
+    def test_setup_apply_steps(self):
+        """test that a change runs what its page runs on save: the General Setup steps only for a General Setup option"""
+        cases = (
+            # System > General Setup
+            (dict(hostname="acme"), {"general", "filter"}),
+            (dict(timeservers="pool.ntp.org"), {"general", "filter"}),
+            (dict(dns_addresses="8.8.8.8"), {"general", "filter"}),
+            (dict(webguicss="pfSense-dark"), {"general", "filter"}),
+            (dict(dnsallowoverride=False), {"general", "dns_reload", "filter"}),
+            # System > User Manager > Settings
+            (dict(authmode="Local Database"), {"pam"}),
+            (dict(shellauth=True), {"pam"}),
+            # System > Advanced > Admin Access
+            (dict(webguiport=8443), {"filter", "webgui"}),
+            (dict(althostnames=["fw.example.com"]), {"filter"}),
+            (dict(nohttpreferercheck=True), {"filter"}),
+            (dict(nodnsrebindcheck=True), {"filter", "dns_restart"}),
+            (dict(sshguard_threshold=40), {"filter", "sshguard"}),
+            (dict(sshguard_whitelist=["10.0.0.0/8"]), {"filter", "sshguard"}),
+            # System > Advanced > Firewall & NAT
+            (dict(statepolicy="floating"), {"filter"}),
+            (dict(maximumstates=406000), {"loader", "filter"}),
+            (dict(maximumfrags=10000), {"filter"}),
+            (dict(aliasesresolveinterval=600), {"filterdns", "filter"}),
+            (dict(reflectiontimeout=30), {"filter"}),
+            # System > Advanced > Networking
+            (dict(ipv6allow=False), {"prefer_ip", "filter"}),
+            # System > Advanced > Miscellaneous
+            (dict(powerd_enable=True), {"powerd", "filter"}),
+            (dict(powerd_ac_mode="max"), {"powerd", "filter"}),
+            (dict(gw_down_kill_states="all"), {"filter"}),
+            (dict(crypto_hardware="aesni"), {"crypto", "filter"}),
+            (dict(ipsec_mb=True), {"crypto", "filter"}),
+            (dict(thermal_hardware="coretemp"), {"thermal", "filter"}),
+            # System > Advanced > Notifications
+            (dict(consolebell=False), {"bell"}),
+            # Several pages at once: each step runs once
+            (dict(hostname="acme", nodnsrebindcheck=True, sshguard_threshold=40, consolebell=False), {"general", "filter", "sshguard", "bell"}),
+            (dict(shellauth=True, consolebell=False), {"pam", "bell"}),
+        )
+        networks = self.php.return_value
+        for params, steps in cases:
+            with self.subTest(params=params):
+                # crypto_hardware is checked against the modules the target offers
+                self.php.return_value = ["aesni"] if "crypto_hardware" in params else networks
+                self.assertEqual(self.apply_steps(params), steps)
+
+    def test_setup_apply_nothing(self):
+        """test that a session timeout is saved with nothing to apply: the web GUI reads it on each request"""
+        self.load_fixtures()
+        with set_module_args(dict(session_timeout=60)):
+            self.changed(True)
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/session_timeout"), "60")
+        self.phpshell.assert_not_called()

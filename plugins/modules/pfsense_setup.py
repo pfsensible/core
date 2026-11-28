@@ -583,6 +583,39 @@ FIREWALL_VALUES = dict(
 SSHGUARD_VALUES = ("sshguard_threshold", "sshguard_blocktime", "sshguard_detection_time")
 SSHGUARD_PARAMS = ("sshguard_whitelist",) + SSHGUARD_VALUES
 
+# The options of System > General Setup: a change runs what the page runs on save
+GENERAL_SETUP_PARAMS = (
+    "hostname",
+    "domain",
+    "dns_addresses",
+    "dns_hostnames",
+    "dns_gateways",
+    "dnsallowoverride",
+    "dnslocalhost",
+    "timezone",
+    "timeservers",
+    "language",
+    "webguicss",
+    "webguifixedmenu",
+    "webguihostnamemenu",
+    "dashboardcolumns",
+    "interfacessort",
+    "dashboardavailablewidgetspanel",
+    "systemlogsfilterpanel",
+    "systemlogsmanagelogpanel",
+    "statusmonitoringsettingspanel",
+    "requirestatefilter",
+    "webguileftcolumnhyper",
+    "disablealiaspopupdetail",
+    "roworderdragging",
+    "logincss",
+    "loginshowhost",
+)
+
+# The options of the pages that do not reload the filter on save: System > Advanced > Notifications and
+# System > User Manager > Settings. The other pages do.
+NO_FILTER_RELOAD_PARAMS = ("consolebell", "session_timeout", "authmode", "shellauth")
+
 SETUP_MAP_PARAM = [
     ("althostnames", "webgui/althostnames"),
     ("authmode", "webgui/authmode"),
@@ -865,18 +898,46 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
         for side in ("before", "after"):
             self.diff[side] = self._diff_fields(self.diff.get(side) or {})
 
+    def _changed_params(self):
+        """the options whose stored value changed, from the diff of the fields the module manages"""
+        webgui_params = dict((path.split("/", 1)[1], param) for param, path in SETUP_MAP_PARAM)
+        before = self.diff["before"]
+        after = self.diff["after"]
+        changed = set()
+        for key in set(before) | set(after):
+            if key == "webgui":
+                bwebgui = before.get(key) or {}
+                awebgui = after.get(key) or {}
+                changed.update(webgui_params[field] for field in set(bwebgui) | set(awebgui) if bwebgui.get(field) != awebgui.get(field))
+            elif before.get(key) != after.get(key):
+                slot = re.fullmatch(r"dns[0-9]+(host|gw)", key)
+                if key == "dnsserver":
+                    changed.add("dns_addresses")
+                elif slot:
+                    changed.add("dns_hostnames" if slot.group(1) == "host" else "dns_gateways")
+                else:
+                    changed.add(key)
+        return changed
+
     def _update(self):
-        """make the target pfsense reload"""
+        """make the target pfsense reload: what the page of each changed setting runs on save"""
+        changed = self._changed_params()
         for cmd in self.route_cmds:
             self.module.run_command(cmd)
 
-        cmd = """
+        header = """
 require_once("auth.inc");
 require_once("filter.inc");
 require_once("pfsense-utils.inc");
 require_once("system_advanced_admin.inc");
 $retval = 0;
-$retval |= system_hostname_configure();
+"""
+        cmd = header
+
+        # What System > General Setup does on save. Each System > Advanced page restarts less, and only for its own settings.
+        general_setup = bool(changed.intersection(GENERAL_SETUP_PARAMS))
+        if general_setup:
+            cmd += """$retval |= system_hostname_configure();
 $retval |= system_hosts_generate();
 $retval |= system_resolvconf_generate();
 if (config_path_enabled('dnsmasq')) {
@@ -886,43 +947,45 @@ if (config_path_enabled('dnsmasq')) {
 }
 $retval |= system_timezone_configure();
 $retval |= system_ntp_configure();
-load_crypto();
-load_thermal_hardware();"""
+"""
+        if "dnsallowoverride" in changed:
+            cmd += '$retval |= send_event("service reload dns");\n'
 
-        if self.params.get("dnsallowoverride") is not None:
-            if (
-                self.params["dnsallowoverride"]
-                and "dnsallowoverride" not in self.diff["before"]
-                or not self.params["dnsallowoverride"]
-                and "dnsallowoverride" in self.diff["before"]
-            ):
-                cmd += '$retval |= send_event("service reload dns");\n'
-
-        if self.params.get("shellauth") is not None:
-            cmd += "$retval |= set_pam_auth();"
+        # What System > User Manager > Settings does on save, for the settings that set_pam_auth() reads
+        if changed.intersection(("authmode", "shellauth")):
+            cmd += "$retval |= set_pam_auth();\n"
 
         # What System > Advanced > Networking and Firewall & NAT do when these change
-        if self.obj.get("ipv6allow") != self.diff["before"].get("ipv6allow"):
+        if "ipv6allow" in changed:
             cmd += "prefer_ipv4_or_ipv6();\n"
-        if self.obj.get("maximumstates") != self.diff["before"].get("maximumstates"):
+        if "maximumstates" in changed:
             cmd += "setup_loader_settings();\n"
         # The page kills filterdns when the alias resolve interval changes: the filter reload restarts it with the new
         # interval. The fragment limit and the reflection timeout need only the filter reload.
-        if self.obj.get("aliasesresolveinterval") != self.diff["before"].get("aliasesresolveinterval"):
+        if "aliasesresolveinterval" in changed:
             cmd += "if (isvalidpid(g_get('varrun_path') . '/filterdns.pid')) {\n    killbypid(g_get('varrun_path') . '/filterdns.pid');\n}\n"
 
-        cmd += "$retval |= filter_configure();\n"
+        if changed.difference(NO_FILTER_RELOAD_PARAMS):
+            cmd += "$retval |= filter_configure();\n"
 
         # What System > Advanced > Admin Access does when a login protection setting changes
-        if any(self.obj.get(param) != self.diff["before"].get(param) for param in SSHGUARD_PARAMS):
+        if changed.intersection(SSHGUARD_PARAMS):
             cmd += "system_sshguard_stop();$retval |= system_syslogd_start(true);\n"
+        # Admin Access restarts the DNS server for the DNS rebinding check. The General Setup steps above restart it already.
+        if "nodnsrebindcheck" in changed and not general_setup:
+            cmd += "if (config_path_enabled('dnsmasq')) {\n    services_dnsmasq_configure();\n} elseif (config_path_enabled('unbound')) {\n"
+            cmd += "    services_unbound_configure();\n}\n"
 
         # What System > Advanced > Notifications and Miscellaneous do when these change. The state policy and the
         # gateway state killing need only the filter reload above.
-        if self.obj.get("consolebell") != self.diff["before"].get("consolebell"):
+        if "consolebell" in changed:
             cmd += "set_single_sysctl('kern.vt.enable_bell', '{0}');\n".format("0" if self.obj.get("consolebell") == "disabled" else "1")
-        if any(self.obj.get(param) != self.diff["before"].get(param) for param in POWERD_PARAMS):
+        if changed.intersection(POWERD_PARAMS):
             cmd += "activate_powerd();\n"
+        if changed.intersection(("crypto_hardware", "ipsec_mb")):
+            cmd += "load_crypto();\n"
+        if "thermal_hardware" in changed:
+            cmd += "load_thermal_hardware();\n"
 
         webgui = self.obj.get("webgui") or {}
         before_webgui = self.diff["before"].get("webgui") or {}
@@ -930,6 +993,10 @@ load_thermal_hardware();"""
         # as the default one. The filter reload above moves the anti-lockout rule to the new port.
         if webgui.get("ssl-certref") != before_webgui.get("ssl-certref") or (webgui.get("port") or None) != (before_webgui.get("port") or None):
             cmd += "restart_GUI();\n"
+
+        # Nothing to apply, as for a session timeout: the web GUI reads it on each request
+        if cmd == header:
+            return ("", "", "")
 
         self.result["cmd"] = cmd
         return self.pfsense.phpshell(cmd)
