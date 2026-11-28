@@ -182,7 +182,9 @@ options:
     elements: str
     version_added: 0.8.0
   sshguard_whitelist:
-    description: Addresses (in CIDR notation) listed will bypass login protection.
+    description: >
+      Addresses (in CIDR notation) listed will bypass login protection. The list replaces the stored addresses, and an empty list clears them: an empty
+      field, as the web GUI stores it.
     required: false
     type: list
     elements: str
@@ -461,7 +463,10 @@ def p2o_network_list_to_space_separated(self, name, params, obj):
         for net in params[name]:
             if not (self.pfsense.is_ipv4_network(net, strict=False) or self.pfsense.is_ipv6_network(net, strict=False)):
                 self.module.fail_json(msg=f"Address {net} is not a valid network")
-        obj[name] = " ".join(params[name])
+        # As the web GUI does, an empty list clears a stored list to an empty field and leaves a missing one missing
+        # (obj holds the current settings)
+        if params[name] or name in obj:
+            obj[name] = " ".join(params[name])
 
 
 def p2o_space_separated(self, name, params, obj):
