@@ -60,6 +60,12 @@ class TestPFSenseNat1to1Module(TestPFSenseModule):
         self.assertEqual(saved.findtext("destination/address"), "RemotePeers")
         self.assertEqual(saved.findtext("natreflection"), "disable")
 
+        before = self.config.read_bytes()
+        preview = self.apply(natreflection="system-default", _ansible_check_mode=True)
+        self.assertEqual(preview["diff"]["before"]["natreflection"], "disable")
+        self.assertNotIn("natreflection", preview["diff"]["after"])
+        self.assertEqual(self.config.read_bytes(), before)
+
         result = self.apply(interface="Inside", source="192.168.10.8/24", external="192.0.2.0")
         self.assertTrue(result["commands"][0].startswith("update nat_1to1 "))
         root = ET.parse(self.config)
