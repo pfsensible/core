@@ -476,7 +476,9 @@ $retval |= system_syslogd_start();"""
                 cmd += "flush();\n"
                 cmd += 'send_event("service restart webgui");\n'
 
-        cmd += "$retval |= filter_pflog_start(true);\n"
+        # filterlog gets nologipoptions on its command line: restart it only when nologipoptions changes, as the webGUI does
+        restart = self.params.get("nologipoptions") is not None and self.params["nologipoptions"] != ("nologipoptions" in self.before)
+        cmd += "$retval |= filter_pflog_start({0});\n".format("true" if restart else "false")
 
         return self.pfsense.phpshell(cmd)
 
