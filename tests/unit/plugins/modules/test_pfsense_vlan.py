@@ -8,6 +8,7 @@ __metaclass__ = type
 from base64 import b64decode
 import json
 import re
+import xml.etree.ElementTree as ET
 
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_vlan
 from ansible_collections.pfsensible.core.plugins.module_utils.vlan import PFSenseVlanModule
@@ -21,6 +22,14 @@ class TestPFSenseVlanModule(TestPFSenseModule):
         super(TestPFSenseVlanModule, self).__init__(*args, **kwargs)
         self.config_file = "pfsense_vlan_config.xml"
         self.pfmodule = PFSenseVlanModule
+        self.edit_config = None
+
+    def load_fixtures(self):
+        super(TestPFSenseVlanModule, self).load_fixtures()
+        if self.edit_config is not None:
+            tree = ET.parse(self.tmp_file)
+            self.edit_config(tree.getroot())
+            tree.write(self.tmp_file, encoding="utf-8", short_empty_elements=False)
 
     ##############
     # tests utils
@@ -137,6 +146,25 @@ class TestPFSenseVlanModule(TestPFSenseModule):
         command = "update vlan 'vmx1.1100' set priority='1'"
         self.do_module_test(vlan, changed=True, command=command)
         self.assert_applied([{"configure": {"if": "vmx1", "tag": "1100", "pcp": "1", "descr": "", "vlanif": "vmx1.1100", "tag_type": "ctag"}}])
+
+    def test_vlan_update_priority_zero(self):
+        """test that a priority of 0 instead of an empty one is saved without recreating the VLAN, pfSense applies both as 0"""
+        vlan = dict(vlan_id=1100, interface="vmx1", priority=0)
+        command = "update vlan 'vmx1.1100' set priority='0'"
+        self.do_module_test(vlan, changed=True, command=command)
+        self.phpshell.assert_not_called()
+
+    def test_vlan_update_priority_zero_omitted(self):
+        """test that an omitted priority instead of 0 is saved without recreating the VLAN, pfSense applies both as 0"""
+
+        def edit(root):
+            root.find("vlans/vlan[vlanif='vmx1.1100']/pcp").text = "0"
+
+        self.edit_config = edit
+        vlan = dict(vlan_id=1100, interface="vmx1")
+        command = "update vlan 'vmx1.1100' set priority=''"
+        self.do_module_test(vlan, changed=True, command=command)
+        self.phpshell.assert_not_called()
 
     def test_vlan_update_descr(self):
         """test updating descr, which is saved without recreating the VLAN"""
