@@ -482,18 +482,22 @@ class PFSenseIpsecP2Module(PFSenseModuleBase):
             values += self.format_cli_field(self.params, "pinghost")
             values += self.format_cli_field(self.obj, "keepalive")
         else:
-            self._prepare_log_address(before, "local", "localid")
-            self._prepare_log_address(before, "nat", "natlocalid")
-            self._prepare_log_address(before, "remote", "remoteid")
+            # Compare the addresses in the same form on both sides, as an interface
+            # can be given by its name or by its description in any case
+            after = dict()
+            for param, name in [("local", "localid"), ("nat", "natlocalid"), ("remote", "remoteid")]:
+                after[name] = self.obj.get(name)
+                self._prepare_log_address(after, param, name)
+                self._prepare_log_address(before, param, name)
             self._prepare_log_encryptions(before, self.before_elt)
             self._prepare_log_hashes(before, self.before_elt)
 
             values += self.format_updated_cli_field(self.obj, before, "disabled", add_comma=(values), fvalue=self.fvalue_bool)
             values += self.format_updated_cli_field(self.obj, before, "mode", add_comma=(values))
 
-            values += self.format_updated_cli_field(self.params, before, "local", add_comma=(values))
-            values += self.format_updated_cli_field(self.params, before, "remote", add_comma=(values))
-            values += self.format_updated_cli_field(self.params, before, "nat", add_comma=(values))
+            values += self.format_updated_cli_field(after, before, "local", add_comma=(values))
+            values += self.format_updated_cli_field(after, before, "remote", add_comma=(values))
+            values += self.format_updated_cli_field(after, before, "nat", add_comma=(values))
 
             values += self.format_updated_cli_field(self.params, before, "aes", add_comma=(values), fvalue=self.fvalue_bool)
             values += self.format_updated_cli_field(self.params, before, "aes_len", add_comma=(values))

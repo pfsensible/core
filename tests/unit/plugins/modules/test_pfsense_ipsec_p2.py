@@ -109,8 +109,8 @@ class TestPFSenseIpsecP2Module(TestPFSenseModule):
             ret["type"] = "network"
             ret["address"] = "10.20.30.50"
             ret["netbits"] = "24"
-        elif address in ["lan_100", "lan"]:
-            ret["type"] = self.unalias_interface(address)
+        elif address in ["lan_100", "lan", "LAN"]:
+            ret["type"] = self.unalias_interface(address.lower())
         else:
             self.fail("Please add address {0} to param_to_address".format(address))
         return ret
@@ -326,6 +326,23 @@ class TestPFSenseIpsecP2Module(TestPFSenseModule):
             descr="one_p2",
             mode="tunnel",
             local="lan",
+            remote="10.20.30.40/24",
+            aes="True",
+            aes_len="auto",
+            aes128gcm=True,
+            aes128gcm_len="128",
+            sha256="True",
+        )
+        command = "update ipsec_p2 'one_p2' on 'test_tunnel' set aes_len='auto'"
+        self.do_module_test(phase2, command=command)
+
+    def test_phase2_update_local_other_case(self):
+        """test that an unchanged local interface, given in another case than its description, is not logged"""
+        phase2 = dict(
+            p1_descr="test_tunnel",
+            descr="one_p2",
+            mode="tunnel",
+            local="LAN",
             remote="10.20.30.40/24",
             aes="True",
             aes_len="auto",
