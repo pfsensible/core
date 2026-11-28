@@ -263,10 +263,61 @@ class TestPFSenseInterfaceModule(TestPFSenseModule):
         command = "create interface 'VOICE', port='vmx0.100', mss='1400'"
         self.do_module_test(interface, command=command)
 
+    def test_interface_create_mtu_mss_min(self):
+        """test creation of a new interface with the smallest mtu and mss"""
+        interface = dict(descr="VOICE", interface="vmx0.100", mtu=576, mss=576)
+        command = "create interface 'VOICE', port='vmx0.100', mtu='576', mss='576'"
+        self.do_module_test(interface, command=command)
+
+    def test_interface_create_mtu_mss_max(self):
+        """test creation of a new interface with the largest mtu and mss"""
+        interface = dict(descr="VOICE", interface="vmx0.100", mtu=9000, mss=65535)
+        command = "create interface 'VOICE', port='vmx0.100', mtu='9000', mss='65535'"
+        self.do_module_test(interface, command=command)
+
     def test_interface_error_mss(self):
         """test error invalid mss"""
         interface = dict(descr="VOICE", interface="vmx0.100", mtu=1500, mss=0)
-        msg = "mss must be above 0"
+        msg = "mss must be between 576 and 65535."
+        self.do_module_test(interface, failed=True, msg=msg)
+
+    def test_interface_error_mss_low(self):
+        """test error mss below the range of the web GUI"""
+        interface = dict(descr="VOICE", interface="vmx0.100", mss=575)
+        msg = "mss must be between 576 and 65535."
+        self.do_module_test(interface, failed=True, msg=msg)
+
+    def test_interface_error_mss_high(self):
+        """test error mss above the range of the web GUI"""
+        interface = dict(descr="VOICE", interface="vmx0.100", mss=65536)
+        msg = "mss must be between 576 and 65535."
+        self.do_module_test(interface, failed=True, msg=msg)
+
+    def test_interface_error_mtu_low(self):
+        """test error mtu below the range of the web GUI"""
+        interface = dict(descr="VOICE", interface="vmx0.100", mtu=575)
+        msg = "mtu must be between 576 and 9000."
+        self.do_module_test(interface, failed=True, msg=msg)
+
+    def test_interface_error_mtu_high(self):
+        """test error mtu above the range of the web GUI"""
+        interface = dict(descr="VOICE", interface="vmx0.100", mtu=9001)
+        msg = "mtu must be between 576 and 9000."
+        self.do_module_test(interface, failed=True, msg=msg)
+
+    def test_interface_error_mtu_gif(self):
+        """test error mtu below the range of the web GUI for a GIF tunnel"""
+        php_mock = self.php.side_effect
+
+        def gif_php_mock(command):
+            result = php_mock(command)
+            if "get_interface_list" in command:
+                result["gif0"] = dict()
+            return result
+
+        self.php.side_effect = gif_php_mock
+        interface = dict(descr="TUNNEL", interface="gif0", mtu=1279)
+        msg = "mtu must be between 1280 and 8192."
         self.do_module_test(interface, failed=True, msg=msg)
 
     def test_interface_delete(self):

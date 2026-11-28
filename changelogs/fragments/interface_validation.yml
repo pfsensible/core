@@ -1,2 +1,6 @@
 bugfixes:
   - pfsense_interface - ``mss`` without ``mtu`` no longer makes the module fail with a ``TypeError``. The ``mss`` check tested ``mtu``.
+breaking_changes:
+  - pfsense_interface and pfsense_aggregate - ``mtu`` and ``mss`` are checked against the ranges of the web GUI. ``mtu`` must be
+    between 576 and 9000, or between 1280 and 8192 on a GIF tunnel, and ``mss`` between 576 and 65535. Any value above 0 was
+    accepted.
