@@ -1,2 +1,4 @@
 bugfixes:
   - pfsense_setup - list the ``sshguard_whitelist`` changes in ``commands``, which showed only ``update setup general set`` for them.
+  - pfsense_setup - an empty ``sshguard_whitelist`` no longer adds an empty pass list to a firewall that has none, which reported a change and
+    restarted sshguard on each run. As the web GUI does, it clears a stored list to an empty field.

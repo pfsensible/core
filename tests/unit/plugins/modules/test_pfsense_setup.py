@@ -847,6 +847,26 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.assertEqual(result["commands"], ["update setup general set sshguard_threshold='40', sshguard_whitelist='192.168.1.0/24'"])
         self.assertEqual(ET.parse(self.tmp_file).findtext("system/sshguard_whitelist"), "192.168.1.0/24")
 
+    def test_setup_sshguard_whitelist_empty(self):
+        """test that an empty sshguard_whitelist leaves a missing list missing, and clears a stored one to an empty field"""
+        self.load_fixtures()
+        with set_module_args(dict(sshguard_whitelist=[])):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        self.assertFalse(self.load_xml_result())
+        self.assertIsNone(ET.parse(self.tmp_file).find("system/sshguard_whitelist"))
+        with set_module_args(dict(sshguard_whitelist=["10.0.0.0/8"])):
+            self.changed(True)
+        with set_module_args(dict(sshguard_whitelist=[])):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set sshguard_whitelist=''"])
+        self.assert_empty_field("sshguard_whitelist")
+        self.assertIn("system_sshguard_stop();$retval |= system_syslogd_start(true);", self.phpshell.call_args[0][0])
+        self.phpshell.reset_mock()
+        with set_module_args(dict(sshguard_whitelist=[])):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+
     def test_setup_sshguard_restart_only_on_change(self):
         """test that sshguard is restarted for a pass list change, not for another setting"""
         self.load_fixtures()
