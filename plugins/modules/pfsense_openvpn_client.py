@@ -39,7 +39,9 @@ options:
     choices: [ "present", "absent" ]
     type: str
   disable:
-    description: Is the OpenVPN config disabled.
+    description:
+      - Is the OpenVPN config disabled.
+      - A client whose interface (ovpncN) is assigned cannot be disabled, as in the web GUI.
     default: false
     type: bool
   interface:
