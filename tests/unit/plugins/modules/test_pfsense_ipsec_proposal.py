@@ -26,9 +26,6 @@ class TestPFSenseIpsecProposalModule(TestPFSenseModule):
 
     def get_config_file(self):
         """get config file"""
-        if self.get_version.return_value.startswith("2.4."):
-            return "2.4/pfsense_ipsec_proposal_config.xml"
-
         return "pfsense_ipsec_proposal_config.xml"
 
     ##############
@@ -56,10 +53,9 @@ class TestPFSenseIpsecProposalModule(TestPFSenseModule):
             if elt is None or elt.text != obj["hash"]:
                 continue
 
-            if not self.get_version.return_value.startswith("2.4."):
-                elt = item_elt.find("prf-algorithm")
-                if elt is None or "prf" not in obj and elt.text != "sha256" and elt.text != obj["prf"]:
-                    continue
+            elt = item_elt.find("prf-algorithm")
+            if elt is None or elt.text != obj.get("prf", "sha256"):
+                continue
 
             encalg_elt = item_elt.find("encryption-algorithm")
             if encalg_elt is None:
@@ -81,16 +77,10 @@ class TestPFSenseIpsecProposalModule(TestPFSenseModule):
         if target_elt is None:
             self.fail("Unable to find proposal on " + obj["descr"])
 
-    def strip_commands(self, commands):
-        """remove old or new parameters"""
-        if self.get_version.return_value.startswith("2.4."):
-            commands = commands.replace(", prf='sha256'", "")
-        return commands
-
     ##############
     # tests
     #
-    @parameterized.expand([["2.4.4"], ["2.5.0"], ["2.5.2"]])
+    @parameterized.expand([["2.5.0"], ["2.5.2"]])
     def test_ipsec_proposal_create(self, pfsense_version):
         """test creation of a new proposal"""
         self.get_version.return_value = pfsense_version
@@ -98,7 +88,7 @@ class TestPFSenseIpsecProposalModule(TestPFSenseModule):
         command = "create ipsec_proposal 'test_tunnel', encryption='aes128gcm', key_length=128, hash='sha256', dhgroup='21', prf='sha256'"
         self.do_module_test(proposal, command=command)
 
-    @parameterized.expand([["2.4.4"], ["2.5.0"], ["2.5.2"]])
+    @parameterized.expand([["2.5.0"], ["2.5.2"]])
     def test_ipsec_proposal_create_nokeylen(self, pfsense_version):
         """test creation of a new proposal"""
         self.get_version.return_value = pfsense_version
@@ -106,7 +96,7 @@ class TestPFSenseIpsecProposalModule(TestPFSenseModule):
         command = "create ipsec_proposal 'test_tunnel2', encryption='cast128', hash='sha256', dhgroup='21', prf='sha256'"
         self.do_module_test(proposal, command=command)
 
-    @parameterized.expand([["2.4.4"], ["2.5.0"], ["2.5.2"]])
+    @parameterized.expand([["2.5.0"], ["2.5.2"]])
     def test_ipsec_proposal_delete(self, pfsense_version):
         """test deletion of an ipsec proposal"""
         self.get_version.return_value = pfsense_version
@@ -114,7 +104,7 @@ class TestPFSenseIpsecProposalModule(TestPFSenseModule):
         command = "delete ipsec_proposal 'test_tunnel', encryption='aes128gcm', key_length=128, hash='sha256', dhgroup='14', prf='sha256'"
         self.do_module_test(proposal, delete=True, command=command)
 
-    @parameterized.expand([["2.4.4"], ["2.5.0"], ["2.5.2"]])
+    @parameterized.expand([["2.5.0"], ["2.5.2"]])
     def test_ipsec_proposal_update_noop(self, pfsense_version):
         """test not updating a ipsec proposal"""
         self.get_version.return_value = pfsense_version

@@ -100,7 +100,7 @@ options:
     description: LDAP Server uses RFC 2307 style group membership (RFC 2307bis when False)
     type: bool
   ldap_rfc2307_userdn:
-    description: Use DN for username search (pfsense-CE >=2.5.0, pfsense-PLUS >=21.2)
+    description: Use DN for username search.
     type: bool
   ldap_utf8:
     description: UTF8 encode LDAP parameters before sending them to the server.
@@ -109,10 +109,10 @@ options:
     description: Do not strip away parts of the username after the @ symbol
     type: bool
   ldap_pam_groupdn:
-    description: Shell Authentication Group DN (pfsense-CE >=2.5.0, pfsense-PLUS >=21.2)
+    description: Shell Authentication Group DN.
     type: str
   ldap_allow_unauthenticated:
-    description: Allow unauthenticated bind (pfsense-CE >=2.5.0, pfsense-PLUS >=21.2). Defaults to true.
+    description: Allow unauthenticated bind. Defaults to true.
     type: bool
 """
 
@@ -263,12 +263,11 @@ class PFSenseAuthserverLDAPModule(PFSenseModuleBase):
             if params["ldap_rfc2307"]:
                 obj["ldap_rfc2307"] = ""
 
-            if self.pfsense.is_at_least_2_5_0():
-                obj["ldap_pam_groupdn"] = params["ldap_pam_groupdn"]
-                if params["ldap_rfc2307_userdn"]:
-                    obj["ldap_rfc2307_userdn"] = ""
-                if params["ldap_allow_unauthenticated"]:
-                    obj["ldap_allow_unauthenticated"] = ""
+            obj["ldap_pam_groupdn"] = params["ldap_pam_groupdn"]
+            if params["ldap_rfc2307_userdn"]:
+                obj["ldap_rfc2307_userdn"] = ""
+            if params["ldap_allow_unauthenticated"]:
+                obj["ldap_allow_unauthenticated"] = ""
 
             # Find the caref id for the named CA
             obj["ldap_caref"] = self.pfsense.get_caref(params["ca"])

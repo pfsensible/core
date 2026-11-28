@@ -1519,27 +1519,14 @@ try {
         """check target pfSense version"""
         return self.is_version([2, 5, 2]) or self.is_version([21, 5])
 
-    def is_at_least_2_5_0(self):
-        """check target pfSense version"""
-        return self.is_version([2, 5, 0]) or self.is_version([21, 2])
-
     def apply_ipsec_changes(self):
-        """execute pfSense code to appy ipsec changes"""
-        if self.is_at_least_2_5_0():
-            return self.phpshell(
-                "require_once('vpn.inc');"
-                "$ipsec_dynamic_hosts = ipsec_configure();"
-                "ipsec_reload_package_hook();"
-                "$retval = 0;"
-                "$retval |= filter_configure();"
-                "if ($ipsec_dynamic_hosts >= 0 && is_subsystem_dirty('ipsec'))"
-                "    clear_subsystem_dirty('ipsec');"
-            )
+        """execute pfSense code to apply IPsec changes"""
         return self.phpshell(
             "require_once('vpn.inc');"
-            "$ipsec_dynamic_hosts = vpn_ipsec_configure();"
+            "$ipsec_dynamic_hosts = ipsec_configure();"
+            "ipsec_reload_package_hook();"
             "$retval = 0;"
             "$retval |= filter_configure();"
             "if ($ipsec_dynamic_hosts >= 0 && is_subsystem_dirty('ipsec'))"
-            "   clear_subsystem_dirty('ipsec');"
+            "    clear_subsystem_dirty('ipsec');"
         )
