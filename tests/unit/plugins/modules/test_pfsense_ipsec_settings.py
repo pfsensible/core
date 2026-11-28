@@ -172,6 +172,14 @@ class TestPFSenseIpsecSettingsModule(TestPFSenseModule):
         self.assertEqual(self.stored(), dict(bypassrules=[]))
         self.run_module(ipsecbypass=False)
 
+    @parameterized.expand([("no_rule", dict(bypassrules=[])), ("bypass_off", dict(ipsecbypass=False))])
+    def test_no_bypass_rule_stored(self, name, params):
+        # The page saves its rules even when there is none, as an empty element
+        result = self.run_module(changed=True, **params)
+        self.assertEqual(result["commands"], ["update ipsec_settings ipsec set bypassrules=none"])
+        self.assertEqual(self.stored(), dict(bypassrules=[]))
+        self.run_module(**params)
+
     def test_pkcs11_off_when_unused(self):
         self.write_config(
             "<pkcs11support></pkcs11support>", tunnel=TUNNEL.replace("<descr>", "<disabled></disabled><descr>").replace("pre_shared_key<", "pkcs11<")
