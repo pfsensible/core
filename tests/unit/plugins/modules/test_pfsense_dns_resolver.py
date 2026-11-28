@@ -6,11 +6,19 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+from parameterized import parameterized
+
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_dns_resolver
 from ansible_collections.pfsensible.core.plugins.modules.pfsense_dns_resolver import PFSenseDNSResolverModule
 from .pfsense_module import TestPFSenseModule
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
+
+# The flags of the Advanced Settings page stored as an empty element when enabled
+DNS_RESOLVER_FLAGS = ("dnsrecordcache", "aggressivensec", "disable_auto_added_access_control", "disable_auto_added_host_entries", "use_caps")
+
+SMALL_CONFIG = "<pfsense><version>{version}</version><system>{system}</system><unbound><enable></enable>{unbound}</unbound></pfsense>"
+NAT64_OVERRIDE = "<allow_nat64_prefix_override></allow_nat64_prefix_override>"
 
 
 class TestPFSenseDNSResolverModule(TestPFSenseModule):
@@ -19,6 +27,7 @@ class TestPFSenseDNSResolverModule(TestPFSenseModule):
     def __init__(self, *args, **kwargs):
         super(TestPFSenseDNSResolverModule, self).__init__(*args, **kwargs)
         self.config_file = "pfsense_dns_resolver_config_full.xml"
+        self.config_xml = None
         self.pfmodule = PFSenseDNSResolverModule
 
     def setUp(self):
@@ -75,6 +84,28 @@ class TestPFSenseDNSResolverModule(TestPFSenseModule):
         self.check_param_equal(obj, target_elt, "infra_cache_numhosts", default=10000)
         self.check_param_equal(obj, target_elt, "unwanted_reply_threshold", default="disabled")
         self.check_param_equal(obj, target_elt, "log_verbosity", default=1)
+        for param in DNS_RESOLVER_FLAGS:
+            if param in obj:
+                self.check_param_bool(obj, target_elt, param)
+
+    def load_fixtures(self):
+        """write the configuration of the test, or load the fixture"""
+        if self.config_xml is None:
+            super(TestPFSenseDNSResolverModule, self).load_fixtures()
+        else:
+            with open(self.tmp_file, "w") as config:
+                config.write(self.config_xml)
+
+    def run_with_config(self, obj, unbound="", version="24.6", system="", changed=True, failed=False, msg=""):
+        """run the module on a small configuration of the given version"""
+        self.config_xml = SMALL_CONFIG.format(version=version, system=system, unbound=unbound)
+        with set_module_args(self.args_from_var(obj)):
+            return self.execute_module(changed=changed, failed=failed, msg=msg)
+
+    def stored_unbound(self):
+        """the unbound element written by the module"""
+        self.assertTrue(self.load_xml_result())
+        return self.xml_result.find("unbound")
 
     def get_target_elt(self, obj, absent=False, module_result=None):
         """get the generated xml definition"""
@@ -303,3 +334,127 @@ class TestPFSenseDNSResolverModule(TestPFSenseModule):
         self.config_file = "pfsense_dns_resolver_config.xml"
         obj = dict(infra_keep_probing=True, sock_queue_timeout=0, qname_minimisation_strict=False)
         self.do_module_test(obj, changed=False)
+
+    def test_dns_resolver_flags_enable(self):
+        """the flags are stored as empty elements"""
+        obj = dict(dnsrecordcache=True, aggressivensec=True, disable_auto_added_host_entries=True, use_caps=True)
+        command = "update dns_resolver pfsense_dns_resolver set dnsrecordcache=True, aggressivensec=True, disable_auto_added_host_entries=True, use_caps=True"
+        self.do_module_test(obj, command=command)
+
+    def test_dns_resolver_flags_disable(self):
+        """disabling a flag removes its element and leaves the other flags alone"""
+        flags = "".join("<{0}></{0}>".format(flag) for flag in DNS_RESOLVER_FLAGS)
+        result = self.run_with_config(dict(dnsrecordcache=False, use_caps=False), unbound=flags)
+        self.assertEqual(result["commands"], ["update dns_resolver pfsense_dns_resolver set dnsrecordcache=False, use_caps=False"])
+        self.assertEqual(
+            [elt.tag for elt in self.stored_unbound()], ["enable", "aggressivensec", "disable_auto_added_access_control", "disable_auto_added_host_entries"]
+        )
+
+    def test_dns_resolver_flags_noop(self):
+        """flags already stored as requested are left unchanged"""
+        flags = "".join("<{0}></{0}>".format(flag) for flag in DNS_RESOLVER_FLAGS[:4])
+        obj = dict(dnsrecordcache=True, aggressivensec=True, disable_auto_added_access_control=True, disable_auto_added_host_entries=True, use_caps=False)
+        self.run_with_config(obj, unbound=flags + "<acls><aclname>lan</aclname></acls>", changed=False)
+
+    def test_dns_resolver_access_control_without_acl(self):
+        """without an access list, disabling the automatic access control warns that only the firewall gets answers"""
+        with patch.object(pfsense_dns_resolver.AnsibleModule, "warn") as warn:
+            result = self.run_with_config(dict(disable_auto_added_access_control=True))
+        warn.assert_called_once_with("disable_auto_added_access_control is set and the DNS Resolver has no access list: it will only answer this firewall")
+        self.assertEqual(result["commands"], ["update dns_resolver pfsense_dns_resolver set disable_auto_added_access_control=True"])
+        self.assertIsNotNone(self.stored_unbound().find("disable_auto_added_access_control"))
+
+    def test_dns_resolver_access_control_with_acl(self):
+        """with an access list, disabling the automatic access control does not warn"""
+        with patch.object(pfsense_dns_resolver.AnsibleModule, "warn") as warn:
+            self.run_with_config(dict(disable_auto_added_access_control=True), unbound="<acls><aclname>lan</aclname></acls>")
+        warn.assert_not_called()
+
+    def test_dns64_legacy_enable(self):
+        """up to configuration version 24.0, dns64 is an empty element and the prefix is split into dns64prefix and dns64netbits"""
+        result = self.run_with_config(dict(dns64=True, dns64_prefix="2001:db8:64::/64"), version="24.0")
+        self.assertEqual(result["commands"], ["update dns_resolver pfsense_dns_resolver set dns64=True, dns64_prefix='2001:db8:64::/64'"])
+        self.assertEqual(
+            [(elt.tag, elt.text) for elt in self.stored_unbound()],
+            [("enable", None), ("dns64", None), ("dns64prefix", "2001:db8:64::"), ("dns64netbits", "64")],
+        )
+
+    def test_dns64_legacy_default_prefix(self):
+        """an empty prefix is stored with the default prefix length of the page"""
+        result = self.run_with_config(dict(dns64=True, dns64_prefix=""), version="23.3")
+        self.assertEqual(result["commands"], ["update dns_resolver pfsense_dns_resolver set dns64=True, dns64_prefix=''"])
+        self.assertEqual(
+            [(elt.tag, elt.text) for elt in self.stored_unbound()], [("enable", None), ("dns64", None), ("dns64prefix", None), ("dns64netbits", "96")]
+        )
+
+    def test_dns64_legacy_disable(self):
+        """disabling DNS64 only removes the dns64 element, as the page of these versions does"""
+        unbound = "<dns64></dns64><dns64prefix>2001:db8:64::</dns64prefix><dns64netbits>64</dns64netbits>"
+        result = self.run_with_config(dict(dns64=False), unbound=unbound, version="24.0")
+        self.assertEqual(result["commands"], ["update dns_resolver pfsense_dns_resolver set dns64=False"])
+        self.assertEqual([elt.tag for elt in self.stored_unbound()], ["enable", "dns64prefix", "dns64netbits"])
+
+    def test_dns64_legacy_noop(self):
+        """DNS64 settings already stored as requested are left unchanged"""
+        unbound = "<dns64></dns64><dns64prefix>2001:db8:64::</dns64prefix><dns64netbits>64</dns64netbits>"
+        self.run_with_config(dict(dns64=True, dns64_prefix="2001:db8:64::/64"), unbound=unbound, version="24.0", changed=False)
+
+    @parameterized.expand([["2001:db8:64::"], ["2001:db8:64::/0"], ["2001:db8:64::/128"], ["64.0.0.0/8"], ["bad/64"]])
+    def test_dns64_legacy_invalid_prefix(self, prefix):
+        """the page of these versions takes an IPv6 address and a prefix length from 1 to 96"""
+        msg = "dns64_prefix must be an IPv6 prefix in CIDR notation, with a length from 1 to 96"
+        self.run_with_config(dict(dns64=True, dns64_prefix=prefix), version="24.0", failed=True, msg=msg)
+
+    def test_dns64_legacy_localhost(self):
+        """these versions have no DNS64 for Localhost setting"""
+        msg = "allow_dns64_for_localhost is not supported with configuration version 24.0"
+        self.run_with_config(dict(allow_dns64_for_localhost=False), version="24.0", failed=True, msg=msg)
+
+    def test_dns64_enable(self):
+        """since configuration version 24.1, the DNS64 settings are stored under a dns64 element"""
+        obj = dict(dns64=True, dns64_prefix="2001:db8:64::/96", allow_dns64_for_localhost=True)
+        result = self.run_with_config(obj, system=NAT64_OVERRIDE)
+        self.assertEqual(
+            result["commands"], ["update dns_resolver pfsense_dns_resolver set dns64=True, dns64_prefix='2001:db8:64::/96', allow_dns64_for_localhost=True"]
+        )
+        dns64 = self.stored_unbound().find("dns64")
+        self.assertEqual([(elt.tag, elt.text) for elt in dns64], [("enable", None), ("prefix", "2001:db8:64::/96"), ("allow_dns64_for_localhost", None)])
+        self.assertEqual(result["diff"]["after"]["dns64"], dict(enable="", prefix="2001:db8:64::/96", allow_dns64_for_localhost=""))
+
+    def test_dns64_enable_default_prefix(self):
+        """DNS64 with the well-known prefix needs no prefix override"""
+        result = self.run_with_config(dict(dns64=True, dns64_prefix=""))
+        self.assertEqual(result["commands"], ["update dns_resolver pfsense_dns_resolver set dns64=True"])
+        self.assertEqual([(elt.tag, elt.text) for elt in self.stored_unbound().find("dns64")], [("enable", None)])
+
+    def test_dns64_prefix_without_override(self):
+        """the page only stores a prefix when the system allows NAT64 prefix overrides"""
+        msg = "dns64_prefix requires NAT64 prefix overrides to be allowed (System > Advanced > Firewall & NAT, allow_nat64_prefix_override)"
+        self.run_with_config(dict(dns64=True, dns64_prefix="2001:db8:64::/96"), failed=True, msg=msg)
+
+    @parameterized.expand([["2001:db8:64::/80"], ["2001:db8:64::"], ["2001:db8:64::/129"], ["64.0.0.0/96"]])
+    def test_dns64_invalid_prefix(self, prefix):
+        """validate_nat64_prefix() takes the prefix lengths of RFC 6052"""
+        msg = "dns64_prefix must be an IPv6 prefix in CIDR notation, with a length 32, 40, 48, 56, 64 or 96"
+        self.run_with_config(dict(dns64=True, dns64_prefix=prefix), system=NAT64_OVERRIDE, failed=True, msg=msg)
+
+    def test_dns64_disable_keeps_prefix(self):
+        """disabling DNS64 only removes dns64/enable, as the page does"""
+        unbound = "<dns64><enable></enable><prefix>2001:db8:64::/96</prefix></dns64>"
+        result = self.run_with_config(dict(dns64=False), unbound=unbound, system=NAT64_OVERRIDE)
+        self.assertEqual(result["commands"], ["update dns_resolver pfsense_dns_resolver set dns64=False"])
+        self.assertEqual([(elt.tag, elt.text) for elt in self.stored_unbound().find("dns64")], [("prefix", "2001:db8:64::/96")])
+
+    def test_dns64_disable_and_clear(self):
+        """the dns64 element is removed once it is empty, as the page does; clearing the prefix needs no prefix override"""
+        unbound = "<dns64><enable></enable><prefix>2001:db8:64::/96</prefix></dns64>"
+        result = self.run_with_config(dict(dns64=False, dns64_prefix="", allow_dns64_for_localhost=False), unbound=unbound)
+        self.assertEqual(result["commands"], ["update dns_resolver pfsense_dns_resolver set dns64=False, dns64_prefix=none"])
+        self.assertIsNone(self.stored_unbound().find("dns64"))
+        self.assertNotIn("dns64", result["diff"]["after"])
+
+    def test_dns64_noop(self):
+        """DNS64 settings already stored as requested are left unchanged"""
+        unbound = "<dns64><enable></enable><prefix>2001:db8:64::/96</prefix></dns64>"
+        obj = dict(dns64=True, dns64_prefix="2001:db8:64::/96", allow_dns64_for_localhost=False)
+        self.run_with_config(obj, unbound=unbound, system=NAT64_OVERRIDE, changed=False)

@@ -205,6 +205,18 @@ options:
     description: If enabled, DNSSEC data is required for trust-anchored zones.
     required: false
     type: bool
+  dnsrecordcache:
+    description:
+      - Serve Expired. Serve cache records even with a TTL of 0, and refresh them in the background.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  aggressivensec:
+    description:
+      - Aggressive NSEC. Use the DNSSEC NSEC chain to synthesize NXDOMAIN and other denials from earlier answers.
+    required: false
+    type: bool
+    version_added: 0.8.0
   sock_queue_timeout:
     description:
       - Drop Old UDP Queries. Timeout in seconds before dropping UDP queries waiting in the socket buffer.
@@ -278,6 +290,51 @@ options:
     required: false
     choices: [ 0, 1, 2, 3, 4, 5 ]
     type: int
+  disable_auto_added_access_control:
+    description:
+      - Disable Auto-added Access Control. The networks of the internal interfaces are no longer allowed automatically.
+      - Only the networks of the Access Lists tab can then query the resolver. Without an access list, it answers no client
+        but this firewall.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  disable_auto_added_host_entries:
+    description:
+      - Disable Auto-added Host Entries. The primary IPv4 and IPv6 addresses of this firewall are no longer added as records
+        of its system domain.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  use_caps:
+    description:
+      - Experimental Bit 0x20 Support. Use 0x20-encoded random bits in the DNS queries to foil spoofing attempts.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  dns64:
+    description:
+      - DNS64 Support (RFC 6147).
+      - Turning it off leaves O(dns64_prefix) and O(allow_dns64_for_localhost) as they are, as the web GUI does.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  dns64_prefix:
+    description:
+      - DNS64 prefix, in CIDR notation. An empty string removes it, and pfSense uses the well-known prefix C(64:ff9b::/96).
+      - With a configuration version of 24.0 or older (pfSense CE 2.8), it is stored as the page of these versions does,
+        as an IPv6 address and a prefix length from 1 to 96.
+      - With a later configuration version, the prefix length must be 32, 40, 48, 56, 64 or 96, and the system must allow
+        NAT64 prefix overrides (System > Advanced > Firewall & NAT), as in the web GUI.
+    required: false
+    type: str
+    version_added: 0.8.0
+  allow_dns64_for_localhost:
+    description:
+      - DNS64 for Localhost. Keep the DNS64 answers to the queries of this firewall itself, which pfSense removes by default.
+      - Not supported with a configuration version of 24.0 or older (pfSense CE 2.8).
+    required: false
+    type: bool
+    version_added: 0.8.0
   preserve:
     description: Preserve the current DNS entries instead of overriding them.
     required: false
@@ -308,6 +365,13 @@ EXAMPLES = """
     state: present
     qname_minimisation: true
     infra_keep_probing: true
+
+- name: Serve expired records, and synthesize IPv6 answers with the well-known DNS64 prefix
+  pfsense_dns_resolver:
+    state: present
+    dnsrecordcache: true
+    dns64: true
+    dns64_prefix: ""
 
 - name: Disable DNS Resolver
   pfsense_dns_resolver:
@@ -382,9 +446,9 @@ DNS_RESOLVER_ARGUMENT_SPEC = dict(
     prefetch=dict(type="bool"),
     prefetchkey=dict(type="bool"),
     dnssecstripped=dict(type="bool"),
-    # TODO: Serve Expired
+    dnsrecordcache=dict(type="bool"),
     sock_queue_timeout=dict(type="int"),
-    # TODO: Aggressive NSEC
+    aggressivensec=dict(type="bool"),
     msgcachesize=dict(type="int", choices=[4, 10, 20, 50, 100, 250, 512]),
     outgoing_num_tcp=dict(type="int", choices=[0, 10, 20, 30, 50]),
     incoming_num_tcp=dict(type="int", choices=[0, 10, 20, 30, 50]),
@@ -398,11 +462,13 @@ DNS_RESOLVER_ARGUMENT_SPEC = dict(
     infra_cache_numhosts=dict(type="int", choices=[1000, 5000, 10000, 20000, 50000, 100000, 200000]),
     unwanted_reply_threshold=dict(type="str", choices=["disabled", "5000000", "10000000", "20000000", "40000000", "50000000"]),
     log_verbosity=dict(type="int", choices=[0, 1, 2, 3, 4, 5]),
+    disable_auto_added_access_control=dict(type="bool"),
+    disable_auto_added_host_entries=dict(type="bool"),
+    use_caps=dict(type="bool"),
+    dns64=dict(type="bool"),
+    dns64_prefix=dict(type="str"),
+    allow_dns64_for_localhost=dict(type="bool"),
     preserve=dict(default=False, type="bool"),
-    # TODO: Disable Auto-added Access Control
-    # TODO: Disable Auto-added Host Entries
-    # TODO: Experimental Bit 0x20 Support
-    # TODO: DNS64 Support
 )
 
 DNS_RESOLVER_CREATE_DEFAULT = dict(
@@ -444,7 +510,17 @@ DNS_RESOLVER_BOOL_PARAMS = (
     "strictout",
     "qname_minimisation",
     "qname_minimisation_strict",
+    "dnsrecordcache",
+    "aggressivensec",
+    "disable_auto_added_access_control",
+    "disable_auto_added_host_entries",
+    "use_caps",
 )
+
+# The DNS64 settings moved under a dns64 element with configuration version 24.1
+DNS64_SUBTREE_CONFIG_VERSION = 24.1
+# Prefix lengths accepted by validate_nat64_prefix() since then
+NAT64_PREFIX_LENGTHS = (32, 40, 48, 56, 64, 96)
 
 # Parameters stored under another name in the configuration
 DNS_RESOLVER_FIELDS = dict(
@@ -471,6 +547,12 @@ class PFSenseDNSResolverModule(PFSenseModuleBase):
 
         cmd = 'require_once("interfaces.inc");;$iflist = get_possible_listen_ips(true);echo json_encode($iflist);'
         self.iflist = self.pfsense.php(cmd)
+        # Fields of the dns64 element to remove
+        self.dns64_to_remove = []
+
+    def _dns64_subtree(self):
+        """return True when the configuration stores the DNS64 settings under a dns64 element"""
+        return self.pfsense.config_version >= DNS64_SUBTREE_CONFIG_VERSION
 
     def _get_interface_name(self, iface: str):
         ifacelow = iface.lower()
@@ -514,6 +596,7 @@ class PFSenseDNSResolverModule(PFSenseModuleBase):
             self._get_ansible_param_bool(obj, param, fname=DNS_RESOLVER_FIELDS.get(param), value="")
         # pfSense stores enabled or disabled, and treats a missing value as enabled
         self._get_ansible_param_bool(obj, "infra_keep_probing", value="enabled", value_false="disabled")
+        self._dns64_to_obj(obj)
         for param in (
             "port",
             "tlsport",
@@ -568,6 +651,31 @@ class PFSenseDNSResolverModule(PFSenseModuleBase):
 
         return obj
 
+    def _dns64_to_obj(self, obj):
+        """set the DNS64 settings into obj as services_unbound_advanced.php stores them"""
+        params = self.params
+        if self._dns64_subtree():
+            # dns64/enable, dns64/prefix and dns64/allow_dns64_for_localhost, each set or removed on its own
+            dns64 = dict()
+            self._get_ansible_param_bool(dns64, "dns64", fname="enable", value="")
+            if params["dns64_prefix"]:
+                dns64["prefix"] = params["dns64_prefix"]
+            self._get_ansible_param_bool(dns64, "allow_dns64_for_localhost", value="")
+            if dns64:
+                obj["dns64"] = dns64
+            self.dns64_to_remove = []
+            if params["dns64"] is False:
+                self.dns64_to_remove.append("enable")
+            if params["dns64_prefix"] == "":
+                self.dns64_to_remove.append("prefix")
+            if params["allow_dns64_for_localhost"] is False:
+                self.dns64_to_remove.append("allow_dns64_for_localhost")
+        else:
+            # Configuration version 24.0 and older: an empty dns64 element, and the prefix split into dns64prefix and dns64netbits
+            self._get_ansible_param_bool(obj, "dns64", value="")
+            if params["dns64_prefix"] is not None:
+                obj["dns64prefix"], obj["dns64netbits"] = params["dns64_prefix"].split("/") if params["dns64_prefix"] else ("", "96")
+
     def _existing_overrides(self, target, key):
         if self.params["preserve"] and target is not None:
             return [self.pfsense.element_to_dict(elt) for elt in target.findall(key)]
@@ -602,6 +710,30 @@ class PFSenseDNSResolverModule(PFSenseModuleBase):
         if params["sock_queue_timeout"] is not None and params["sock_queue_timeout"] < 0:
             self.module.fail_json(msg="sock_queue_timeout must be 0 or more")
 
+        if self._dns64_subtree():
+            # validate_nat64_prefix(), and the page only stores a prefix when the system allows NAT64 prefix overrides
+            if params["dns64_prefix"]:
+                self._validate_dns64_prefix(NAT64_PREFIX_LENGTHS, "32, 40, 48, 56, 64 or 96")
+                if self.pfsense.find_elt_xpath("system/allow_nat64_prefix_override") is None:
+                    self.module.fail_json(
+                        msg="dns64_prefix requires NAT64 prefix overrides to be allowed (System > Advanced > Firewall & NAT, allow_nat64_prefix_override)"
+                    )
+        else:
+            if params["allow_dns64_for_localhost"] is not None:
+                self.module.fail_json(msg="allow_dns64_for_localhost is not supported with configuration version {0}".format(self.pfsense.config_version))
+            if params["dns64_prefix"]:
+                self._validate_dns64_prefix(range(1, 97), "from 1 to 96")
+
+        # Without an access list, unbound then refuses the queries of every client but this firewall
+        if params["disable_auto_added_access_control"] and not self.pfsense.find_elt_xpath("unbound/acls", multiple_ok=True):
+            self.module.warn("disable_auto_added_access_control is set and the DNS Resolver has no access list: it will only answer this firewall")
+
+    def _validate_dns64_prefix(self, lengths, lengths_text):
+        """check that dns64_prefix is an IPv6 prefix in CIDR notation with one of the given lengths"""
+        prefix = self.params["dns64_prefix"]
+        if "/" not in prefix or not self.pfsense.is_ipv6_network(prefix, strict=False) or int(prefix.split("/")[1]) not in lengths:
+            self.module.fail_json(msg="dns64_prefix must be an IPv6 prefix in CIDR notation, with a length {0}".format(lengths_text))
+
     ##############################
     # XML processing
     #
@@ -611,7 +743,26 @@ class PFSenseDNSResolverModule(PFSenseModuleBase):
 
     def _get_params_to_remove(self):
         """return boolean flags explicitly set to false"""
-        return [DNS_RESOLVER_FIELDS.get(param, param) for param in DNS_RESOLVER_BOOL_PARAMS if self.params[param] is False]
+        params = [DNS_RESOLVER_FIELDS.get(param, param) for param in DNS_RESOLVER_BOOL_PARAMS if self.params[param] is False]
+        if self.params["dns64"] is False and not self._dns64_subtree():
+            params.append("dns64")
+        return params
+
+    def _remove_deleted_params(self):
+        """remove the boolean flags set to false, and the DNS64 fields turned off"""
+        changed = super(PFSenseDNSResolverModule, self)._remove_deleted_params()
+        dns64_elt = self.target_elt.find("dns64")
+        if self._dns64_subtree() and dns64_elt is not None:
+            for field in self.dns64_to_remove:
+                field_elt = dns64_elt.find(field)
+                if field_elt is not None:
+                    dns64_elt.remove(field_elt)
+                    changed = True
+            # The page removes the dns64 element once it is empty
+            if self.dns64_to_remove and len(dns64_elt) == 0:
+                self.target_elt.remove(dns64_elt)
+                changed = True
+        return changed
 
     def _remove_target_elt(self):
         """disable the resolver: target_elt is the unbound root, so only clear its enable flag"""
@@ -670,7 +821,9 @@ clear_subsystem_dirty("unbound");
         values += self.format_updated_cli_field(
             after, previous, "qname-minimisation-strict", fvalue=self.fvalue_bool, add_comma=(values), log_none=False, fname="qname_minimisation_strict"
         )
+        values += self.format_updated_cli_field(after, previous, "dnsrecordcache", fvalue=self.fvalue_bool, add_comma=(values), log_none=False)
         values += self.format_updated_cli_field(after, previous, "sock_queue_timeout", add_comma=(values), log_none=False)
+        values += self.format_updated_cli_field(after, previous, "aggressivensec", fvalue=self.fvalue_bool, add_comma=(values), log_none=False)
         values += self.format_updated_cli_field(after, previous, "msgcachesize", add_comma=(values), log_none=False)
         values += self.format_updated_cli_field(after, previous, "outgoing_num_tcp", add_comma=(values), log_none=False)
         values += self.format_updated_cli_field(after, previous, "incoming_num_tcp", add_comma=(values), log_none=False)
@@ -684,9 +837,33 @@ clear_subsystem_dirty("unbound");
         values += self.format_updated_cli_field(after, previous, "infra_cache_numhosts", add_comma=(values), log_none=False)
         values += self.format_updated_cli_field(after, previous, "unwanted_reply_threshold", add_comma=(values), log_none=False)
         values += self.format_updated_cli_field(after, previous, "log_verbosity", add_comma=(values), log_none=False)
+        for field in ("disable_auto_added_access_control", "disable_auto_added_host_entries", "use_caps"):
+            values += self.format_updated_cli_field(after, previous, field, fvalue=self.fvalue_bool, add_comma=(values), log_none=False)
+        dns64_after, dns64_before = self._dns64_log_values(after), self._dns64_log_values(previous)
+        values += self.format_updated_cli_field(dns64_after, dns64_before, "dns64", fvalue=self.fvalue_bool, add_comma=(values), log_none=False)
+        values += self.format_updated_cli_field(dns64_after, dns64_before, "dns64_prefix", add_comma=(values), log_none=False)
+        values += self.format_updated_cli_field(
+            dns64_after, dns64_before, "allow_dns64_for_localhost", fvalue=self.fvalue_bool, add_comma=(values), log_none=False
+        )
 
         # todo: hosts and domainoverrides is not logged
         return " set " + values if before is None else values
+
+    def _dns64_log_values(self, unbound):
+        """return the DNS64 settings of a configuration as module parameters, to log them"""
+        values = dict()
+        if self._dns64_subtree():
+            dns64 = unbound.get("dns64")
+            if isinstance(dns64, dict):
+                for field, param in (("enable", "dns64"), ("prefix", "dns64_prefix"), ("allow_dns64_for_localhost", "allow_dns64_for_localhost")):
+                    if field in dns64:
+                        values[param] = dns64[field]
+        else:
+            if "dns64" in unbound:
+                values["dns64"] = unbound["dns64"]
+            if "dns64prefix" in unbound:
+                values["dns64_prefix"] = "{0}/{1}".format(unbound["dns64prefix"], unbound.get("dns64netbits")) if unbound["dns64prefix"] else ""
+        return values
 
 
 def main():
