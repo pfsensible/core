@@ -157,6 +157,12 @@ class PFSenseNat1to1Module(PFSenseModuleBase):
             node="onetoone",
             update_php=NAT_1TO1_PHP_COMMAND_SET,
             bool_style="absent/present",
+            arg_route=dict(
+                external=dict(parse=PFSenseNat1to1Module._parse_external),
+                source=dict(parse=PFSenseNat1to1Module._parse_match),
+                destination=dict(parse=PFSenseNat1to1Module._parse_match),
+                natreflection=dict(remove_if="system-default"),
+            ),
         )
 
     def _find_target(self):
@@ -183,22 +189,23 @@ class PFSenseNat1to1Module(PFSenseModuleBase):
         if address.version != (4 if ipprotocol == "inet" else 6):
             self.module.fail_json(msg=f"{name} must use the address family selected by ipprotocol ({ipprotocol}).")
 
-    def _parse_external(self, value):
-        value = value.strip()
+    def _parse_external(self, name, params, obj):
+        value = params[name].strip()
         if value.startswith("IP:") and value.count(":") == 1:
             interface = self.pfsense.parse_interface(value[3:])
-            return interface + "ip"
+            obj[name] = interface + "ip"
+            return
         try:
             address = ip_address(value)
             if "%" in value:
                 raise ValueError()
         except ValueError:
             self.module.fail_json(msg="external must be an IP address or an IP:<interface> reference.")
-        self._check_family("external", address)
-        return str(address)
+        self._check_family(name, address)
+        obj[name] = str(address)
 
-    def _parse_match(self, name, value):
-        value = value.strip()
+    def _parse_match(self, name, params, obj):
+        value = params[name].strip()
         inverted = value.startswith("!")
         address = value[1:].strip() if inverted else value
         if not address or "%" in address or address.startswith("!"):
@@ -229,23 +236,7 @@ class PFSenseNat1to1Module(PFSenseModuleBase):
             result = {"address": str(network.network_address) if network.prefixlen == network.max_prefixlen else str(network)}
         if inverted:
             result["not"] = None
-        return result
-
-    def _params_to_obj(self, obj=None):
-        obj = super(PFSenseNat1to1Module, self)._params_to_obj(obj)
-        if self.params["state"] == "present":
-            obj["external"] = self._parse_external(obj["external"])
-            for name in ("source", "destination"):
-                obj[name] = self._parse_match(name, obj[name])
-            if obj["natreflection"] == "system-default":
-                del obj["natreflection"]
-        return obj
-
-    def _get_params_to_remove(self):
-        fields = super(PFSenseNat1to1Module, self)._get_params_to_remove()
-        if self.params["natreflection"] == "system-default":
-            fields.append("natreflection")
-        return fields
+        obj[name] = result
 
 
 def main():

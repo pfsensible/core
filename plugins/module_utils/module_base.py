@@ -238,8 +238,12 @@ class PFSenseModuleBase(object):
         if obj is None:
             obj = dict()
 
+        to_clear = self._get_params_to_clear()
+        for param in to_clear:
+            obj.pop(param, None)
+
         fields = dict.fromkeys((*self.params, *self.param_force))
-        fields = [param for param in fields if param != "state" and param not in self.non_xml_params]
+        fields = [param for param in fields if param != "state" and param not in self.non_xml_params and param not in to_clear]
         for param in fields:
             force = param in self.param_force
             if param in self.arg_route and "parse" in self.arg_route[param] and self.params.get(param) is not None:
@@ -377,9 +381,13 @@ class PFSenseModuleBase(object):
         else:
             raise NotImplementedError()
 
+    def _get_params_to_clear(self):
+        """Return fields whose supplied value requests removal."""
+        return [param for param, route in self.arg_route.items() if "remove_if" in route and param in self.params and self.params[param] == route["remove_if"]]
+
     def _get_params_to_remove(self):
-        """returns the list of params to remove if they are set to false"""
-        to_remove = []
+        """Return fields to remove during an update."""
+        to_remove = self._get_params_to_clear()
         # We need to remove any booleans set to false that are "None" when unset
         for param in [n for n in self.argument_spec.keys() if self.argument_spec[n].get("type") == "bool"]:
             if self.params.get(param, None) is False:
