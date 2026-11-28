@@ -1,0 +1,5 @@
+bugfixes:
+  - pfsense_route - a route without description in the configuration no longer makes the module fail with ``'NoneType' object has no attribute 'text'``.
+  - pfsense_route - a route to a network that another route already covers is refused, as in the GUI, unless the route is disabled. It was added as a second route to the network.
+minor_changes:
+  - pfsense_route - new ``match_network`` option, to manage the route to ``network`` when no route has the description ``descr``. This takes over a route created in the GUI, or renames a route, without adding a second route to the same network.

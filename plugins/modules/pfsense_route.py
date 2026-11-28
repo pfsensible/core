@@ -26,7 +26,9 @@ options:
     required: true
     type: str
   network:
-    description: Destination network for this static route
+    description:
+      - Destination network for this static route
+      - As in the GUI, a network that another route already covers is refused, unless the route is disabled.
     required: false
     type: str
   gateway:
@@ -37,6 +39,13 @@ options:
     description: Set this option to disable this static route without removing it from the list.
     default: false
     type: bool
+  match_network:
+    description:
+      - When no route has the description O(descr), manage the route to O(network) instead, and set its description to O(descr).
+      - This takes over a route created in the GUI, or renames a route, without adding a second route to the same network.
+    default: false
+    type: bool
+    version_added: 0.8.0
   state:
     description: State in which to leave the route
     choices: [ "present", "absent" ]
@@ -51,6 +60,13 @@ EXAMPLES = """
     gateway: VPN_GW
     network: 10.100.0.0/16
     state: present
+
+- name: Name the route to 10.100.0.0/16, created in the GUI with another description
+  pfsense_route:
+    descr: vpn_route
+    gateway: VPN_GW
+    network: 10.100.0.0/16
+    match_network: true
 
 - name: Remove route
   pfsense_route:

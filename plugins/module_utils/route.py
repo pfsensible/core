@@ -7,6 +7,7 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
+from ipaddress import ip_network
 
 ROUTE_ARGUMENT_SPEC = dict(
     state=dict(default="present", choices=["present", "absent"]),
@@ -14,6 +15,7 @@ ROUTE_ARGUMENT_SPEC = dict(
     gateway=dict(required=False, type="str"),
     network=dict(required=False, type="str"),
     disabled=dict(default=False, type="bool"),
+    match_network=dict(default=False, type="bool"),
 )
 
 ROUTE_REQUIRED_IF = [
@@ -62,6 +64,44 @@ class PFSenseRouteModule(PFSenseModuleBase):
 
         return ret
 
+    def _get_targets(self, network):
+        """return the networks a route to network covers, with the aliases expanded, as get_staticroutes() does"""
+        targets = set()
+        pending = [network] if network else []
+        expanded = set()
+        while pending:
+            value = pending.pop()
+            try:
+                targets.add(ip_network(value, strict=False))
+                continue
+            except ValueError:
+                pass
+
+            if value in expanded:
+                continue
+            expanded.add(value)
+            alias_elt = self.pfsense.find_alias(value, aliastype="host")
+            if alias_elt is None:
+                alias_elt = self.pfsense.find_alias(value, aliastype="network")
+            if alias_elt is not None:
+                pending += (alias_elt.findtext("address") or "").split()
+
+        return targets
+
+    def _check_overlaps(self, target_elt):
+        """refuse a route to networks another route already covers, as system_routes_edit.php does"""
+        if self.params["disabled"]:
+            return
+
+        targets = self._get_targets(self.params["network"])
+        overlaps = set()
+        for route_elt in self.root_elt:
+            if route_elt is not target_elt:
+                overlaps |= targets & self._get_targets(route_elt.findtext("network"))
+
+        if overlaps:
+            self.module.fail_json(msg="A route to these destination networks already exists: {0}".format(", ".join(sorted(str(net) for net in overlaps))))
+
     def _params_to_obj(self):
         """return a dict from module params"""
         params = self.params
@@ -72,6 +112,7 @@ class PFSenseRouteModule(PFSenseModuleBase):
         obj["descr"] = params["descr"]
         target_elt = self._find_target()
         if params["state"] == "present":
+            self._check_overlaps(target_elt)
             self._get_ansible_param(obj, "gateway")
             self._get_ansible_param(obj, "descr")
             self._get_ansible_param(obj, "network")
@@ -132,9 +173,20 @@ class PFSenseRouteModule(PFSenseModuleBase):
     def _find_target(self):
         """find the XML target_elt"""
         for route_elt in self.root_elt:
-            if route_elt.find("descr").text == self.obj["descr"]:
+            if route_elt.findtext("descr") == self.obj["descr"]:
                 return route_elt
-        return None
+
+        if not self.params["match_network"] or self.params["network"] is None:
+            return None
+
+        # no route has the description: the route to the network, if there is one
+        targets = self._get_targets(self.params["network"])
+        if not targets:
+            return None
+        found = [route_elt for route_elt in self.root_elt if self._get_targets(route_elt.findtext("network")) == targets]
+        if len(found) > 1:
+            self.module.fail_json(msg="Found multiple routes to {0}.".format(self.params["network"]))
+        return found[0] if found else None
 
     @staticmethod
     def _get_params_to_remove():
@@ -182,6 +234,7 @@ if ($retval == 0) clear_subsystem_dirty('staticroutes');
             values += self.format_cli_field(self.obj, "gateway")
             values += self.format_cli_field(self.params, "disabled", fvalue=self.fvalue_bool, default=False)
         else:
+            values += self.format_updated_cli_field(self.obj, before, "descr", add_comma=(values))
             values += self.format_updated_cli_field(self.obj, before, "network", add_comma=(values))
             values += self.format_updated_cli_field(self.obj, before, "gateway", add_comma=(values))
             values += self.format_updated_cli_field(self.obj, before, "disabled", fvalue=self.fvalue_bool, default=False, add_comma=(values))
