@@ -101,6 +101,20 @@ AUTHSERVER_RADIUS_SPEC = {
     "nasip_attribute": {"default": "lan", "type": "str"},
 }
 
+# The options, and where they are stored
+AUTHSERVER_RADIUS_FIELDS = [
+    ("host", "host"),
+    ("auth_port", "radius_auth_port"),
+    ("acct_port", "radius_acct_port"),
+    ("protocol", "radius_protocol"),
+    ("secret", "radius_secret"),
+    ("timeout", "radius_timeout"),
+    ("nasip_attribute", "radius_nasip_attribute"),
+]
+
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+REDACTED_PREVIOUS = "(previous value)"
+
 
 class PFSenseAuthserverRADIUSModule(PFSenseModuleBase):
     """module managing pfsense RADIUS authentication"""
@@ -176,6 +190,19 @@ class PFSenseAuthserverRADIUSModule(PFSenseModuleBase):
             self.root_elt.append(self.target_elt)
 
     ##############################
+    # run
+    #
+    def _run_post(self):
+        # The diff holds the stored server. Ansible only hides the secret given to this task: hide the stored one too, and
+        # give the previous secret another placeholder so that the diff still shows a change
+        before, after = dict(self.diff["before"]), dict(self.diff["after"])
+        if before.get("radius_secret"):
+            before["radius_secret"] = REDACTED_PREVIOUS if after.get("radius_secret") and after["radius_secret"] != before["radius_secret"] else REDACTED
+        if after.get("radius_secret"):
+            after["radius_secret"] = REDACTED
+        self.diff["before"], self.diff["after"] = before, after
+
+    ##############################
     # Logging
     #
     def _get_obj_name(self):
@@ -185,7 +212,17 @@ class PFSenseAuthserverRADIUSModule(PFSenseModuleBase):
     def _log_fields(self, before=None):
         """generate pseudo-CLI command fields parameters to create an obj"""
         values = ""
+        for param, field in AUTHSERVER_RADIUS_FIELDS:
+            if before is None:
+                values += self.format_cli_field(self.obj, field, fname=param)
+            else:
+                values += self.format_updated_cli_field(self.diff["after"], before, field, fname=param, add_comma=(values))
         return values
+
+    def format_cli_field(self, after, field, *args, **kwargs):
+        if field == "radius_secret" and after.get(field):
+            after = dict(after, radius_secret=REDACTED)
+        return super(PFSenseAuthserverRADIUSModule, self).format_cli_field(after, field, *args, **kwargs)
 
 
 def main():

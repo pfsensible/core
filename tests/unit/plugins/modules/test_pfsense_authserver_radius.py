@@ -11,8 +11,11 @@ import sys
 if sys.version_info < (2, 7):
     pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
 
+from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_authserver_radius
 from .pfsense_module import TestPFSenseModule
+
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 
 
 class TestPFSenseAuthserverRADIUSModule(TestPFSenseModule):
@@ -60,7 +63,11 @@ class TestPFSenseAuthserverRADIUSModule(TestPFSenseModule):
     def test_authserver_create(self):
         """test creation of a new authserver"""
         obj = dict(name="authserver1", host="radius.example.com", secret="password1")
-        self.do_module_test(obj, command="create authserver_radius 'authserver1'")
+        command = (
+            "create authserver_radius 'authserver1', host='radius.example.com', auth_port='1812', acct_port='1813', protocol='MSCHAPv2', "
+            "secret='" + REDACTED + "', timeout='5', nasip_attribute='lan'"
+        )
+        self.do_module_test(obj, command=command)
 
     def test_authserver_delete(self):
         """test deletion of a authserver"""
@@ -75,7 +82,39 @@ class TestPFSenseAuthserverRADIUSModule(TestPFSenseModule):
     def test_authserver_update_host(self):
         """test updating host of a authserver"""
         obj = dict(name="DELRADIUS", radius_timeout=25, host="radius2.blah.com", secret="password2")
-        self.do_module_test(obj, command="update authserver_radius 'DELRADIUS' set ")
+        self.do_module_test(obj, command="update authserver_radius 'DELRADIUS' set host='radius2.blah.com', secret='" + REDACTED + "'")
+
+    def test_authserver_update_fields(self):
+        """test updating the other fields of a authserver"""
+        obj = dict(
+            name="DELRADIUS",
+            host="radius.example.com",
+            secret="password1",
+            auth_port=11812,
+            acct_port=11813,
+            protocol="PAP",
+            timeout=25,
+            nasip_attribute="wan",
+        )
+        command = "update authserver_radius 'DELRADIUS' set auth_port='11812', acct_port='11813', protocol='PAP', timeout='25', nasip_attribute='wan'"
+        self.do_module_test(obj, command=command)
+
+    def test_authserver_diff_hides_secret(self):
+        """test that the diff hides the secrets and only shows whether they change"""
+        for secret, before in (("password1", REDACTED), ("password2", "(previous value)")):
+            with set_module_args(dict(name="DELRADIUS", host="radius.example.com", secret=secret, timeout=25, _ansible_diff=True)):
+                result = self.execute_module(changed=True)
+            self.assertNotIn("password1", repr(result))
+            self.assertEqual(result["diff"]["before"]["radius_secret"], before)
+            self.assertEqual(result["diff"]["after"]["radius_secret"], REDACTED)
+            self.assertEqual(result["diff"]["after"]["radius_timeout"], "25")
+
+    def test_authserver_delete_diff_hides_secret(self):
+        """test that the diff of a deletion hides the secret"""
+        with set_module_args(dict(name="DELRADIUS", state="absent", _ansible_diff=True)):
+            result = self.execute_module(changed=True)
+        self.assertNotIn("password1", repr(result))
+        self.assertEqual(result["diff"]["before"]["radius_secret"], REDACTED)
 
     ##############
     # misc
