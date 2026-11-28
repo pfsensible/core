@@ -92,6 +92,13 @@ class TestPFSenseLaggModule(TestPFSenseModule):
         fields = [("members", "ix4"), ("descr", "NEW"), ("laggif", "lagg7"), ("proto", "none")]
         self.do_module_test(obj, command="create lagg 'lagg7', members='ix4', descr='NEW', proto='none'", fields=fields)
 
+    def test_lagg_create_next_free_in_config(self):
+        """test creating a LAGG without name when a LAGG of the configuration is missing from the system"""
+        self.php.return_value["interfaces"].remove("lagg2")
+        obj = dict(descr="NEW", members=["ix4"], proto="none")
+        fields = [("members", "ix4"), ("descr", "NEW"), ("laggif", "lagg3"), ("proto", "none")]
+        self.do_module_test(obj, command="create lagg 'lagg3', members='ix4', descr='NEW', proto='none'", fields=fields)
+
     def test_lagg_create_first(self):
         """test creating the first LAGG, without laggs section"""
 
