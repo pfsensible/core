@@ -31,9 +31,11 @@ class TestPFSenseGatewayModule(TestPFSenseModule):
         self.check_param_equal_or_not_find(obj, target_elt, "force_down", empty=True)
         self.check_param_equal_or_not_find(obj, target_elt, "nonlocalgateway", empty=True)
 
-        for param in ["interval", "loss_interval", "time_period", "alert_interval", "data_payload"]:
+        for param in ["interval", "loss_interval", "time_period", "alert_interval", "data_payload", "gw_down_kill_states"]:
             if param in obj:
                 self.check_param_equal(obj, target_elt, param)
+        if "dpinger_dont_add_static_route" in obj:
+            self.check_param_equal_or_not_find(obj, target_elt, "dpinger_dont_add_static_route", not_find_val=False, empty=True)
 
         self.check_value_equal(target_elt, "interface", self.unalias_interface(obj["interface"]))
         self.check_param_equal(obj, target_elt, "descr")
@@ -59,6 +61,24 @@ class TestPFSenseGatewayModule(TestPFSenseModule):
         """test"""
         obj = dict(name="test_gw", interface="lan", gateway="192.168.1.1")
         command = "create gateway 'test_gw', interface='lan', gateway='192.168.1.1'"
+        self.do_module_test(obj, command=command)
+
+    def test_gateway_create_gw_down_kill_states_default(self):
+        """test: a new gateway gets an empty gw_down_kill_states, as in the GUI, and no dpinger_dont_add_static_route"""
+        obj = dict(name="test_gw", interface="lan", gateway="192.168.1.1")
+        command = "create gateway 'test_gw', interface='lan', gateway='192.168.1.1'"
+        self.do_module_test(obj, command=command)
+        target_elt = self.get_target_elt(obj)
+        self.assert_xml_elt_equal(target_elt, "gw_down_kill_states", "")
+        self.assert_not_find_xml_elt(target_elt, "dpinger_dont_add_static_route")
+
+    def test_gateway_create_gw_down_kill_states_static_route(self):
+        """test"""
+        obj = dict(name="test_gw", interface="lan", gateway="192.168.1.1", monitor="8.8.8.8", gw_down_kill_states="none", dpinger_dont_add_static_route=True)
+        command = (
+            "create gateway 'test_gw', interface='lan', gateway='192.168.1.1', monitor='8.8.8.8', gw_down_kill_states='none', "
+            "dpinger_dont_add_static_route=True"
+        )
         self.do_module_test(obj, command=command)
 
     def test_gateway_create_without_gateways_section(self):
@@ -310,6 +330,57 @@ class TestPFSenseGatewayModule(TestPFSenseModule):
         with set_module_args(dict(name="GW_WAN", interface="wan", gateway="192.168.240.1", descr="Interface wan Gateway", interval=1000)):
             result = self.changed(True)
         self.assertEqual(result["commands"], ["update gateway 'GW_WAN' set interval='1000'"])
+
+    def test_gateway_update_gw_down_kill_states(self):
+        """test"""
+        obj = dict(name="GW_WAN", interface="wan", gateway="192.168.240.1", descr="Interface wan Gateway", gw_down_kill_states="down")
+        command = "update gateway 'GW_WAN' set gw_down_kill_states='down'"
+        self.do_module_test(obj, command=command)
+
+    def test_gateway_update_gw_down_kill_states_global(self):
+        """test: an empty string selects the global setting, and is stored as an empty element"""
+        self.set_gw_wan(gw_down_kill_states="none")
+        args = dict(name="GW_WAN", interface="wan", gateway="192.168.240.1", descr="Interface wan Gateway", gw_down_kill_states="")
+        with set_module_args(args):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update gateway 'GW_WAN' set gw_down_kill_states=''"])
+        self.assert_xml_elt_dict("gateways", {"name": "GW_WAN"}, {"gw_down_kill_states": ""})
+
+    def test_gateway_update_static_route_ticked(self):
+        """test"""
+        obj = dict(name="GW_WAN", interface="wan", gateway="192.168.240.1", descr="Interface wan Gateway", dpinger_dont_add_static_route=True)
+        command = "update gateway 'GW_WAN' set dpinger_dont_add_static_route=True"
+        self.do_module_test(obj, command=command)
+
+    def test_gateway_update_static_route_unticked(self):
+        """test"""
+        self.set_gw_wan(dpinger_dont_add_static_route="")
+        args = dict(name="GW_WAN", interface="wan", gateway="192.168.240.1", descr="Interface wan Gateway", dpinger_dont_add_static_route=False)
+        with set_module_args(args):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update gateway 'GW_WAN' set dpinger_dont_add_static_route=False"])
+        self.load_xml_result()
+        self.assert_not_find_xml_elt(self.get_target_elt(args), "dpinger_dont_add_static_route")
+
+    def test_gateway_update_gw_down_kill_states_static_route_kept(self):
+        """test: the stored values are kept when the options are not set"""
+        self.set_gw_wan(gw_down_kill_states="none", dpinger_dont_add_static_route="")
+        with set_module_args(dict(name="GW_WAN", interface="wan", gateway="192.168.240.1", descr="Interface wan Gateway")):
+            self.changed(False)
+
+    def test_gateway_update_gw_down_kill_states_static_route_noop(self):
+        """test: the same values a second time change nothing"""
+        self.set_gw_wan(gw_down_kill_states="down", dpinger_dont_add_static_route="")
+        args = dict(
+            name="GW_WAN",
+            interface="wan",
+            gateway="192.168.240.1",
+            descr="Interface wan Gateway",
+            gw_down_kill_states="down",
+            dpinger_dont_add_static_route=True,
+        )
+        with set_module_args(args):
+            self.changed(False)
 
     def test_gateway_update_dynamic(self):
         """test"""

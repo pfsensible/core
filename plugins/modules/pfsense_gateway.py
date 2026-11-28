@@ -132,6 +132,26 @@ options:
       - This is usually indicative of a configuration error, but is required for some scenarios.
     default: false
     type: bool
+  gw_down_kill_states:
+    description:
+      - State Killing on Gateway Failure, what to do with the states of this gateway when it is down.
+      - V(none) does not kill them, V(down) kills them, and an empty string uses the global setting,
+        O(pfsensible.core.pfsense_setup#module:gw_down_kill_states).
+      - When it is not set, a new gateway gets an empty string, as in the GUI, and an existing gateway keeps its value.
+      - pfSense uses it since version 2.7.0.
+    required: false
+    type: str
+    choices: ['', 'none', 'down']
+    version_added: 0.8.0
+  dpinger_dont_add_static_route:
+    description:
+      - Do not add a static route through this gateway to its monitor address. pfSense only adds this route when the monitor
+        address is not the gateway address.
+      - When it is not set, the gateway keeps its value.
+      - pfSense uses it since version 2.7.0.
+    required: false
+    type: bool
+    version_added: 0.8.0
   state:
     description: State in which to leave the gateway
     choices: [ "present", "absent" ]
@@ -159,6 +179,16 @@ EXAMPLES = """
     loss_interval: 2000
     time_period: 30000
     alert_interval: 1000
+    state: present
+
+- name: Add gateway that keeps its states when it is down, without a route to its monitor address
+  pfsense_gateway:
+    name: vpn_gw
+    interface: opt2
+    gateway: 10.0.0.1
+    monitor: 8.8.8.8
+    gw_down_kill_states: none
+    dpinger_dont_add_static_route: true
     state: present
 
 - name: Remove gateway
