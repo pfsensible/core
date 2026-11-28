@@ -8,6 +8,8 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import re
+
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
 
 # The protocols and hash algorithms offered by interfaces_lagg_edit.php ($lagg_hash_list comes from globals.inc).
@@ -26,6 +28,9 @@ LAGG_ARGUMENT_SPEC = dict(
 )
 
 LAGG_REQUIRED_IF = [["state", "present", ["members", "proto"]]]
+
+# FreeBSD refuses unit numbers with a leading zero.
+LAGGIF_RE = re.compile(r"^lagg(0|[1-9][0-9]*)$")
 
 # Options that only some protocols use. The webGUI stores them only with these protocols.
 LAGG_PROTO_OPTIONS = dict(
@@ -78,9 +83,59 @@ class PFSenseLaggModule(PFSenseModuleBase):
         return "lagg{0}".format(unit)
 
     def _validate_params(self):
-        """Check the identity of the LAGG."""
-        if self.params["laggif"] is None and not self.params["descr"]:
+        """Check the parameters as interfaces_lagg_edit.php does."""
+        params = self.params
+        if params["laggif"] is not None and not LAGGIF_RE.match(params["laggif"]):
+            self.module.fail_json(msg="laggif must be a LAGG interface name such as lagg0.")
+        if params["laggif"] is None and not params["descr"]:
             self.module.fail_json(msg="laggif or descr must be set to identify the LAGG.")
+        if params["state"] == "absent":
+            return
+
+        if not params["members"]:
+            self.module.fail_json(msg="members must contain at least one interface.")
+        for option, spec in LAGG_PROTO_OPTIONS.items():
+            if params[option] is not None and params["proto"] not in spec["protos"]:
+                self.module.fail_json(msg="{0} can only be set when proto is {1}.".format(option, " or ".join(spec["protos"])))
+        if params["failovermaster"] not in (None, "auto") and params["failovermaster"] not in params["members"]:
+            self.module.fail_json(msg="failovermaster must be auto or one of the members.")
+        self._check_members()
+
+    def _check_members(self):
+        """Accept the free physical interfaces, which the page offers as members."""
+        ports = self._get_system_interfaces()["ports"]
+        target = self._find_target()
+        laggif = target.findtext("laggif") if target is not None else None
+        for idx, member in enumerate(self.params["members"]):
+            if member in self.params["members"][:idx]:
+                self.module.fail_json(msg="{0} is listed more than once in members.".format(member))
+            if member not in ports:
+                self.module.fail_json(msg="{0} is not a physical interface of this system.".format(member))
+            # The page does not offer the interfaces assigned (even disabled) or members of another LAGG.
+            # A LAGG also takes over the traffic of its members, so a VLAN, QinQ or PPP on a member would
+            # stop working: the VLAN, QinQ and assignment pages refuse LAGG members for this reason.
+            user = self._get_user(member, laggif)
+            if user is not None:
+                self.module.fail_json(msg="{0} cannot be a LAGG member because it is used by {1}.".format(member, user))
+
+    def _get_user(self, ifname, laggif=None):
+        """Return what uses ifname: an interface assignment, a LAGG other than laggif, a VLAN, a QinQ or a PPP."""
+        interface = self.pfsense.get_interface_by_port(ifname)
+        if interface is not None:
+            return "interface {0}".format(self.pfsense.get_interface_display_name(interface))
+        for lagg in self.root_elt.findall(self.node):
+            if lagg.findtext("laggif") != laggif and ifname in lagg.findtext("members", "").split(","):
+                return "LAGG {0}".format(lagg.findtext("laggif"))
+        for vlan in self.pfsense.root.findall("vlans/vlan"):
+            if vlan.findtext("if") == ifname:
+                return "VLAN {0}".format(vlan.findtext("vlanif"))
+        for qinq in self.pfsense.root.findall("qinqs/qinqentry"):
+            if qinq.findtext("if") == ifname:
+                return "QinQ {0}".format(qinq.findtext("vlanif"))
+        for ppp in self.pfsense.root.findall("ppps/ppp"):
+            if ifname in ppp.findtext("ports", "").split(","):
+                return "PPP {0}".format(ppp.findtext("if"))
+        return None
 
     def _params_to_obj(self):
         """Store the fields as interfaces_lagg_edit.php does, in the same order."""
@@ -94,7 +149,7 @@ class PFSenseLaggModule(PFSenseModuleBase):
             return obj
 
         ports = self._get_system_interfaces()["ports"]
-        obj["members"] = ",".join(sorted(params["members"], key=lambda port: ports.index(port) if port in ports else len(ports)))
+        obj["members"] = ",".join(sorted(params["members"], key=ports.index))
         obj["descr"] = params["descr"] if params["descr"] is not None else ""
         if self.target_elt is not None:
             obj["laggif"] = self.target_elt.findtext("laggif")

@@ -22,7 +22,7 @@ description:
 options:
   laggif:
     description:
-      - The LAGG interface, for example V(lagg0).
+      - The LAGG interface, V(lagg) followed by a number, for example V(lagg0).
       - When set, it identifies the LAGG, and a new LAGG takes this name.
       - When omitted, O(descr) identifies the LAGG, and a new LAGG takes the first free name, as in the webGUI.
     type: str
@@ -35,6 +35,8 @@ options:
   members:
     description:
       - The physical interfaces that the LAGG aggregates, for example V(igb0).
+      - As in the webGUI, an interface cannot be a member if it is assigned, even to a disabled interface, or if it is a member of another LAGG.
+        It cannot be a member either if a VLAN, a QinQ or a PPP uses it, since the LAGG takes over its traffic.
       - pfSense keeps them in the order of its interface list, so their order here does not matter.
         Use O(failovermaster) to choose the master port of a V(failover) LAGG.
       - Required when O(state=present).
