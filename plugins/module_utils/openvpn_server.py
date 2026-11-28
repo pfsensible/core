@@ -244,7 +244,8 @@ class PFSenseOpenVPNServerModule(PFSenseModuleBase):
 
     def _validate_params(self):
         """do some extra checks on input parameters"""
-        params = self.params
+        # A key given as text is encoded below. Ansible hides it only as the task gives it: leave the module arguments as they are.
+        params = self.params = dict(self.params)
 
         # check name
         self.pfsense.validate_string(params["name"], "openvpn")

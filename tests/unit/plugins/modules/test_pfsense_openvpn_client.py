@@ -7,8 +7,9 @@ __metaclass__ = type
 import base64
 import xml.etree.ElementTree as ET
 
+from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
-from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
+from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import AnsibleExitJson, set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_openvpn_client
 from .pfsense_module import TestPFSenseModule
 
@@ -69,6 +70,23 @@ class TestPFSenseOpenVPNClientModule(TestPFSenseModule):
                 result = self.changed(False)
                 self.assertEqual(result["diff"]["before"][key], REDACTED)
                 self.assertEqual(result["diff"]["after"][key], REDACTED)
+
+    def test_openvpn_client_module_args_keep_key(self):
+        """a key given as text is encoded on a copy: the module arguments, which Ansible hides, keep it as given"""
+        key = base64.b64decode(KEY).decode()
+        module_args = {}
+
+        def exit_json(module, **kwargs):
+            module_args.update(module.params)
+            raise AnsibleExitJson(kwargs)
+
+        for param, mode in (("tls", "p2p_tls"), ("shared_key", "p2p_shared_key")):
+            obj = {"name": "c1", "mode": mode, "ca": "OpenVPN CA", "server_addr": "203.0.113.1", "data_ciphers": ["AES-256-GCM"], param: key}
+            with self.subTest(param=param), set_module_args(obj), patch.object(AnsibleModule, "exit_json", exit_json):
+                self.execute_module(changed=True)
+                self.assertEqual(module_args[param], key)
+                stored = ET.parse(self.tmp_file).getroot().find("openvpn/openvpn-client[description='c1']").findtext(param)
+                self.assertEqual(stored, KEY)
 
     def edit_client(self, disable=None, assigned=None):
         """change the stored client c1: its disable element, or an interface assigned to it"""
