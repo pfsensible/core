@@ -1,3 +1,5 @@
 minor_changes:
   - pfsense_vlan and pfsense_aggregate - a change of the description of a VLAN alone is only saved. The VLAN was recreated, which
     stopped its traffic for a moment, while pfSense does not apply the description.
+  - pfsense_vlan and pfsense_aggregate - a priority that changes from empty to 0 or back is only saved, since pfSense applies both
+    as 0.

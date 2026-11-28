@@ -147,6 +147,8 @@ class PFSenseVlanModule(PFSenseModuleBase):
         applied = dict(vlan)
         # It does not apply the description.
         applied.pop("descr", None)
+        # It applies an empty priority as 0 (best effort).
+        applied["pcp"] = vlan.get("pcp") or "0"
         return applied
 
     def _copy_and_update_target(self):

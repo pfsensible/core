@@ -22,7 +22,7 @@ description:
 notes:
   - As in the webGUI, creating or changing a VLAN recreates its interface, then reconfigures the interface it is assigned to.
     Traffic through the VLAN stops for a moment. Unlike the webGUI, a change of the description alone is only saved, since
-    pfSense does not apply it.
+    pfSense does not apply it. The same goes for a priority that changes from empty to 0 or back, which pfSense applies as 0.
 options:
   vlan_id:
     description: The VLAN tag. Must be between 1 and 4094.
