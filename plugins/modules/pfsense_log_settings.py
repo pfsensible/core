@@ -103,7 +103,7 @@ options:
     required: false
     type: bool
   sourceip:
-    description: Source address, interface description, or virtual IP description.
+    description: Source address, interface description, or virtual IP description. An empty string selects the default (any) source address.
     required: false
     type: str
   ipproto:
@@ -295,7 +295,8 @@ class PFSenseLogSettingsModule(PFSenseModuleBase):
             # get possibly mapped settings name
             _param = params_map.get(param, param)
             if params.get(param) is not None:
-                if param == "sourceip":
+                # An empty sourceip is the default (any) source address, stored empty as the webGUI does
+                if param == "sourceip" and params[param] != "":
                     target[param] = self._get_source_ip_interface(params[param])
                 else:
                     if isinstance(params[param], str):
@@ -373,13 +374,10 @@ class PFSenseLogSettingsModule(PFSenseModuleBase):
         """do some extra checks on input parameters"""
         params = self.params
 
-        if params.get("sourceip") is not None:
-            address = params.get("sourceip")
-            if address == "":
-                return
-
-            if self._get_source_ip_interface(address) is None:
-                self.module.fail_json(msg="sourceip: Invalid address {address}!".format(address=params.get("sourceip")))
+        # An empty sourceip is the default (any) source address, which needs no lookup
+        address = params.get("sourceip")
+        if address and self._get_source_ip_interface(address) is None:
+            self.module.fail_json(msg="sourceip: Invalid address {address}!".format(address=address))
 
         if params.get("logall") is True:
             for log_param in ["system", "logfilter", "resolver", "dhcp", "ppp", "auth", "portalauth", "vpn", "dpinger", "routing", "ntpd", "hostapd"]:

@@ -1,0 +1,6 @@
+bugfixes:
+  - >-
+    pfsense_log_settings checks the other parameters when sourceip is empty.
+    An empty sourceip skipped the checks of nentries, logfilesize, rotatecount,
+    logall and the remote servers. It is now stored empty, as the Default (any)
+    choice of the webGUI does, and shown in commands.
