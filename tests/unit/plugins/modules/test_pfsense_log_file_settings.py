@@ -179,6 +179,78 @@ class TestPFSenseLogFileSettingsModule(TestPFSenseModule):
         self.assertEqual(self.run_module(name=name, state="absent")["commands"], [])
         self.assertFalse(os.path.exists(self.backup_file))
 
+    def test_remove_all(self):
+        self.write_config(
+            "<ipsec_settings><cronorder>reverse</cronorder><nentries>2000</nentries></ipsec_settings>"
+            "<dmesg.boot_settings></dmesg.boot_settings>"
+            "<relayd_settings><format>raw</format></relayd_settings>"
+            "<remoteserver>192.0.2.1</remoteserver>"
+        )
+        result = self.run_module(changed=True, _ansible_diff=True, name="all", state="absent")
+        # In the order of the config: filter_settings comes first, from the general logging options of the fixture
+        self.assertEqual(
+            result["commands"],
+            [
+                "delete log_file_settings 'filter'",
+                "delete log_file_settings 'ipsec'",
+                "delete log_file_settings 'dmesg.boot'",
+                "delete log_file_settings 'relayd'",
+            ],
+        )
+        self.assertEqual([elt.tag for elt in self.syslog()], ["nentries", "reverse", "remoteserver"])
+        self.assertEqual(
+            ET.parse(self.tmp_file).findtext("revision/description"),
+            "ansible pfsense_log_file_settings removed 'filter', 'ipsec', 'dmesg.boot', 'relayd'",
+        )
+        self.assertEqual(
+            result["diff"],
+            dict(
+                before={
+                    "filter": dict(nentries="100"),
+                    "ipsec": dict(cronorder="reverse", nentries="2000"),
+                    "dmesg.boot": dict(),
+                    "relayd": dict(format="raw"),
+                },
+                after=dict(),
+            ),
+        )
+        # No log had rotation settings: syslogd is left alone
+        self.phpshell.assert_not_called()
+
+        os.remove(self.backup_file)
+        self.assertEqual(self.run_module(name="all", state="absent")["commands"], [])
+        self.assertFalse(os.path.exists(self.backup_file))
+
+    @parameterized.expand([("logfilesize", "1000000"), ("rotatecount", "0")])
+    def test_remove_all_rotation_restarts_syslogd(self, field, value):
+        self.write_config("<ipsec_settings><nentries>2000</nentries></ipsec_settings><relayd_settings><{0}>{1}</{0}></relayd_settings>".format(field, value))
+        result = self.run_module(changed=True, name="all", state="absent")
+        self.assertEqual(len(result["commands"]), 3)
+        self.assertEqual(self.phpshell.call_count, 1)
+        self.assertIn(RESTART, self.phpshell.call_args[0][0])
+
+    def test_remove_all_keeps_other_elements(self):
+        # Elements that are not the settings of a log: the general options, and tags that do not end with a log name and _settings
+        syslog = "<nentries>50</nentries><_settings></_settings><Ipsec_settings></Ipsec_settings>"
+        with open(self.tmp_file, "w") as config:
+            config.write("<pfsense><version>24.0</version><syslog>{0}</syslog></pfsense>".format(syslog))
+        self.assertEqual(self.run_module(name="all", state="absent")["commands"], [])
+        self.assertEqual([elt.tag for elt in self.syslog()], ["nentries", "_settings", "Ipsec_settings"])
+        self.assertFalse(os.path.exists(self.backup_file))
+
+    def test_remove_all_check_mode(self):
+        self.write_config("<ipsec_settings><rotatecount>7</rotatecount></ipsec_settings>")
+        result = self.run_module(changed=True, _ansible_check_mode=True, name="all", state="absent")
+        self.assertEqual(result["commands"], ["delete log_file_settings 'filter'", "delete log_file_settings 'ipsec'"])
+        self.assertEqual(self.stored(), [("rotatecount", "7")])
+        self.assertFalse(os.path.exists(self.backup_file))
+        self.phpshell.assert_not_called()
+
+    def test_all_present(self):
+        msg = self.fail_module(name="all", nentries=100)
+        self.assertTrue(msg.endswith(", userlog, got: all. Any log name is accepted with state=absent"), msg)
+        self.assertFalse(os.path.exists(self.backup_file))
+
     def test_tag_with_a_dot(self):
         self.run_module(changed=True, name="dmesg.boot", nentries=1000)
         self.assertEqual(self.stored("dmesg.boot_settings"), [("nentries", "1000")])

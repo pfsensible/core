@@ -21,7 +21,7 @@ description:
     the general logging options of M(pfsensible.core.pfsense_log_settings) for this log. pfSense stores them in
     C(syslog/<name>_settings).
   - Omitted options preserve existing settings. V(general) or V(-1) removes a setting, and the log uses the general one again.
-    O(state=absent) removes them all.
+    O(state=absent) removes them all, and with O(name=all) the settings of every log.
   - As the Save button of the panel does, syslogd is restarted when O(logfilesize) or O(rotatecount) change, so that the log
     rotation uses them.
 
@@ -40,6 +40,7 @@ options:
         V(wireless), V(nginx), V(dmesg.boot), V(utx) or V(userlog).
       - With O(state=absent), any log name made of lowercase letters, digits, V(.), V(_) and V(-), so that settings stored for
         another log, for example by pfSense Plus or by an older version, can be removed too.
+      - V(all), with O(state=absent), removes the settings of every log, each C(syslog/<name>_settings) element.
     required: true
     type: str
   state:
@@ -100,6 +101,11 @@ EXAMPLES = r"""
   pfsensible.core.pfsense_log_file_settings:
     name: ipsec
     state: absent
+
+- name: Make every log use the general logging options
+  pfsensible.core.pfsense_log_file_settings:
+    name: all
+    state: absent
 """
 
 RETURN = r"""
@@ -143,6 +149,12 @@ LOG_NAMES = [
 # Any log name, which state=absent accepts: pfSense Plus can have other log pages, and an older version other logs
 # (upgrade_config.inc removes syslog/relayd_settings, of the load balancer log)
 LOG_NAME_RE = re.compile(r"[a-z0-9._-]+")
+
+# The element holding the settings of a log in <syslog>, as status_logs_common.inc names it
+SETTINGS_TAG_RE = re.compile(r"({0})_settings".format(LOG_NAME_RE.pattern))
+
+# The name that removes the settings of every log, with state=absent
+ALL = "all"
 
 # The fields of the panel, in the order the page stores them
 LOG_FILE_SETTINGS_ARGUMENT_SPEC = dict(
@@ -239,13 +251,42 @@ class PFSenseLogFileSettingsModule(PFSenseModuleBase):
         """create the XML target_elt"""
         return self.pfsense.new_element(self._tag())
 
+    @staticmethod
+    def _log_name(elt):
+        """the log whose settings an element of <syslog> holds, or None for the general logging options"""
+        match = SETTINGS_TAG_RE.fullmatch(elt.tag)
+        return match.group(1) if match else None
+
     ##############################
     # run
     #
+    def _remove(self):
+        """delete the settings of the log, or of every log with name all"""
+        if self.params["name"] != ALL:
+            super(PFSenseLogFileSettingsModule, self)._remove()
+            return
+
+        names = list()
+        for elt in list(self.root_elt):
+            name = self._log_name(elt)
+            if name is not None:
+                self.diff["before"][name] = self.pfsense.element_to_dict(elt)
+                self.result["commands"].append("delete {0} '{1}'".format(self._get_module_name(True), name))
+                self.root_elt.remove(elt)
+                names.append("'{0}'".format(name))
+
+        if names:
+            self.result["changed"] = True
+            self.change_descr = "ansible {0} removed {1}".format(self._get_module_name(), ", ".join(names))
+
     def _update(self):
         """restart syslogd when the log rotation changed, as the panel does"""
-        before, after = self.diff["before"], self.diff["after"]
-        if any(before.get(field) != after.get(field) for field in ROTATION_FIELDS):
+        if self.params["name"] == ALL:
+            # The settings of each removed log, by log name
+            changes = [(before, dict()) for before in self.diff["before"].values()]
+        else:
+            changes = [(self.diff["before"], self.diff["after"])]
+        if any(before.get(field) != after.get(field) for before, after in changes for field in ROTATION_FIELDS):
             return self.pfsense.phpshell(SYSLOGD_PHP_COMMAND, debug=False)
         return (0, "", "")
 
