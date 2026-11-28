@@ -66,6 +66,7 @@ options:
         V(true) removes the element and V(false) writes it empty.
       - When omitted, the stored setting is kept, and a new server sends the attribute.
       - The pfSense configuration upgrade that added the setting turned the attribute off on the RADIUS servers that already existed.
+      - pfSense versions older than CE 2.9.0 and Plus 26.03 ignore it.
     type: bool
     version_added: "0.8.0"
 """
