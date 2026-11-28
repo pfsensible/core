@@ -175,3 +175,19 @@ class TestVirtualIP(TestPFSenseModule):
         self.assertNotIn("interfaces_sync_setup", command)
         self.assertEqual(change["remove"], dict(mode="carp", interface="lan", subnet="192.0.2.10", vhid="11"))
         self.assertTrue(change["configure"])
+
+    def test_apply_output_on_stderr_does_not_fail(self):
+        stdout = "mwexec(): /sbin/ifconfig vmx1 vhid 12 advskew 0 advbase 1 pass 'previous-carp-password'"
+        self.phpshell.return_value = (0, stdout, "PHP Deprecated:  example notice")
+        with set_module_args(dict(address="192.0.2.10/24", interface="lan", vhid=12, password="previous-carp-password", descr="Backup WAN IP")):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["stderr"], "PHP Deprecated:  example notice")
+        self.assertNotIn("previous-carp-password", str(result))
+
+    def test_apply_failure_reports_stderr(self):
+        self.phpshell.return_value = (1, "", "PHP Fatal error:  example error")
+        with set_module_args(dict(address="192.0.2.10/24", interface="lan", vhid=12, password="previous-carp-password", descr="Backup WAN IP")):
+            result = self.execute_module(failed=True, msg="VIP configuration was saved, but pfSense could not apply it")
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["rc"], 1)
+        self.assertEqual(result["stderr"], "PHP Fatal error:  example error")
