@@ -368,6 +368,15 @@ class TestPFSenseGatewayModule(TestPFSenseModule):
         with set_module_args(dict(name="GW_WAN", interface="wan", gateway="192.168.240.1", descr="Interface wan Gateway")):
             self.changed(False)
 
+    def test_gateway_update_static_route_kept_log(self):
+        """test: a box kept because the option is not set is not logged as unticked"""
+        self.set_gw_wan(dpinger_dont_add_static_route="")
+        args = dict(name="GW_WAN", interface="wan", gateway="192.168.240.1", descr="Interface wan Gateway", gw_down_kill_states="down")
+        with set_module_args(args):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update gateway 'GW_WAN' set gw_down_kill_states='down'"])
+        self.assert_xml_elt_dict("gateways", {"name": "GW_WAN"}, {"dpinger_dont_add_static_route": ""})
+
     def test_gateway_update_gw_down_kill_states_static_route_noop(self):
         """test: the same values a second time change nothing"""
         self.set_gw_wan(gw_down_kill_states="down", dpinger_dont_add_static_route="")
