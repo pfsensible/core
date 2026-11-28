@@ -148,6 +148,7 @@ The following modules are currently available:
 * [pfsense_gateway](https://github.com/pfsensible/core/wiki/pfsense_gateway) for routing gateways
 * [pfsense_gateway_group](https://github.com/pfsensible/core/wiki/pfsense_gateway_group) for gateway groups
 * [pfsense_group](https://github.com/pfsensible/core/wiki/pfsense_group) for user groups
+* [pfsense_hasync](plugins/modules/pfsense_hasync.py) for the high availability sync settings (pfsync and XMLRPC sync)
 * [pfsense_interface](https://github.com/pfsensible/core/wiki/pfsense_interface) for interfaces
 * [pfsense_interface_group](https://github.com/pfsensible/core/wiki/pfsense_interface_group) for interface groups
 * [pfsense_ipsec](https://github.com/pfsensible/core/wiki/pfsense_ipsec) for IPsec tunnels and phase 1 options
