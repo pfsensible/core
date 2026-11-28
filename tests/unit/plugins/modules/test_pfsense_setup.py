@@ -641,6 +641,12 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.assertEqual(result["commands"], ["update setup general set ipv6allow=True"])
         self.assertIsNotNone(ET.parse(self.tmp_file).find("system/ipv6allow"))
 
+    def assert_empty_field(self, param):
+        """check that the system field is there and empty, as the web GUI saves an empty input"""
+        elt = ET.parse(self.tmp_file).find("system/" + param)
+        self.assertIsNotNone(elt)
+        self.assertFalse(elt.text)
+
     def test_setup_maximumstates(self):
         """test setup maximumstates: set, again (no change), then back to the default with 0"""
         self.load_fixtures()
@@ -654,8 +660,9 @@ class TestPFSenseSetupModule(TestPFSenseModule):
             self.assertEqual(self.changed(False)["commands"], [])
         with set_module_args(dict(maximumstates=0)):
             result = self.changed(True)
-        self.assertEqual(result["commands"], ["update setup general set maximumstates=none"])
-        self.assertIsNone(ET.parse(self.tmp_file).find("system/maximumstates"))
+        self.assertEqual(result["commands"], ["update setup general set maximumstates=''"])
+        self.assert_empty_field("maximumstates")
+        self.assertIn("setup_loader_settings();", self.phpshell.call_args[0][0])
         with set_module_args(dict(maximumstates=0)):
             self.assertEqual(self.changed(False)["commands"], [])
 
@@ -684,8 +691,8 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.phpshell.assert_not_called()
         with set_module_args(dict(maximumfrags=0)):
             result = self.changed(True)
-        self.assertEqual(result["commands"], ["update setup general set maximumfrags=none"])
-        self.assertIsNone(ET.parse(self.tmp_file).find("system/maximumfrags"))
+        self.assertEqual(result["commands"], ["update setup general set maximumfrags=''"])
+        self.assert_empty_field("maximumfrags")
         self.assertIn("filter_configure();", self.phpshell.call_args[0][0])
         with set_module_args(dict(maximumfrags=0)):
             self.assertEqual(self.changed(False)["commands"], [])
@@ -708,8 +715,8 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.phpshell.assert_not_called()
         with set_module_args(dict(aliasesresolveinterval=0)):
             result = self.changed(True)
-        self.assertEqual(result["commands"], ["update setup general set aliasesresolveinterval=none"])
-        self.assertIsNone(ET.parse(self.tmp_file).find("system/aliasesresolveinterval"))
+        self.assertEqual(result["commands"], ["update setup general set aliasesresolveinterval=''"])
+        self.assert_empty_field("aliasesresolveinterval")
         self.assertIn(self.FILTERDNS_KILL, self.phpshell.call_args[0][0])
         with set_module_args(dict(aliasesresolveinterval=0)):
             self.assertEqual(self.changed(False)["commands"], [])
@@ -731,10 +738,60 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.phpshell.assert_not_called()
         with set_module_args(dict(reflectiontimeout=0)):
             result = self.changed(True)
-        self.assertEqual(result["commands"], ["update setup general set reflectiontimeout=none"])
-        self.assertIsNone(ET.parse(self.tmp_file).find("system/reflectiontimeout"))
+        self.assertEqual(result["commands"], ["update setup general set reflectiontimeout=''"])
+        self.assert_empty_field("reflectiontimeout")
+        self.assertIn("filter_configure();", self.phpshell.call_args[0][0])
         with set_module_args(dict(reflectiontimeout=0)):
             self.assertEqual(self.changed(False)["commands"], [])
+
+    ZERO_DEFAULTS = dict(
+        maximumstates=0,
+        maximumfrags=0,
+        aliasesresolveinterval=0,
+        reflectiontimeout=0,
+        sshguard_threshold=0,
+        sshguard_blocktime=0,
+        sshguard_detection_time=0,
+    )
+
+    def assert_no_default_apply_steps(self):
+        """check that the apply ran none of the steps for the values that take 0 for pfSense's default"""
+        cmd = self.phpshell.call_args[0][0]
+        for step in ("setup_loader_settings();", self.FILTERDNS_KILL, "system_sshguard_stop();"):
+            self.assertNotIn(step, cmd)
+
+    def test_setup_zero_default_missing(self):
+        """test that 0 leaves a missing field missing, which pfSense reads as an empty one: no change, no apply step"""
+        self.load_fixtures()
+        with set_module_args(dict(self.ZERO_DEFAULTS)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        self.assertFalse(self.load_xml_result())
+        with set_module_args(dict(self.ZERO_DEFAULTS, hostname="acme")):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set hostname='acme'"])
+        system = ET.parse(self.tmp_file).find("system")
+        for param in self.ZERO_DEFAULTS:
+            self.assertIsNone(system.find(param))
+        self.assert_no_default_apply_steps()
+
+    def test_setup_zero_default_empty(self):
+        """test that 0 leaves the empty fields the web GUI saves empty: no change, no apply step"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        for param in self.ZERO_DEFAULTS:
+            ET.SubElement(tree.find("system"), param)
+        tree.write(self.tmp_file)
+        with set_module_args(dict(self.ZERO_DEFAULTS)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        self.assertFalse(self.load_xml_result())
+        with set_module_args(dict(self.ZERO_DEFAULTS, hostname="acme")):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set hostname='acme'"])
+        for param in self.ZERO_DEFAULTS:
+            self.assert_empty_field(param)
+        self.assert_no_default_apply_steps()
 
     def test_setup_firewall_values_invalid(self):
         """test setup firewall values below 0"""
@@ -766,10 +823,9 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.phpshell.assert_not_called()
         with set_module_args(dict(sshguard_blocktime=0)):
             result = self.changed(True)
-        self.assertEqual(result["commands"], ["update setup general set sshguard_blocktime=none"])
-        system = ET.parse(self.tmp_file).find("system")
-        self.assertIsNone(system.find("sshguard_blocktime"))
-        self.assertEqual(system.findtext("sshguard_threshold"), "30")
+        self.assertEqual(result["commands"], ["update setup general set sshguard_blocktime=''"])
+        self.assert_empty_field("sshguard_blocktime")
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/sshguard_threshold"), "30")
         self.assertIn("system_sshguard_stop();", self.phpshell.call_args[0][0])
         with set_module_args(dict(sshguard_blocktime=0)):
             self.assertEqual(self.changed(False)["commands"], [])
