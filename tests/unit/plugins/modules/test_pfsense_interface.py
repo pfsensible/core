@@ -320,6 +320,21 @@ class TestPFSenseInterfaceModule(TestPFSenseModule):
         msg = "mtu must be between 1280 and 8192."
         self.do_module_test(interface, failed=True, msg=msg)
 
+    def test_interface_error_mtu_gif_descr(self):
+        """test error mtu below the range of the web GUI for a GIF tunnel given by its description"""
+        php_mock = self.php.side_effect
+
+        def gif_php_mock(command):
+            result = php_mock(command)
+            if "get_interface_list" in command:
+                result["gif0"] = dict(descr="tunnel")
+            return result
+
+        self.php.side_effect = gif_php_mock
+        interface = dict(descr="TUNNEL", interface_descr="tunnel", mtu=1279)
+        msg = "mtu must be between 1280 and 8192."
+        self.do_module_test(interface, failed=True, msg=msg)
+
     def test_interface_delete(self):
         """test deletion of an interface"""
         interface = dict(descr="vt1")
