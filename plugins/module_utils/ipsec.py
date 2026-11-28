@@ -43,8 +43,6 @@ IPSEC_ARGUMENT_SPEC = dict(
     dpd_delay=dict(default=10, type="int"),
     dpd_maxfail=dict(default=5, type="int"),
     apply=dict(default=True, type="bool"),
-    # Dropped in 2.5.2
-    responderonly=dict(required=False, type="bool"),
 )
 
 IPSEC_REQUIRED_IF = [
@@ -223,11 +221,6 @@ class PFSenseIpsecModule(PFSenseModuleBase):
                 ipsec["reauth_enable"] = ""
 
         return ipsec
-
-    def _deprecated_params(self):
-        return [
-            ["responderonly", self.pfsense.is_at_least_2_5_2],
-        ]
 
     def _validate_params(self):
         """do some extra checks on input parameters"""
