@@ -1515,10 +1515,6 @@ try {
 
         return True
 
-    def is_at_least_2_5_2(self):
-        """check target pfSense version"""
-        return self.is_version([2, 5, 2]) or self.is_version([21, 5])
-
     def apply_ipsec_changes(self):
         """execute pfSense code to apply IPsec changes"""
         return self.phpshell(
