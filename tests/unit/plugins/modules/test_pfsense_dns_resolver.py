@@ -458,3 +458,30 @@ class TestPFSenseDNSResolverModule(TestPFSenseModule):
         unbound = "<dns64><enable></enable><prefix>2001:db8:64::/96</prefix></dns64>"
         obj = dict(dns64=True, dns64_prefix="2001:db8:64::/96", allow_dns64_for_localhost=False)
         self.run_with_config(obj, unbound=unbound, system=NAT64_OVERRIDE, changed=False)
+
+    def test_dns64_enable_keeps_other_fields(self):
+        """enabling DNS64 leaves the stored prefix and DNS64 for Localhost as they are"""
+        unbound = "<dns64><prefix>2001:db8:64::/96</prefix><allow_dns64_for_localhost></allow_dns64_for_localhost></dns64>"
+        result = self.run_with_config(dict(dns64=True), unbound=unbound, system=NAT64_OVERRIDE)
+        self.assertEqual(result["commands"], ["update dns_resolver pfsense_dns_resolver set dns64=True"])
+        self.assertEqual(
+            [(elt.tag, elt.text) for elt in self.stored_unbound().find("dns64")],
+            [("prefix", "2001:db8:64::/96"), ("allow_dns64_for_localhost", None), ("enable", None)],
+        )
+
+    def test_dns64_localhost_keeps_other_fields(self):
+        """DNS64 for Localhost alone leaves DNS64 and its prefix as they are"""
+        unbound = "<dns64><enable></enable><prefix>2001:db8:64::/96</prefix></dns64>"
+        result = self.run_with_config(dict(allow_dns64_for_localhost=True), unbound=unbound, system=NAT64_OVERRIDE)
+        self.assertEqual(result["commands"], ["update dns_resolver pfsense_dns_resolver set allow_dns64_for_localhost=True"])
+        self.assertEqual(
+            [(elt.tag, elt.text) for elt in self.stored_unbound().find("dns64")],
+            [("enable", None), ("prefix", "2001:db8:64::/96"), ("allow_dns64_for_localhost", None)],
+        )
+
+    def test_dns64_clear_prefix_keeps_other_fields(self):
+        """clearing the prefix leaves DNS64 and DNS64 for Localhost as they are"""
+        unbound = "<dns64><enable></enable><prefix>2001:db8:64::/96</prefix><allow_dns64_for_localhost></allow_dns64_for_localhost></dns64>"
+        result = self.run_with_config(dict(dns64_prefix=""), unbound=unbound)
+        self.assertEqual(result["commands"], ["update dns_resolver pfsense_dns_resolver set dns64_prefix=none"])
+        self.assertEqual([(elt.tag, elt.text) for elt in self.stored_unbound().find("dns64")], [("enable", None), ("allow_dns64_for_localhost", None)])
