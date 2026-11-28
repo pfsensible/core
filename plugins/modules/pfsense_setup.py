@@ -915,6 +915,7 @@ load_thermal_hardware();"""
         values += self.format_updated_cli_field(self.obj, self.diff["before"], "statepolicy", add_comma=(values), log_none=False)
         for param in SSHGUARD_VALUES:
             values += self.format_updated_cli_field(self.obj, self.diff["before"], param, add_comma=(values), log_none=True)
+        values += self.format_updated_cli_field(self.obj, self.diff["before"], "sshguard_whitelist", add_comma=(values), log_none=True)
 
         values += self.format_updated_cli_field(obj_after, obj_before, "webguicert", add_comma=(values), log_none=False)
         values += self.format_updated_cli_field(obj_after, obj_before, "webguicss", add_comma=(values), log_none=False)
