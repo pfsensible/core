@@ -10,7 +10,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
-from ansible_collections.pfsensible.core.plugins.modules import pfsense_virtual_ip_alias, pfsense_virtual_ip_carp
+from ansible_collections.pfsensible.core.plugins.modules import pfsense_virtual_ip_alias, pfsense_virtual_ip_carp, pfsense_virtual_ip_other
 from .pfsense_module import TestPFSenseModule
 
 
@@ -22,6 +22,7 @@ class TestVirtualIP(TestPFSenseModule):
         self.config_file = "pfsense_nat_port_forward_config.xml"
         self.stacked = False
         self.existing_mode = "carp"
+        self.fixture_edits = []
 
     def load_fixtures(self):
         super(TestVirtualIP, self).load_fixtures()
@@ -51,6 +52,8 @@ class TestVirtualIP(TestPFSenseModule):
                 mode="ipalias", type="single", subnet="198.51.100.12", subnet_bits="29", interface="_viptestcarp", uniqid="testalias"
             ).items():
                 ET.SubElement(child, key).text = value
+        for edit in self.fixture_edits:
+            edit(tree.getroot())
         tree.write(self.tmp_file, encoding="utf-8", short_empty_elements=False)
 
     def test_delete_redacts_password_from_diff(self):
@@ -157,3 +160,28 @@ class TestVirtualIP(TestPFSenseModule):
         for address in ("198.51.100.0/31", "198.51.100.1/31", "2001:db8::/64"):
             with self.subTest(address=address), set_module_args(dict(address=address, interface="lan")):
                 self.execute_module(changed=True)
+
+    def test_reject_address_used_by_an_interface_or_pppoe_server(self):
+        def add_addresses(root):
+            root.find("interfaces/lan/ipaddrv6").text = "2001:DB8:0:1::1"
+            pppoe = ET.SubElement(ET.SubElement(root, "pppoes"), "pppoe")
+            for key, value in dict(mode="server", pppoeid="0", localip="198.51.100.1").items():
+                ET.SubElement(pppoe, key).text = value
+
+        self.fixture_edits.append(add_addresses)
+        interface_msg = "address is already assigned as a primary interface address"
+        for module, args, msg in (
+            (pfsense_virtual_ip_alias, dict(address="192.168.1.242/24", interface="Backup WAN IP"), interface_msg),
+            (pfsense_virtual_ip_alias, dict(address="192.168.1.242/32", interface="lo0"), interface_msg),
+            (pfsense_virtual_ip_alias, dict(address="2001:db8:0:1::1/64", interface="lan"), interface_msg),
+            (pfsense_virtual_ip_other, dict(address="192.168.240.137"), interface_msg),
+            (
+                pfsense_virtual_ip_carp,
+                dict(address="198.51.100.1/24", interface="lan", vhid=20, password="new-carp-password"),
+                "address is already used as the local address of a PPPoE server",
+            ),
+        ):
+            self.module = module
+            with self.subTest(module=module.__name__, address=args["address"]), set_module_args(args):
+                self.execute_module(failed=True, msg=msg)
+        self.phpshell.assert_not_called()

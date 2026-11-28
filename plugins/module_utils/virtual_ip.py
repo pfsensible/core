@@ -131,6 +131,7 @@ class PFSenseVirtualIPModule(PFSenseModuleBase):
             obj["interface"] = self._interface(self.params["interface"], address.ip)
         else:
             obj["interface"] = ""
+        self._check_address_unused(address.ip)
         self._get_ansible_param(obj, "descr")
 
         if self.mode == "carp":
@@ -171,10 +172,23 @@ class PFSenseVirtualIPModule(PFSenseModuleBase):
             self.module.fail_json(msg=f"{name} is not a valid interface")
         if not self.pfsense.is_interface_port(interface):
             self.module.fail_json(msg="interface must be an assigned pfSense interface")
-        for entry in self.pfsense.interfaces:
-            if str(address) in (entry.findtext("ipaddr"), entry.findtext("ipaddrv6")):
-                self.module.fail_json(msg="address is already assigned as a primary interface address")
         return interface
+
+    def _check_address_unused(self, address):
+        """Reject an address that an interface or a PPPoE server uses, as the web GUI does. _find_target() checks the other VIPs."""
+
+        def matches(value):
+            try:
+                return ip_address(value) == address
+            except ValueError:
+                return False
+
+        for entry in self.pfsense.interfaces:
+            if matches(entry.findtext("ipaddr")) or matches(entry.findtext("ipaddrv6")):
+                self.module.fail_json(msg="address is already assigned as a primary interface address")
+        for entry in self.pfsense.root.findall("pppoes/pppoe"):
+            if entry.findtext("mode") == "server" and matches(entry.findtext("localip")):
+                self.module.fail_json(msg="address is already used as the local address of a PPPoE server")
 
     def _find_target(self):
         target = None
