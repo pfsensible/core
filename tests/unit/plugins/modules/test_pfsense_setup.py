@@ -209,7 +209,7 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         system.remove(system.find("webgui"))
         tree.write(self.tmp_file)
 
-        with set_module_args(dict(interfacessort=False)):
+        with set_module_args(dict(interfacessort=False, webguiport=0)):
             self.assertEqual(self.changed(False)["commands"], [])
         with set_module_args(dict(interfacessort=False, dashboardcolumns=3)):
             result = self.changed(True)
@@ -624,6 +624,81 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.load_fixtures()
         with set_module_args(dict(althostnames=["fw.example.com", "fw example"])):
             self.assertIn("alternate hostname fw example", self.failed()["msg"])
+
+    def test_setup_webguiport(self):
+        """test setup webguiport: set, again (no change), changed, then back to the default with 0"""
+        self.load_fixtures()
+        with set_module_args(dict(webguiport=8443, _ansible_diff=True)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set webguiport='8443'"])
+        self.assertNotIn("port", result["diff"]["before"]["webgui"])
+        self.assertEqual(result["diff"]["after"]["webgui"]["port"], "8443")
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/port"), "8443")
+        # What the page does on save: the filter reload moves the anti-lockout rule, and the webConfigurator restarts
+        self.assertIn("filter_configure();", self.phpshell.call_args[0][0])
+        self.assertIn("restart_GUI();", self.phpshell.call_args[0][0])
+        self.phpshell.reset_mock()
+        with set_module_args(dict(webguiport=8443)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        with set_module_args(dict(webguiport=65535)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set webguiport='65535'"])
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/port"), "65535")
+        self.assertIn("restart_GUI();", self.phpshell.call_args[0][0])
+        with set_module_args(dict(webguiport=0)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set webguiport=none"])
+        webgui = ET.parse(self.tmp_file).find("system/webgui")
+        self.assertIsNone(webgui.find("port"))
+        self.assertEqual(webgui.findtext("protocol"), "http")
+        self.assertEqual(webgui.findtext("ssl-certref"), "5c00e5f9029df")
+        self.assertIn("restart_GUI();", self.phpshell.call_args[0][0])
+        self.phpshell.reset_mock()
+        with set_module_args(dict(webguiport=0)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+
+    def test_setup_webguiport_restart_only_on_change(self):
+        """test that the webConfigurator restarts for a port change, not for another setting, and that an omitted port is kept"""
+        self.load_fixtures()
+        with set_module_args(dict(hostname="acme", webguifixedmenu=True)):
+            self.changed(True)
+        self.assertNotIn("restart_GUI();", self.phpshell.call_args[0][0])
+        with set_module_args(dict(hostname="acme2", webguiport=8443)):
+            self.changed(True)
+        self.assertIn("restart_GUI();", self.phpshell.call_args[0][0])
+        with set_module_args(dict(hostname="acme3", webguiport=8443)):
+            self.changed(True)
+        self.assertNotIn("restart_GUI();", self.phpshell.call_args[0][0])
+        with set_module_args(dict(hostname="acme4")):
+            self.changed(True)
+        self.assertNotIn("restart_GUI();", self.phpshell.call_args[0][0])
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/port"), "8443")
+
+    def test_setup_webguiport_empty(self):
+        """test that 0 removes an empty port element without a restart, as pfSense reads it as the default port"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        ET.SubElement(tree.find("system/webgui"), "port")
+        tree.write(self.tmp_file)
+        with set_module_args(dict(webguiport=0)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set webguiport=none"])
+        self.assertIsNone(ET.parse(self.tmp_file).find("system/webgui/port"))
+        self.assertNotIn("restart_GUI();", self.phpshell.call_args[0][0])
+        with set_module_args(dict(webguiport=0)):
+            self.assertEqual(self.changed(False)["commands"], [])
+
+    def test_setup_webguiport_invalid(self):
+        """test setup webguiport values the web form does not accept"""
+        self.load_fixtures()
+        for value in (-1, 65536):
+            with set_module_args(dict(webguiport=value)):
+                self.assertEqual(self.failed()["msg"], "webguiport must be 0 (pfSense's default port) or a port number from 1 to 65535.")
+        with set_module_args(dict(webguiport="https")):
+            self.assertIn("cannot be converted to an int", self.failed()["msg"])
+        self.assertFalse(self.load_xml_result())
 
     def test_setup_ipv6allow(self):
         """test setup ipv6allow: off (the fixture has it on), again (no change), then on"""

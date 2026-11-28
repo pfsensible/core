@@ -79,6 +79,14 @@ options:
     required: false
     type: str
     version_added: 0.7.2
+  webguiport:
+    description: >
+      TCP port of the webConfigurator (System > Advanced > Admin Access), from 1 to 65535. V(0) removes the setting, and pfSense then uses its default
+      port, 80 for HTTP or 443 for HTTPS. When the port changes, the module restarts the webConfigurator and reloads the filter, as the page does on save,
+      so the anti-lockout rule follows the new port.
+    required: false
+    type: int
+    version_added: 0.8.0
   webguicss:
     description: >
         Choose an alternative CSS file (if installed) to change the appearance of the webConfigurator. Custom themes are also supported.
@@ -385,6 +393,7 @@ SETUP_ARGUMENT_SPEC = dict(
     authmode=dict(required=False, type="str"),
     shellauth=dict(required=False, type="bool"),
     webguicert=dict(required=False, type="str"),
+    webguiport=dict(required=False, type="int"),
     webguicss=dict(required=False, type="str"),
     webguifixedmenu=dict(required=False, type="bool"),
     webguihostnamemenu=dict(required=False, type="str", choices=["nohost", "hostonly", "fqdn"]),
@@ -451,6 +460,12 @@ def p2o_maximumstates(self, name, params, obj):
         obj[name] = str(params[name])
 
 
+def p2o_webguiport(self, name, params, obj):
+    # 0 means the default port: no value, and _params_to_obj() removes the stored one
+    if params[name]:
+        obj[name] = str(params[name])
+
+
 def p2o_webguicss(self, name, params, obj):
     if params[name] is not None:
         # Add .css suffix if not present
@@ -488,6 +503,7 @@ SETUP_ARG_ROUTE = dict(
     maximumstates=dict(parse=p2o_maximumstates),
     webguicert=dict(parse=p2o_cert, validate=validate_cert),
     webguicss=dict(parse=p2o_webguicss, validate=validate_webguicss),
+    webguiport=dict(parse=p2o_webguiport),
 )
 
 # Booleans that map to different values
@@ -525,6 +541,7 @@ SETUP_MAP_PARAM = [
     ("webguifixedmenu", "webgui/webguifixedmenu"),
     ("webguihostnamemenu", "webgui/webguihostnamemenu"),
     ("webguileftcolumnhyper", "webgui/webguileftcolumnhyper"),
+    ("webguiport", "webgui/port"),
 ]
 
 
@@ -619,6 +636,8 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
         # As the web GUI does, no value removes the setting
         if self.params.get("althostnames") == []:
             webgui.pop("althostnames", None)
+        if self.params.get("webguiport") == 0:
+            webgui.pop("port", None)
         for param in ("maximumstates",) + SSHGUARD_VALUES:
             if self.params.get(param) == 0:
                 obj.pop(param, None)
@@ -653,6 +672,10 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
 
         if params.get("maximumstates") is not None and params["maximumstates"] < 0:
             self.module.fail_json(msg="The Firewall Maximum States value must be 0 or more.")
+
+        # The web form takes a number from 1 to 65535 (min 1, max 65535)
+        if params.get("webguiport") is not None and not 0 <= params["webguiport"] <= 65535:
+            self.module.fail_json(msg="webguiport must be 0 (pfSense's default port) or a port number from 1 to 65535.")
 
         # The web form takes a multiple of 10, 10 or more (min 10, step 10)
         for param in SSHGUARD_VALUES:
@@ -827,7 +850,9 @@ load_thermal_hardware();"""
 
         webgui = self.obj.get("webgui") or {}
         before_webgui = self.diff["before"].get("webgui") or {}
-        if webgui.get("ssl-certref") != before_webgui.get("ssl-certref"):
+        # What System > Advanced > Admin Access does when the certificate or the port changes. pfSense reads an empty port
+        # as the default one. The filter reload above moves the anti-lockout rule to the new port.
+        if webgui.get("ssl-certref") != before_webgui.get("ssl-certref") or (webgui.get("port") or None) != (before_webgui.get("port") or None):
             cmd += "restart_GUI();\n"
 
         self.result["cmd"] = cmd
@@ -875,6 +900,7 @@ load_thermal_hardware();"""
             values += self.format_updated_cli_field(self.obj, self.diff["before"], param, add_comma=(values), log_none=True)
 
         values += self.format_updated_cli_field(obj_after, obj_before, "webguicert", add_comma=(values), log_none=False)
+        values += self.format_updated_cli_field(webgui, bwebgui, "port", fname="webguiport", add_comma=(values), log_none=True)
         values += self.format_updated_cli_field(obj_after, obj_before, "webguicss", add_comma=(values), log_none=False)
         values += self.format_updated_cli_field(webgui, bwebgui, "webguifixedmenu", fvalue=self.fvalue_bool, add_comma=(values), log_none=False)
         values += self.format_updated_cli_field(webgui, bwebgui, "webguihostnamemenu", add_comma=(values), log_none=False)
