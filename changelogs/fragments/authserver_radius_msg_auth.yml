@@ -1,0 +1,2 @@
+minor_changes:
+  - pfsense_authserver_radius - add the ``msg_auth`` option to send the Message-Authenticator attribute or not (Disable Message Authenticator in the webGUI). pfSense sends it only when ``disable_radius_msg_auth`` is absent, so ``true`` removes the element and ``false`` writes it empty. When omitted, the stored setting is kept.

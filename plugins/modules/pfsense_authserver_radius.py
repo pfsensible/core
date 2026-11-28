@@ -58,6 +58,16 @@ options:
     description: IP to use for the "NAS-IP-Address" attribute during RADIUS Acccess-Requests, must be an interface name
     default: lan
     type: str
+  msg_auth:
+    description:
+      - Send the Message-Authenticator attribute in the RADIUS Access-Requests. Some legacy RADIUS servers need it turned off.
+      - >
+        pfSense sends the attribute only when the C(disable_radius_msg_auth) element is absent. As the webGUI does (Disable Message Authenticator),
+        V(true) removes the element and V(false) writes it empty.
+      - When omitted, the stored setting is kept, and a new server sends the attribute.
+      - The pfSense configuration upgrade that added the setting turned the attribute off on the RADIUS servers that already existed.
+    type: bool
+    version_added: "0.8.0"
 """
 
 EXAMPLES = """
@@ -99,6 +109,7 @@ AUTHSERVER_RADIUS_SPEC = {
     "secret": {"type": "str", "no_log": True},
     "timeout": {"default": "5", "type": "int"},
     "nasip_attribute": {"default": "lan", "type": "str"},
+    "msg_auth": {"type": "bool"},
 }
 
 # The options, and where they are stored
@@ -126,7 +137,11 @@ class PFSenseAuthserverRADIUSModule(PFSenseModuleBase):
 
     def __init__(self, module, pfsense=None):
         super(PFSenseAuthserverRADIUSModule, self).__init__(
-            module, pfsense, key="name", map_param=[(param, field) for param, field in AUTHSERVER_RADIUS_FIELDS if param != field]
+            module,
+            pfsense,
+            key="name",
+            map_param=[(param, field) for param, field in AUTHSERVER_RADIUS_FIELDS if param != field],
+            arg_route={"msg_auth": {"parse": PFSenseAuthserverRADIUSModule._parse_msg_auth}},
         )
         self.name = "pfsense_authserver_radius"
         self.root_elt = self.pfsense.get_element("system")
@@ -140,6 +155,11 @@ class PFSenseAuthserverRADIUSModule(PFSenseModuleBase):
 
         if int(self.params["timeout"]) < 1:
             self.module.fail_json(msg="timeout {0} must be greater than 1".format(self.params["timeout"]))
+
+    def _parse_msg_auth(self, name, params, obj):
+        # Stored inverted, as the webGUI does: false writes an empty element, and _get_params_to_remove() removes it for true
+        if not params[name]:
+            obj["disable_radius_msg_auth"] = ""
 
     ##############################
     # XML processing
@@ -172,6 +192,14 @@ class PFSenseAuthserverRADIUSModule(PFSenseModuleBase):
         else:
             self.root_elt.append(self.target_elt)
 
+    def _get_params_to_remove(self):
+        """Return fields to remove during an update"""
+        to_remove = super(PFSenseAuthserverRADIUSModule, self)._get_params_to_remove()
+        # pfSense sends the Message-Authenticator attribute when the element is absent
+        if self.params.get("msg_auth"):
+            to_remove.append("disable_radius_msg_auth")
+        return to_remove
+
     ##############################
     # run
     #
@@ -200,6 +228,12 @@ class PFSenseAuthserverRADIUSModule(PFSenseModuleBase):
                 values += self.format_cli_field(self.obj, field, fname=param)
             else:
                 values += self.format_updated_cli_field(self.diff["after"], before, field, fname=param, add_comma=(values))
+        # True when pfSense sends the Message-Authenticator attribute, logged when given or changed
+        if before is None:
+            if self.params.get("msg_auth") is not None:
+                values += ", msg_auth={0}".format(self.params["msg_auth"])
+        elif ("disable_radius_msg_auth" in self.diff["after"]) != ("disable_radius_msg_auth" in before):
+            values += "{0}msg_auth={1}".format(", " if values else "", "disable_radius_msg_auth" not in self.diff["after"])
         return values
 
     def format_cli_field(self, after, field, *args, **kwargs):
