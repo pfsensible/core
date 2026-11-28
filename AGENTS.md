@@ -34,6 +34,23 @@ changes.
 - Start with a focused run, for example
   `ansible-test units --requirements tests/unit/plugins/modules/test_pfsense_dns_resolver.py`.
   CI also runs `ansible-test sanity`, `ruff check`, and `ruff format --check --diff`.
+- In new Python unit tests, put the standard Ansible boilerplate after the
+  copyright and license comments and before the other imports.
+
+  ```python
+  from __future__ import absolute_import, division, print_function
+
+  __metaclass__ = type
+  ```
+
+- Run both Ansible boilerplate sanity checks on every new Python file. Pass the
+  paths of the files you added, as in this example.
+
+  ```bash
+  ansible-test sanity --test future-import-boilerplate --test metaclass-boilerplate \
+    tests/unit/plugins/modules/test_pfsense_group.py
+  ```
+
 - For validation against a pfSense VM, see the [appliance test guide](tests/system/README.md).
 
 ## Pick up existing work
