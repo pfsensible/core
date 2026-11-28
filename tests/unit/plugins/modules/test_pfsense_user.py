@@ -7,6 +7,7 @@ __metaclass__ = type
 
 import pytest
 import sys
+import xml.etree.ElementTree as ET
 
 if sys.version_info < (2, 7):
     pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
@@ -98,6 +99,23 @@ class TestPFSenseUserModule(TestPFSenseModule):
             result = self.execute_module(changed=True)
         self.assertNotIn(TESTDEL_HASH, repr(result))
         self.assertEqual(result["diff"]["before"]["bcrypt-hash"], REDACTED)
+
+    def test_user_diff_hides_ipsec_psk(self):
+        """test that the diff of an update and of a deletion hides the IPsec pre-shared key of the user"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        ET.SubElement(tree.find("system/user[name='testdel']"), "ipsecpsk").text = "user-psk"
+        tree.write(self.tmp_file, encoding="utf-8")
+        with set_module_args(dict(name="testdel", descr="Keep Me", _ansible_diff=True)):
+            result = self.changed(True)
+        self.assertNotIn("user-psk", repr(result))
+        self.assertEqual(result["diff"]["before"]["ipsecpsk"], REDACTED)
+        self.assertEqual(result["diff"]["after"]["ipsecpsk"], REDACTED)
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/user[name='testdel']/ipsecpsk"), "user-psk")
+        with set_module_args(dict(name="testdel", state="absent", _ansible_diff=True)):
+            result = self.changed(True)
+        self.assertNotIn("user-psk", repr(result))
+        self.assertEqual(result["diff"]["before"]["ipsecpsk"], REDACTED)
 
     ##############
     # misc
