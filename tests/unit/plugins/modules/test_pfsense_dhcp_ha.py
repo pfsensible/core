@@ -138,6 +138,19 @@ class TestPFSenseDHCPHAModule(TestPFSenseModule):
         self.assertNotIn("localname", self.stored())
         self.run_module(localname="")
 
+    @parameterized.expand([("localip",), ("remotename",), ("remoteip",)])
+    def test_empty_peer_setting_removes_it(self, field):
+        self.write_config(kea=SYNCED.replace("<enable></enable><role>standby</role>", ""))
+        result = self.run_module(changed=True, **{field: ""})
+        self.assertEqual(result["commands"], ["update dhcp_ha kea set {0}=none".format(field)])
+        self.assertNotIn(field, self.stored())
+        self.run_module(**{field: ""})
+
+    def test_disable_and_remove_peer_settings(self):
+        self.write_config(kea=SYNCED.replace("</ha>", "<heartbeatdelay>5000</heartbeatdelay></ha>"))
+        self.run_module(changed=True, enable=False, localip="", remotename="", remoteip="")
+        self.assertEqual(self.stored(), dict(heartbeatdelay="5000"))
+
     def test_inet6(self):
         result = self.run_module(changed=True, ipprotocol="inet6", **PRIMARY)
         self.assertEqual(result["commands"][0].split(" set ")[0], "update dhcp_ha kea6")
@@ -173,6 +186,7 @@ class TestPFSenseDHCPHAModule(TestPFSenseModule):
             ("maxrejectedleaseupdates must be an integer, 0 or more", dict(maxrejectedleaseupdates=True)),
             ("remotename is required", dict(enable=True, localip="192.168.4.1", remoteip="192.168.4.2")),
             ("localip is required", dict(enable=True, remotename="fw2", remoteip="192.168.4.2")),
+            ("remoteip is required", dict(enable=True, localip="192.168.4.1", remotename="fw2", remoteip="")),
             ("scert is required with tls", dict(tls=True)),
             ("certificate 'Missing' not found", dict(tls=True, scert="Missing")),
             ("certificate 'No key' has no private key", dict(tls=True, scert="No key")),
