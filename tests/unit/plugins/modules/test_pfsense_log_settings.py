@@ -29,15 +29,23 @@ class TestPFSenseLogSettingsModule(TestPFSenseModule):
         self.logconfigchanges_before = None
         # value of syslog/sourceip in the config before the test (None: absent), empty in the fixture
         self.sourceip_before = ""
+        # value of syslog/default_log_level in the config before the test (None: absent)
+        self.default_log_level_before = None
+        # True when syslog/nologipoptions is in the config before the test
+        self.nologipoptions_before = False
 
     ##############
     # tests utils
     #
     def load_fixtures(self):
-        """loading data, with the logconfigchanges and sourceip values of the test"""
+        """loading data, with the logconfigchanges, sourceip, default_log_level and nologipoptions values of the test"""
         config = load_fixture(self.get_config_file())
         if self.logconfigchanges_before is not None:
             config = config.replace("<syslog>", "<syslog>\n\t\t<logconfigchanges>{0}</logconfigchanges>".format(self.logconfigchanges_before), 1)
+        if self.default_log_level_before is not None:
+            config = config.replace("<syslog>", "<syslog>\n\t\t<default_log_level>{0}</default_log_level>".format(self.default_log_level_before), 1)
+        if self.nologipoptions_before:
+            config = config.replace("<syslog>", "<syslog>\n\t\t<nologipoptions></nologipoptions>", 1)
         if self.sourceip_before != "":
             sourceip = "" if self.sourceip_before is None else "<sourceip>{0}</sourceip>".format(self.sourceip_before)
             config = config.replace("<sourceip></sourceip>", sourceip, 1)
@@ -119,6 +127,18 @@ class TestPFSenseLogSettingsModule(TestPFSenseModule):
                 self.assert_not_find_xml_elt(target_elt, "logconfigchanges")
             else:
                 self.assert_xml_elt_equal(target_elt, "logconfigchanges", self.logconfigchanges_before)
+            # Removed when set to an empty string
+            if obj.get("default_log_level"):
+                self.assert_xml_elt_equal(target_elt, "default_log_level", obj["default_log_level"])
+            elif "default_log_level" in obj or self.default_log_level_before is None:
+                self.assert_not_find_xml_elt(target_elt, "default_log_level")
+            else:
+                self.assert_xml_elt_equal(target_elt, "default_log_level", self.default_log_level_before)
+            # Stored as an empty element when true, removed when false
+            if obj.get("nologipoptions", self.nologipoptions_before):
+                self.assert_xml_elt_equal(target_elt, "nologipoptions", "")
+            else:
+                self.assert_not_find_xml_elt(target_elt, "nologipoptions")
         check_param("filterdescriptions")
         check_bool_param("disablelocallogging")
         check_param("logfilesize")
@@ -361,6 +381,96 @@ class TestPFSenseLogSettingsModule(TestPFSenseModule):
         syslog = dict(rawfilter=True)
         command = "update log_settings syslog set rawfilter=True"
         self.do_module_test(syslog, command=command, state=None)
+
+    def assert_applied(self, filter_reload):
+        """check the PHP code that applies the changes"""
+        self.phpshell.assert_called_once()
+        php = self.phpshell.call_args[0][0]
+        self.assertIn("system_syslogd_start();", php)
+        self.assertEqual("filter_configure();" in php, filter_reload, php)
+
+    def test_syslog_nologipoptions_true(self):
+        """test log_settings nologipoptions=True, not set before"""
+        syslog = dict(nologipoptions=True)
+        command = "update log_settings syslog set nologipoptions=True"
+        self.do_module_test(syslog, command=command, state=None)
+        self.assert_applied(filter_reload=True)
+
+    def test_syslog_nologipoptions_true_set(self):
+        """test log_settings nologipoptions=True, set before"""
+        self.nologipoptions_before = True
+        syslog = dict(nologipoptions=True)
+        self.do_module_test(syslog, changed=False, state=None)
+        self.phpshell.assert_not_called()
+
+    def test_syslog_nologipoptions_false(self):
+        """test log_settings nologipoptions=False, set before"""
+        self.nologipoptions_before = True
+        syslog = dict(nologipoptions=False)
+        command = "update log_settings syslog set nologipoptions=False"
+        self.do_module_test(syslog, command=command, state=None)
+        self.assert_applied(filter_reload=True)
+
+    def test_syslog_nologipoptions_false_unset(self):
+        """test log_settings nologipoptions=False, not set before"""
+        syslog = dict(nologipoptions=False)
+        self.do_module_test(syslog, changed=False, state=None)
+        self.phpshell.assert_not_called()
+
+    def test_syslog_nologipoptions_kept(self):
+        """test log_settings without nologipoptions keeps it"""
+        self.nologipoptions_before = True
+        syslog = dict(rawfilter=True)
+        command = "update log_settings syslog set rawfilter=True"
+        self.do_module_test(syslog, command=command, state=None)
+        self.assert_applied(filter_reload=False)
+
+    @parameterized.expand([["*"], ["debug"], ["info"], ["notice"], ["warning"], ["err"], ["crit"], ["alert"], ["emerg"]])
+    def test_syslog_default_log_level(self, level):
+        """test log_settings default_log_level, not set before"""
+        syslog = dict(default_log_level=level)
+        command = "update log_settings syslog set default_log_level='{0}'".format(level)
+        self.do_module_test(syslog, command=command, state=None)
+        self.assert_applied(filter_reload=False)
+
+    def test_syslog_default_log_level_changed(self):
+        """test log_settings default_log_level, set to another level before"""
+        self.default_log_level_before = "err"
+        syslog = dict(default_log_level="notice")
+        command = "update log_settings syslog set default_log_level='notice'"
+        self.do_module_test(syslog, command=command, state=None)
+
+    def test_syslog_default_log_level_unchanged(self):
+        """test log_settings default_log_level, set to the same level before"""
+        self.default_log_level_before = "notice"
+        syslog = dict(default_log_level="notice")
+        self.do_module_test(syslog, changed=False, state=None)
+
+    def test_syslog_default_log_level_empty(self):
+        """test log_settings default_log_level='' removes the level, as the Default choice of the webGUI does"""
+        self.default_log_level_before = "notice"
+        syslog = dict(default_log_level="")
+        command = "update log_settings syslog set default_log_level=none"
+        self.do_module_test(syslog, command=command, state=None)
+        self.assert_applied(filter_reload=False)
+
+    def test_syslog_default_log_level_empty_unset(self):
+        """test log_settings default_log_level='', not set before"""
+        syslog = dict(default_log_level="")
+        self.do_module_test(syslog, changed=False, state=None)
+
+    def test_syslog_default_log_level_kept(self):
+        """test log_settings without default_log_level keeps it"""
+        self.default_log_level_before = "notice"
+        syslog = dict(rawfilter=True)
+        command = "update log_settings syslog set rawfilter=True"
+        self.do_module_test(syslog, command=command, state=None)
+
+    def test_syslog_default_log_level_invalid(self):
+        """test log_settings default_log_level with a level that does not exist"""
+        syslog = dict(default_log_level="default")
+        msg = "value of default_log_level must be one of: , *, debug, info, notice, warning, err, crit, alert, emerg, got: default"
+        self.do_module_test(syslog, msg=msg, state=None, failed=True)
 
     def test_syslog_logfilesize_valid1(self):
         """test log_settings logfilesize"""
