@@ -4,6 +4,9 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import base64
+import json
+import re
 import xml.etree.ElementTree as ET
 
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
@@ -34,6 +37,8 @@ class TestVirtualIP(TestPFSenseModule):
             type="single",
             interface="lan",
             vhid="11",
+            advskew="0",
+            advbase="1",
             password="previous-carp-password",
             uniqid="testcarp",
         )
@@ -47,6 +52,67 @@ class TestVirtualIP(TestPFSenseModule):
             ).items():
                 ET.SubElement(child, key).text = value
         tree.write(self.tmp_file, encoding="utf-8", short_empty_elements=False)
+
+    def applied_change(self):
+        """Return the change the module passed to pfSense to apply."""
+        encoded = re.search(r'base64_decode\("([^"]+)"\)', self.phpshell.call_args[0][0]).group(1)
+        return json.loads(base64.b64decode(encoded))
+
+    def assert_carp_password(self, password):
+        self.assert_xml_elt_value("virtualip", dict(subnet="192.0.2.10"), "password", password)
+
+    def test_update_without_password_keeps_stored_password(self):
+        with set_module_args(dict(address="192.0.2.10/24", interface="lan", vhid=11, descr="LAN gateway")):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["diff"]["after"]["descr"], "LAN gateway")
+        self.assertNotIn("password", result["diff"]["before"])
+        self.assertNotIn("password", result["diff"]["after"])
+        self.assertNotIn("previous-carp-password", str(result))
+        self.assert_carp_password("previous-carp-password")
+        change = self.applied_change()
+        self.assertFalse(change["configure"])
+        self.assertIsNone(change["remove"])
+
+    def test_unchanged_vip_without_password(self):
+        with set_module_args(dict(address="192.0.2.10/24", interface="lan", vhid=11, descr="Backup WAN IP")):
+            self.execute_module(changed=False)
+        self.assertFalse(self.load_xml_result())
+        self.phpshell.assert_not_called()
+
+    def test_update_password_reconfigures(self):
+        with set_module_args(dict(address="192.0.2.10/24", interface="lan", vhid=11, descr="Backup WAN IP", password="new-carp-password")):
+            result = self.execute_module(changed=True)
+        self.assertNotIn("password", result["diff"]["after"])
+        self.assertNotIn("new-carp-password", str(result))
+        self.assertNotIn("previous-carp-password", str(result))
+        self.assert_carp_password("new-carp-password")
+        change = self.applied_change()
+        self.assertTrue(change["configure"])
+        self.assertIsNone(change["remove"])
+
+    def test_same_password_is_unchanged(self):
+        with set_module_args(dict(address="192.0.2.10/24", interface="lan", vhid=11, descr="Backup WAN IP", password="previous-carp-password")):
+            self.execute_module(changed=False)
+        self.phpshell.assert_not_called()
+
+    def test_create_requires_password(self):
+        with set_module_args(dict(address="192.0.2.20/24", interface="lan", vhid=20)):
+            self.execute_module(failed=True, msg="password is required to create a CARP VIP")
+        self.assertFalse(self.load_xml_result())
+        self.phpshell.assert_not_called()
+
+        with set_module_args(dict(address="192.0.2.20/24", interface="lan", vhid=20, password="new-carp-password")):
+            result = self.execute_module(changed=True)
+        self.assertNotIn("password", result["diff"]["after"])
+        self.assertNotIn("new-carp-password", str(result))
+        self.assert_xml_elt_value("virtualip", dict(subnet="192.0.2.20"), "password", "new-carp-password")
+        self.assertTrue(self.applied_change()["configure"])
+
+    def test_reject_empty_password(self):
+        for address in ("192.0.2.10/24", "192.0.2.20/24"):
+            with self.subTest(address=address), set_module_args(dict(address=address, interface="lan", vhid=11, password="")):
+                self.execute_module(failed=True, msg="password must be nonempty")
+        self.phpshell.assert_not_called()
 
     def test_delete_redacts_password_from_diff(self):
         with set_module_args(dict(address="192.0.2.10", state="absent")):
