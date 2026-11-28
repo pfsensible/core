@@ -190,7 +190,7 @@ options:
   sshguard_threshold:
     description: >
       Login Protection Threshold (System > Advanced > Admin Access): attackers are blocked when their cumulative attack score exceeds it. Most attacks have
-      a score of 10. A multiple of 10, 10 or more, as the web form accepts. V(0) removes the setting, and pfSense then uses its default, 30.
+      a score of 10. A multiple of 10, 10 or more, as the web form accepts. V(0) sets pfSense's default, 30: an empty field, as the web GUI stores it.
     required: false
     type: int
     version_added: 0.8.0
@@ -198,14 +198,14 @@ options:
     description: >
       Login Protection Blocktime, in seconds: attackers are blocked for initially this time after exceeding the threshold. Subsequent blocks increase by a
       factor of 1.5. Attacks are unblocked at random intervals, so actual block times will be longer. A multiple of 10, 10 or more, as the web form accepts.
-      V(0) removes the setting, and pfSense then uses its default, 120.
+      V(0) sets pfSense's default, 120: an empty field, as the web GUI stores it.
     required: false
     type: int
     version_added: 0.8.0
   sshguard_detection_time:
     description: >
       Login Protection Detection time, in seconds: potential attackers are remembered for up to this time before their score is reset. A multiple of 10,
-      10 or more, as the web form accepts. V(0) removes the setting, and pfSense then uses its default, 1800.
+      10 or more, as the web form accepts. V(0) sets pfSense's default, 1800: an empty field, as the web GUI stores it.
     required: false
     type: int
     version_added: 0.8.0
@@ -297,29 +297,29 @@ options:
     version_added: 0.8.0
   maximumstates:
     description: >
-      Firewall Maximum States (System > Advanced > Firewall & NAT): the maximum number of connections to hold in the firewall state table. V(0) removes the
-      setting, and pfSense then uses its default, which depends on the memory of the system.
+      Firewall Maximum States (System > Advanced > Firewall & NAT): the maximum number of connections to hold in the firewall state table. V(0) sets
+      pfSense's default, which depends on the memory of the system: an empty field, as the web GUI stores it.
     required: false
     type: int
     version_added: 0.8.0
   maximumfrags:
     description: >
       Firewall Maximum Fragment Entries (System > Advanced > Firewall & NAT): the maximum number of packet fragments to hold for reassembly by scrub rules.
-      V(0) removes the setting, and pfSense then uses its default, 5000.
+      V(0) sets pfSense's default, 5000: an empty field, as the web GUI stores it.
     required: false
     type: int
     version_added: 0.8.0
   aliasesresolveinterval:
     description: >
       Aliases Hostnames Resolve Interval (System > Advanced > Firewall & NAT): the interval, in seconds, at which the hostnames configured on aliases are
-      resolved. V(0) removes the setting, and pfSense then uses its default, 300.
+      resolved. V(0) sets pfSense's default, 300: an empty field, as the web GUI stores it.
     required: false
     type: int
     version_added: 0.8.0
   reflectiontimeout:
     description: >
       Reflection Timeout (System > Advanced > Firewall & NAT), in seconds. It only applies to reflection on port forwards in NAT + proxy mode.
-      V(0) removes the setting, and pfSense then uses its default, 2000.
+      V(0) sets pfSense's default, 2000: an empty field, as the web GUI stores it.
     required: false
     type: int
     version_added: 0.8.0
@@ -469,10 +469,13 @@ def p2o_space_separated(self, name, params, obj):
         obj[name] = " ".join(params[name])
 
 
-def p2o_maximumstates(self, name, params, obj):
-    # 0 means pfSense's default: _params_to_obj() removes the setting
-    if params[name] is not None:
+def p2o_zero_default(self, name, params, obj):
+    # 0 means pfSense's default: an empty field, as the web GUI saves an empty input. pfSense reads a missing field
+    # the same way, so a missing field stays missing (obj holds the current settings).
+    if params[name] != 0:
         obj[name] = str(params[name])
+    elif name in obj:
+        obj[name] = ""
 
 
 def p2o_webguicss(self, name, params, obj):
@@ -509,7 +512,13 @@ SETUP_ARG_ROUTE = dict(
     logincss=dict(parse=p2o_logincss),
     sshguard_whitelist=dict(parse=p2o_network_list_to_space_separated),
     althostnames=dict(parse=p2o_space_separated),
-    maximumstates=dict(parse=p2o_maximumstates),
+    sshguard_threshold=dict(parse=p2o_zero_default),
+    sshguard_blocktime=dict(parse=p2o_zero_default),
+    sshguard_detection_time=dict(parse=p2o_zero_default),
+    maximumstates=dict(parse=p2o_zero_default),
+    maximumfrags=dict(parse=p2o_zero_default),
+    aliasesresolveinterval=dict(parse=p2o_zero_default),
+    reflectiontimeout=dict(parse=p2o_zero_default),
     webguicert=dict(parse=p2o_cert, validate=validate_cert),
     webguicss=dict(parse=p2o_webguicss, validate=validate_webguicss),
 )
@@ -522,7 +531,7 @@ SETUP_BOOL_VALUES = dict(
 
 POWERD_PARAMS = ("powerd_enable", "powerd_ac_mode", "powerd_battery_mode", "powerd_normal_mode")
 
-# The Firewall & NAT values, which take 0 to remove the setting, with their labels on the page
+# The Firewall & NAT values, which take 0 for pfSense's default, with their labels on the page
 FIREWALL_VALUES = dict(
     maximumstates="Firewall Maximum States",
     maximumfrags="Firewall Maximum Fragment Entries",
@@ -530,7 +539,7 @@ FIREWALL_VALUES = dict(
     reflectiontimeout="Reflection Timeout",
 )
 
-# The login protection values, which take 0 to remove the setting
+# The login protection values, which take 0 for pfSense's default
 SSHGUARD_VALUES = ("sshguard_threshold", "sshguard_blocktime", "sshguard_detection_time")
 SSHGUARD_PARAMS = ("sshguard_whitelist",) + SSHGUARD_VALUES
 
@@ -651,10 +660,6 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
         # As the web GUI does, no value removes the setting
         if self.params.get("althostnames") == []:
             webgui.pop("althostnames", None)
-        for param in tuple(FIREWALL_VALUES) + SSHGUARD_VALUES:
-            if self.params.get(param) == 0:
-                obj.pop(param, None)
-                self.params_to_delete.append(param)
         self._dns_params_to_obj(self.params, obj)
         return obj
 
