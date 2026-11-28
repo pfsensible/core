@@ -1871,6 +1871,12 @@ emFSCndVNi9BdTJFQU1vNHhZU2hYR1Z0M0gzUDE1TjlUTXN5UEltRXRTMmpEeER0d1lOSTBJUjhESGJQ
 			<descr>Interface lan Gateway</descr>
 		</gateway_item>
 		<defaultgw4>GW_WAN</defaultgw4>
+		<gateway_group>
+			<name>WAN_FAILOVER</name>
+			<item>GW_WAN|1|address</item>
+			<item>GW_LAN|2|address</item>
+			<trigger>down</trigger>
+		</gateway_group>
 	</gateways>
 	<installedpackages>
 		<package>
