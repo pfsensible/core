@@ -43,7 +43,11 @@ options:
     default: false
     type: bool
   interface:
-    description: The local interface used by the OpenVPN client. Accepts an IP Alias or CARP virtual IP description.
+    description:
+      - The local interface used by the OpenVPN client, by name or description, a gateway group, C(any) or C(lo0).
+      - An IP alias or CARP virtual IP is given as C(vip:) followed by its description or its address. Its description alone, or
+        C(_vip<uniqid>), is also accepted.
+      - Any other value fails, as in the web GUI.
     required: false
     default: wan
     type: str

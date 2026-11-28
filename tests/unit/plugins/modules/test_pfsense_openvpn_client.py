@@ -48,3 +48,26 @@ class TestPFSenseOpenVPNClientModule(TestPFSenseModule):
             self.assertEqual(result["diff"]["after"]["interface"], "wan")
             self.assertEqual(result["diff"]["after"]["ipaddr"], "")
             self.changed(False)
+
+    def test_openvpn_client_vip_prefix(self):
+        """vip: and a VIP's address, as pfsense_ipsec takes it"""
+        obj = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", interface="vip:192.0.2.10", data_ciphers=["AES-256-GCM"])
+        with set_module_args(obj):
+            result = self.execute_module(changed=True)
+            self.assertEqual(result["diff"]["after"]["interface"], "_viptestcarp")
+            self.assertEqual(result["diff"]["after"]["ipaddr"], "192.0.2.10")
+            self.changed(False)
+
+    def test_openvpn_client_invalid_interface(self):
+        """what the web GUI does not offer fails"""
+        for interface, msg in (
+            (
+                "wan2",
+                '"wan2" is not a valid interface for OpenVPN. Use an interface, a gateway group, any, lo0, '
+                "or vip: followed by the description or the address of a virtual IP.",
+            ),
+            ("vip:Renamed VIP", 'Cannot find virtual IP "Renamed VIP". OpenVPN can bind to IP alias and CARP virtual IPs.'),
+        ):
+            obj = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", interface=interface, data_ciphers=["AES-256-GCM"])
+            with self.subTest(interface=interface), set_module_args(obj):
+                self.execute_module(failed=True, msg=msg)
