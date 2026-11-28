@@ -209,7 +209,6 @@ import argparse
 import json
 import re
 import socket
-import sys
 import yaml
 import traceback
 import os
@@ -244,13 +243,6 @@ OUTPUT_SRC_NAT_OPTION_FIELDS = ["staticnatport", "ipprotocol"]
 OUTPUT_DST_NAT_OPTION_FIELDS = ["associated_rule", "natreflection"]
 
 display = Display()
-
-
-def to_unicode(string):
-    """return a unicode representation of string if required"""
-    if sys.version_info[0] >= 3:
-        return string
-    return string.decode("utf-8")
 
 
 def ordered_load(stream, loader_cls=yaml.SafeLoader, object_pairs_hook=OrderedDict):
@@ -293,13 +285,13 @@ def static_vars(**kwargs):
 @lru_cache(maxsize=None)
 def to_ip_address(address):
     """convert address to IPv4Address or IPv6Address"""
-    return ipaddress.ip_address(to_unicode(address))
+    return ipaddress.ip_address(address)
 
 
 @lru_cache(maxsize=None)
 def to_ip_network(address, strict=True):
     """convert address to IPv4Network or IPv6Network"""
-    return ipaddress.ip_network(to_unicode(address), strict=strict)
+    return ipaddress.ip_network(address, strict=strict)
 
 
 @lru_cache(maxsize=None)
@@ -311,7 +303,7 @@ def to_ip_network(address, strict=True):
 def is_private_ip(address):
     """check if ip address is class A, B or C"""
     if not isinstance(address, ipaddress.IPv4Address):
-        ip_address = to_ip_address(to_unicode(address))
+        ip_address = to_ip_address(address)
     else:
         ip_address = address
     return ip_address in is_private_ip.classA or ip_address in is_private_ip.classB or ip_address in is_private_ip.classC
@@ -326,7 +318,7 @@ def is_private_ip(address):
 def is_private_network(address):
     """check if network is class A, B or C"""
     if not isinstance(address, ipaddress.IPv4Network):
-        net = to_ip_network(to_unicode(address))
+        net = to_ip_network(address)
     else:
         net = address
     return net.subnet_of(is_private_network.classA) or net.subnet_of(is_private_network.classB) or net.subnet_of(is_private_network.classC)
@@ -340,7 +332,7 @@ def is_private_network(address):
 def is_ip_broadcast(address):
     """check if ip address is ip broadcast address"""
     if not isinstance(address, ipaddress.IPv4Address):
-        ip_address = to_ip_address(to_unicode(address))
+        ip_address = to_ip_address(address)
     else:
         ip_address = address
     return ip_address == is_ip_broadcast.ip_broadcast or ip_address in is_ip_broadcast.net_multicast
@@ -389,7 +381,7 @@ def resolve_hostname(address, dns_servers=None):
 def is_valid_ip(address):
     """validate ip address format"""
     try:
-        to_ip_address(to_unicode(address))
+        to_ip_address(address)
         return True
     except ValueError:
         return False
@@ -418,7 +410,7 @@ def is_valid_port_range(port_range):
 def is_valid_network(address):
     """validate network address format"""
     try:
-        to_ip_network(to_unicode(address))
+        to_ip_network(address)
         return True
     except ValueError:
         return False
@@ -557,7 +549,7 @@ class PFSenseHostAlias(object):
 
             # it's an ip address
             try:
-                host_ip = to_ip_address(to_unicode(address))
+                host_ip = to_ip_address(address)
                 self.ips.append(host_ip)
                 continue
             except ValueError:
@@ -565,7 +557,7 @@ class PFSenseHostAlias(object):
 
             # it's an ip network
             try:
-                net = to_ip_network(to_unicode(address))
+                net = to_ip_network(address)
                 self.networks.append(net)
                 continue
             except ValueError:
@@ -575,7 +567,7 @@ class PFSenseHostAlias(object):
             if address not in data.all_aliases:
                 if is_fqdn(address):
                     resolved_ip = resolve_hostname(address, self.dns)
-                    host_ip = to_ip_address(to_unicode(resolved_ip))
+                    host_ip = to_ip_address(resolved_ip)
                     self.ips.append(host_ip)
                     continue
 
@@ -1981,7 +1973,7 @@ class PFSenseDataParser(object):
                 # get the ips and networks
                 for ip in interface["ip"].split():
                     try:
-                        local_network = to_ip_network(to_unicode(ip), False)
+                        local_network = to_ip_network(ip, False)
                         str_net = str(local_network)
                         net_interface_definition.append(str_net)
                     except ValueError:
@@ -1991,7 +1983,7 @@ class PFSenseDataParser(object):
                     group = re.match(r"([^\/]*)\/(\d+)", ip)
                     try:
                         if group:
-                            ip = to_ip_address(to_unicode(group.group(1)))
+                            ip = to_ip_address(group.group(1))
                             str_ip = str(ip)
                             interface_definition.append(str_ip)
                     except ValueError:
@@ -2165,7 +2157,7 @@ class PFSenseDataParser(object):
             if "ip" in interface:
                 for ip in interface["ip"].split():
                     try:
-                        local_network = to_ip_network(to_unicode(ip), False)
+                        local_network = to_ip_network(ip, False)
                         if first_local_network is None:
                             first_local_network = local_network
                     except ValueError:
@@ -2179,7 +2171,7 @@ class PFSenseDataParser(object):
                     # extracting & checking ip
                     group = re.match(r"([^\/]*)\/(\d+)", ip)
                     try:
-                        local_ip = to_ip_address(to_unicode(group.group(1)))
+                        local_ip = to_ip_address(group.group(1))
                         if first_local_ip is None:
                             first_local_ip = local_ip
                     except ValueError:
@@ -2194,7 +2186,7 @@ class PFSenseDataParser(object):
                 networks = self._data.unalias_ip(interface["remote_networks"])
                 for network in networks:
                     try:
-                        remote_networks.add(to_ip_network(to_unicode(network)))
+                        remote_networks.add(to_ip_network(network))
                     except ValueError:
                         self._data.set_error("Invalid network " + network + " in remote_networks of " + name)
                         return {}
@@ -2205,7 +2197,7 @@ class PFSenseDataParser(object):
                 networks = self._data.unalias_ip(interface["adjacent_networks"])
                 for network in networks:
                     try:
-                        adjacent_networks.add(to_ip_network(to_unicode(network)))
+                        adjacent_networks.add(to_ip_network(network))
                     except ValueError:
                         self._data.set_error("Invalid network " + network + " in adjacent_networks of " + name)
                         return {}
