@@ -17,6 +17,9 @@ MAC_LIST_OPTIONS = ("mac_allow", "mac_deny")
 REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 REDACTED_PREVIOUS = "(previous value)"
 
+# The keys services_dhcp.php stores in a server and in its pools, and services_dhcp_edit.php in a static mapping
+DHCPSERVER_SECRET_FIELDS = ("ddnsdomainkey", "omapi_key")
+
 DHCPSERVER_ARGUMENT_SPEC = dict(
     state=dict(type="str", default="present", choices=["present", "absent"]),
     interface=dict(required=True, type="str"),
@@ -346,24 +349,30 @@ class PFSenseDHCPServerModule(PFSenseModuleBase):
             self.diff["before"] = {}
 
     @staticmethod
-    def _redact_staticmap(staticmap):
-        """hide the dynamic DNS key of a static mapping"""
-        if isinstance(staticmap, dict) and staticmap.get("ddnsdomainkey"):
-            return dict(staticmap, ddnsdomainkey=REDACTED)
-        return staticmap
+    def _redact_entry(entry):
+        """hide the keys of a pool or a static mapping"""
+        if not isinstance(entry, dict):
+            return entry
+        redacted = dict(entry)
+        for field in DHCPSERVER_SECRET_FIELDS:
+            if entry.get(field):
+                redacted[field] = REDACTED
+        return redacted
 
     def _run_post(self):
-        # The diff holds the stored server, with its static mappings. Ansible only hides the key given to this task: hide the
-        # stored ones too, and give the previous key of the server another placeholder so that the diff still shows a change
+        # The diff holds the stored server, with its pools and static mappings. Ansible only hides the key given to this task:
+        # hide the stored ones too, and give the previous key of the server another placeholder so that the diff still shows a change
         before, after = dict(self.diff["before"]), dict(self.diff["after"])
-        if before.get("ddnsdomainkey"):
-            before["ddnsdomainkey"] = REDACTED_PREVIOUS if after.get("ddnsdomainkey") and after["ddnsdomainkey"] != before["ddnsdomainkey"] else REDACTED
-        if after.get("ddnsdomainkey"):
-            after["ddnsdomainkey"] = REDACTED
+        for field in DHCPSERVER_SECRET_FIELDS:
+            if before.get(field):
+                before[field] = REDACTED_PREVIOUS if after.get(field) and after[field] != before[field] else REDACTED
+            if after.get(field):
+                after[field] = REDACTED
         for snapshot in (before, after):
-            staticmaps = snapshot.get("staticmap")
-            if isinstance(staticmaps, list):
-                snapshot["staticmap"] = [self._redact_staticmap(staticmap) for staticmap in staticmaps]
-            elif staticmaps is not None:
-                snapshot["staticmap"] = self._redact_staticmap(staticmaps)
+            for child in ("pool", "staticmap"):
+                entries = snapshot.get(child)
+                if isinstance(entries, list):
+                    snapshot[child] = [self._redact_entry(entry) for entry in entries]
+                elif entries is not None:
+                    snapshot[child] = self._redact_entry(entries)
         self.diff["before"], self.diff["after"] = before, after
