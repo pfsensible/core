@@ -333,7 +333,10 @@ EXAMPLES = """
 
 RETURN = r"""
 shared_key:
-    description: The generated shared key, base64 encoded
+    description:
+      - The generated shared key, base64 encoded.
+      - This is a secret. Ansible does not hide a value that a module creates, so set C(no_log) to C(true) on the task to keep the key out of
+        the output and the logs. A registered result still holds it.
     returned: when `generate` is passed as the shared_key argument and a key is generated.
     type: str
     sample: |-
@@ -344,7 +347,10 @@ shared_key:
         OTI2OTE3NWQKNzZiZjdhOWI1ZmM3NDAyNmE3MTVkNGVmODVkYzY2Y2UKMWE5MWQwNjNhODIwZDY4MTc0ODlmYjJkZjNmYzY2MmMKMmU2OWZiMzNiMzM5MjdjYjUyNThkZDQ4M2NkNDE0Y2QKMDJhZWE3Z
         jA3MmNhZmEwOTY5Yjg5NWVjYzNiYmExNGQKLS0tLS1FTkQgT3BlblZQTiBTdGF0aWMga2V5IFYxLS0tLS0K
 tls:
-    description: The generated tls key, base64 encoded
+    description:
+      - The generated tls key, base64 encoded.
+      - This is a secret. Ansible does not hide a value that a module creates, so set C(no_log) to C(true) on the task to keep the key out of
+        the output and the logs. A registered result still holds it.
     returned: when `generate` is passed as the tls argument and a key is generated.
     type: str
     sample: |-
