@@ -11,8 +11,10 @@ import sys
 if sys.version_info < (2, 7):
     pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
 
+from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_ipsec_p2
 from ansible_collections.pfsensible.core.plugins.module_utils.ipsec_p2 import PFSenseIpsecP2Module
+from ansible_collections.pfsensible.core.plugins.module_utils.pfsense import PFSenseModule
 from .pfsense_module import TestPFSenseModule
 
 
@@ -209,6 +211,37 @@ class TestPFSenseIpsecP2Module(TestPFSenseModule):
             "aes=True, aes_len='auto', sha256=True, pfsgroup='14', lifetime=3600"
         )
         self.do_module_test(phase2, command=command)
+
+    def test_phase2_create_diff(self):
+        """test the diff of a phase2 creation"""
+        phase2 = dict(p1_descr="test_tunnel", descr="test_p2", mode="tunnel", local="lan_100", remote="1.2.3.4/24", aes="True", aes_len="auto", sha256="True")
+        with set_module_args(self.args_from_var(phase2)):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["diff"]["before"], dict())
+        self.assertEqual(result["diff"]["after"], PFSenseModule.element_to_dict(self.get_target_elt(phase2)))
+        self.assertEqual(result["diff"]["after"]["encryption-algorithm-option"], dict(name="aes", keylen="auto"))
+
+    def test_phase2_update_diff(self):
+        """test the diff of a phase2 update"""
+        phase2 = dict(
+            p1_descr="test_tunnel",
+            descr="one_p2",
+            mode="tunnel",
+            local="lan",
+            remote="10.20.30.40/24",
+            aes="True",
+            aes_len="128",
+            aes128gcm=True,
+            aes128gcm_len="128",
+            sha256="True",
+            lifetime=7200,
+        )
+        with set_module_args(self.args_from_var(phase2)):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["diff"]["after"], PFSenseModule.element_to_dict(self.get_target_elt(phase2)))
+        self.assertEqual(result["diff"]["after"]["lifetime"], "7200")
+        # only the lifetime changes
+        self.assertEqual(result["diff"]["before"], dict(result["diff"]["after"], lifetime="3600"))
 
     def test_phase2_delete(self):
         """test deletion of a phase2"""

@@ -244,12 +244,15 @@ class PFSenseIpsecP2Module(PFSenseModuleBase):
         self.pfsense.copy_dict_to_element(self.obj, self.target_elt)
         self._sync_encryptions(self.target_elt)
         self._sync_hashes(self.target_elt)
+        self.diff["after"] = self.pfsense.element_to_dict(self.target_elt)
         self.root_elt.append(self.target_elt)
 
     def _copy_and_update_target(self):
         """update the XML target_elt"""
         self.before_elt = deepcopy(self.target_elt)
         before = self.pfsense.element_to_dict(self.target_elt)
+        # a separate copy, as the logging adds its own fields to before
+        self.diff["before"] = self.pfsense.element_to_dict(self.target_elt)
         changed = self.pfsense.copy_dict_to_element(self.obj, self.target_elt)
 
         if self._sync_encryptions(self.target_elt):
@@ -261,6 +264,7 @@ class PFSenseIpsecP2Module(PFSenseModuleBase):
         if self._remove_deleted_ipsec_params():
             changed = True
 
+        self.diff["after"] = self.pfsense.element_to_dict(self.target_elt)
         return (before, changed)
 
     def _create_target(self):
