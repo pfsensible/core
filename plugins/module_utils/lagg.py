@@ -8,6 +8,8 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+from base64 import b64encode
+import json
 import re
 
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
@@ -46,6 +48,44 @@ require_once("/etc/inc/interfaces.inc");
 echo json_encode(array("ports" => array_keys(get_interface_list()), "interfaces" => pfSense_interface_listget()));
 """
 
+# Follow interfaces_lagg_edit.php on save and interfaces_lagg.php on delete.
+APPLY_PHP = r"""
+require_once("interfaces.inc");
+$change = json_decode(base64_decode("%s"), true);
+if (isset($change["remove"])) {
+    $laggif = $change["remove"];
+    if (does_interface_exist($laggif, true)) {
+        pfSense_interface_destroy($laggif);
+    }
+    if (does_interface_exist($laggif, true)) {
+        fwrite(STDERR, "Could not remove LAGG interface {$laggif}\n");
+        exit(1);
+    }
+} else {
+    $lagg = $change["configure"];
+    $laggif = interface_lagg_configure($lagg);
+    if ($laggif !== $lagg["laggif"] || !does_interface_exist($laggif, true)) {
+        fwrite(STDERR, "Could not configure LAGG interface {$lagg['laggif']}\n");
+        exit(1);
+    }
+    $confif = convert_real_interface_to_friendly_interface_name($laggif);
+    if ($confif != "") {
+        interface_configure($confif);
+    }
+    // reconfigure any VLANs with this lagg as their parent
+    $vlans = function_exists("config_get_path") ? config_get_path("vlans/vlan", []) : ($config["vlans"]["vlan"] ?? []);
+    foreach ($vlans as $vlan) {
+        if ($vlan["if"] == $laggif) {
+            interface_vlan_configure($vlan);
+            $confif = convert_real_interface_to_friendly_interface_name($vlan["vlanif"]);
+            if ($confif != "") {
+                interface_configure($confif);
+            }
+        }
+    }
+}
+"""
+
 
 class PFSenseLaggModule(PFSenseModuleBase):
     """module managing pfSense LAGG interfaces"""
@@ -62,7 +102,7 @@ class PFSenseLaggModule(PFSenseModuleBase):
         super(PFSenseLaggModule, self).__init__(module, pfsense, name="pfsense_lagg", root="laggs", create_root=True, node="lagg", key="laggif")
         self.argument_spec = LAGG_ARGUMENT_SPEC
         self.system = None
-        self.setup_lagg_cmds = ""
+        self.lagg_change = None
 
     ##############################
     # params processing
@@ -182,46 +222,32 @@ class PFSenseLaggModule(PFSenseModuleBase):
 
     def _copy_and_add_target(self):
         super(PFSenseLaggModule, self)._copy_and_add_target()
-        self.setup_lagg_cmds += self._cmd_create()
+        self.lagg_change = dict(configure=self.pfsense.element_to_dict(self.target_elt))
 
     def _copy_and_update_target(self):
-        before_laggif = self.target_elt.find("laggif").text
         (before, changed) = super(PFSenseLaggModule, self)._copy_and_update_target()
         if changed:
-            self.setup_lagg_cmds += "pfSense_interface_destroy('{}');\n".format(before_laggif)
-            self.setup_lagg_cmds += self._cmd_create()
+            self.lagg_change = dict(configure=self.pfsense.element_to_dict(self.target_elt))
         return (before, changed)
 
     def _pre_remove_target_elt(self):
         super(PFSenseLaggModule, self)._pre_remove_target_elt()
-        if self.pfsense.get_interface_by_port(self.obj["laggif"]) is not None:
-            self.module.fail_json(msg="LAGG {} is in use therefore you can't delete it.".format(self.obj["laggif"]))
-        self.setup_lagg_cmds += "pfSense_interface_destroy('{}');\n".format(self.obj["laggif"])
-
-    def _cmd_create(self):
-        cmd = "$lagg = array();\n"
-        for field, value in self.obj.items():
-            cmd += "$lagg['{0}'] = '{1}';\n".format(field, value)
-        cmd += "$laggif = interface_lagg_configure($lagg);\n"
-        cmd += "if (($laggif == NULL) || ($laggif != $lagg['laggif'])) {\n"
-        cmd += "    pfSense_interface_destroy('{}');\n".format(self.obj["laggif"])
-        cmd += "} else {\n"
-        interface = self.pfsense.get_interface_by_port(self.obj["laggif"])
-        if interface is not None:
-            cmd += "    interface_configure('{}', true);\n".format(interface)
-        cmd += "}\n"
-        return cmd
+        # interfaces_lagg.php refuses to delete a LAGG assigned to an interface (even disabled) or used by a VLAN.
+        # A QinQ or a PPP can use a LAGG too.
+        user = self._get_user(self.obj["laggif"])
+        if user is not None:
+            self.module.fail_json(msg="LAGG {0} cannot be deleted because it is still being used by {1}.".format(self.obj["laggif"], user))
+        self.lagg_change = dict(remove=self.obj["laggif"])
 
     def get_update_cmds(self):
-        cmd = 'require_once("filter.inc");\n'
-        if self.setup_lagg_cmds:
-            cmd += 'require_once("interfaces.inc");\n'
-            cmd += self.setup_lagg_cmds
-        cmd += "if (filter_configure() == 0) { clear_subsystem_dirty('filter'); }\n"
-        return cmd
+        """Return the PHP code that applies the change."""
+        return APPLY_PHP % b64encode(json.dumps(self.lagg_change).encode()).decode()
 
     def _update(self):
-        return self.pfsense.phpshell(self.get_update_cmds())
+        rc, stdout, stderr = self.pfsense.phpshell(self.get_update_cmds(), debug=False)
+        if rc != 0:
+            self.module.fail_json(msg="LAGG configuration was saved, but pfSense could not apply it", changed=True, rc=rc, stdout=stdout, stderr=stderr)
+        return rc, stdout, stderr
 
     ##############################
     # Logging
