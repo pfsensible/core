@@ -79,11 +79,13 @@ class PFSenseInterfaceGroupModule(PFSenseModuleBase):
             self.module.fail_json(msg="Group name cannot have more than 15 characters.")
         if re.match("[0-9]$", params["name"]) is not None:
             self.module.fail_json(msg="Group name cannot end with a digit.")
-        # Make sure list of interfaces is a unique set
         if params["state"] == "present":
+            name = params["name"].lower()
+            for interface in self.pfsense.get_elements("interfaces/*"):
+                if name in (interface.tag.lower(), interface.findtext("descr", "").strip().lower()):
+                    self.module.fail_json(msg=f'Interface group name "{params["name"]}" is already used by an interface.')
             if len(params["members"]) > len(set(params["members"])):
                 self.module.fail_json(msg="List of members is not unique.")
-        # TODO - check that name isn't in use by any interfaces
 
     ##############################
     # XML processing
