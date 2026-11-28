@@ -73,6 +73,7 @@ NOTIFICATION_SLACK_ARGUMENT_SPEC = dict(
 )
 
 REDACTED_TOKEN = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+REDACTED_PREVIOUS_TOKEN = "(previous value)"
 
 
 class PFSenseNotificationSlackModule(PFSenseModuleConfigBase):
@@ -122,9 +123,12 @@ class PFSenseNotificationSlackModule(PFSenseModuleConfigBase):
 
     def _run_post(self):
         # Ansible only knows the token supplied with this task, which may differ from the stored token.
-        for snapshot in self.diff.values():
-            if snapshot.get("api"):
-                snapshot["api"] = REDACTED_TOKEN
+        # The previous token gets another placeholder so that the diff still shows a change.
+        before, after = self.diff["before"], self.diff["after"]
+        if before.get("api"):
+            before["api"] = REDACTED_PREVIOUS_TOKEN if after.get("api") and after["api"] != before["api"] else REDACTED_TOKEN
+        if after.get("api"):
+            after["api"] = REDACTED_TOKEN
 
     ##############################
     # Logging
