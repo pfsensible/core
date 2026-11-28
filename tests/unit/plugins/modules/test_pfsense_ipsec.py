@@ -11,9 +11,12 @@ import sys
 if sys.version_info < (2, 7):
     pytestmark = pytest.mark.skip("pfSense Ansible modules require Python >= 2.7")
 
+from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_ipsec
 from ansible_collections.pfsensible.core.plugins.module_utils.ipsec import PFSenseIpsecModule
 from .pfsense_module import TestPFSenseModule
+
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 
 
 class TestPFSenseIpsecModule(TestPFSenseModule):
@@ -332,6 +335,34 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
         )
         command = "update ipsec 'test_tunnel2' set certificate='webConfigurator default copy', certificate_authority='test ca copy'"
         self.do_module_test(ipsec, command=command)
+
+    def test_ipsec_diff_hides_preshared_key(self):
+        """test that the diff hides the pre-shared keys and only shows whether they change"""
+        ipsec = dict(descr="test_tunnel", interface="lan_100", remote_gateway="1.2.4.8", iketype="ikev2", authentication_method="pre_shared_key")
+        for preshared_key, before in (("1234", REDACTED), ("rotated-key", "(previous value)")):
+            with set_module_args(self.args_from_var(dict(ipsec, preshared_key=preshared_key, lifetime=3600), _ansible_diff=True)):
+                result = self.execute_module(changed=True)
+            self.assertNotIn("'1234'", repr(result))
+            self.assertEqual(result["diff"]["before"]["pre-shared-key"], before)
+            self.assertEqual(result["diff"]["after"]["pre-shared-key"], REDACTED)
+            self.assertEqual(result["diff"]["after"]["lifetime"], "3600")
+
+    def test_ipsec_diff_hides_removed_preshared_key(self):
+        """test that the diff hides the pre-shared key replaced by certificates"""
+        ipsec = dict(
+            descr="test_tunnel",
+            interface="lan_100",
+            remote_gateway="1.2.4.8",
+            iketype="ikev2",
+            authentication_method="rsasig",
+            certificate="webConfigurator default (5c00e5f9029df)",
+            certificate_authority="test ca",
+        )
+        with set_module_args(self.args_from_var(ipsec, _ansible_diff=True)):
+            result = self.execute_module(changed=True)
+        self.assertNotIn("'1234'", repr(result))
+        self.assertEqual(result["diff"]["before"]["pre-shared-key"], REDACTED)
+        self.assertEqual(result["diff"]["after"]["pre-shared-key"], "")
 
     def test_ipsec_duplicate_gw(self):
         """test using a duplicate gw"""
