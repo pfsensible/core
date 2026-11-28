@@ -6,6 +6,10 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_interface_group
 from ansible_collections.pfsensible.core.plugins.module_utils.interface_group import PFSenseInterfaceGroupModule
 from .pfsense_module import TestPFSenseModule
@@ -124,3 +128,30 @@ class TestPFSenseInterfaceGroupModule(TestPFSenseModule):
         interface_group = dict(name="IFGROUP2", members=["opt1", "opt1"], descr="Primary interfaces")
         msg = "List of members is not unique."
         self.do_module_test(interface_group, failed=True, msg=msg)
+
+    def test_interface_group_rejects_interface_identifiers_and_descriptions(self):
+        self.load_fixtures()
+        config = Path(self.tmp_file)
+        tree = ET.parse(config)
+        tree.find("interfaces/wan/descr").text = "Primary uplink"
+        tree.find("interfaces/opt2/descr").text = "Backup"
+        tree.write(config, encoding="utf-8")
+        before = config.read_bytes()
+
+        for name in ("WAN", "backup"):
+            with self.subTest(name=name), set_module_args(dict(name=name, members=["lan"])):
+                self.assertEqual(self.failed()["msg"], f'Interface group name "{name}" is already used by an interface.')
+
+        self.assertEqual(config.read_bytes(), before)
+        self.phpshell.assert_not_called()
+
+    def test_interface_group_can_delete_a_legacy_conflicting_name(self):
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        tree.find("ifgroups/ifgroupentry[ifname='IFGROUP1']/ifname").text = "WAN"
+        tree.write(self.tmp_file, encoding="utf-8")
+
+        with set_module_args(dict(name="WAN", state="absent")):
+            self.changed(True)
+            self.changed(False)
+        self.assertIsNone(ET.parse(self.tmp_file).find("ifgroups/ifgroupentry[ifname='WAN']"))

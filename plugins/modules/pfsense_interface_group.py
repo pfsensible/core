@@ -27,7 +27,9 @@ options:
     default: present
     type: str
   name:
-    description: The name of the interface group.
+    description:
+      - The name of the interface group.
+      - With O(state=present), the name must differ from all configured interface identifiers and descriptions, ignoring case.
     type: str
     required: yes
   descr:

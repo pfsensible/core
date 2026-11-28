@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_interface_group - reject group names that match a configured interface identifier or description, ignoring case.
