@@ -1,0 +1,12 @@
+minor_changes:
+  - >-
+    pfsense_openvpn_server, pfsense_openvpn_aggregate - new ``duplicate_cn`` and ``connlimit`` options ("Duplicate Connection"
+    and "Duplicate Connection Limit"). ``connlimit`` requires ``duplicate_cn=true``, as the web GUI only shows it then.
+    When not set, the current settings are left unchanged.
+  - >-
+    pfsense_openvpn_server, pfsense_openvpn_aggregate - new ``netbios_enable``, ``netbios_ntype``, ``netbios_scope``,
+    ``wins_server1``, ``wins_server2``, ``nbdd_server1`` and ``nbdd_server2`` options. As in the web GUI, the NetBIOS options
+    are stored only while NetBIOS is enabled. When ``netbios_enable`` is not set, the NetBIOS settings are left unchanged.
+  - >-
+    pfsense_openvpn_server, pfsense_openvpn_aggregate - on pfSense CE 2.8.0 and Plus 24.03 or later, the obsolete ``engine``
+    field (Hardware Crypto), which the web GUI no longer stores, is removed when a server is updated.
