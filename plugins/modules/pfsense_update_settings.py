@@ -117,10 +117,12 @@ class PFSenseUpdateSettingsModule(PFSenseModuleConfigBase):
         """return a dict from module params"""
         system = self.pfsense.get_element(self.node, root_elt=self.root_elt)
         obj = self.pfsense.element_to_dict(system) if system is not None else dict()
+        branch_changed = self.params.get("branch") is not None and self.params["branch"] != obj.get("pkg_repo_conf_path")
         if self.params.get("branch") is not None:
             obj["pkg_repo_conf_path"] = self.params["branch"]
 
-        firmware = obj.get("firmware") if isinstance(obj.get("firmware"), dict) else dict()
+        current = obj.get("firmware")
+        firmware = current if isinstance(current, dict) else dict()
         for flag in FIRMWARE_FLAGS:
             if self.params.get(flag) is True:
                 firmware[flag] = ""
@@ -128,8 +130,9 @@ class PFSenseUpdateSettingsModule(PFSenseModuleConfigBase):
                 firmware.pop(flag, None)
         if firmware:
             obj["firmware"] = firmware
-        elif "firmware" in obj:
-            # As the page does, no empty section is left
+        elif isinstance(current, dict) or ("firmware" in obj and branch_changed):
+            # As the page does on save, no empty section is left. pfSense reads an empty section as a missing one, so
+            # an empty section is not a change by itself: it goes when the last box is cleared or with another change.
             del obj["firmware"]
             self.params_to_delete.append("firmware")
         return obj
