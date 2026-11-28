@@ -83,6 +83,7 @@ class PFSenseModuleBase(object):
         bool_values=None,
         have_refid=False,
         create_default=None,
+        non_xml_params=(),
     ):
         self.module = module  # ansible module
         self.argument_spec = module.argument_spec  # Allow for being overriden for use with aggregate
@@ -158,10 +159,9 @@ class PFSenseModuleBase(object):
         else:
             self.map_param_if = list()
 
-        if param_force is not None:
-            self.param_force = param_force  # parameters that are forced to be present
-        else:
-            self.param_force = list()
+        # Forced parameters may supply an XML value for an omitted input.
+        self.param_force = param_force if isinstance(param_force, dict) else dict.fromkeys(param_force or (), "")
+        self.non_xml_params = non_xml_params
         self.bool_style = bool_style  # default boolean value style for arguments
         if bool_values is not None:
             self.bool_values = bool_values  # boolean values for specific arguments
@@ -224,50 +224,51 @@ class PFSenseModuleBase(object):
             obj[fname] = value_false
 
     def _params_to_obj(self, obj=None):
-        """return a dict from module params that sets self.obj"""
+        """Build the configuration object, or supply the key for deletion."""
         if obj is None:
             obj = dict()
-        # Not all modules have 'state', treat them like they did
         if self.params.get("state", "present") == "present":
-            # Skip 'state', but otherwise process all parameters.  Ansible sets unspecified parameters to None.
-            for param in [p for p in self.params if p != "state"]:
-                force = False
-                if param in self.param_force:
-                    force = True
-
-                # If we have defined a parser for this arg, use it
-                if param in self.arg_route and "parse" in self.arg_route[param] and self.params.get(param) is not None:
-                    self.arg_route[param]["parse"](self, param, self.params, obj)
-                elif self.argument_spec[param].get("type") == "bool":
-                    if param in self.bool_values:
-                        self._get_ansible_param_bool(obj, param, value=self.bool_values[param][1], value_false=self.bool_values[param][0], force=force)
-                    elif self.bool_style == "absent/present":
-                        self._get_ansible_param_bool(obj, param, value="", force=force)
-                    elif self.bool_style == "on":
-                        self._get_ansible_param_bool(obj, param, value="on", force=force)
-                    elif self.bool_style == "on/off":
-                        self._get_ansible_param_bool(obj, param, value="on", value_false="off", force=force)
-                    else:
-                        self._get_ansible_param_bool(obj, param, force=force)
-                else:
-                    self._get_ansible_param(obj, param, force=force)
-
-            # Handle renaming of parameters
-            for p, o in self.map_param:
-                if self.params.get(p) is not None and p in obj:
-                    move_dict_key(obj, p, o)
-
-            # Handle conditional renaming of parameters
-            for map_param, map_value, map_tuple in self.map_param_if:
-                if self.params.get(map_param) == map_value and map_tuple[0] in obj:
-                    # Do not overwrite destination if it exists
-                    if map_tuple[1] not in obj:
-                        move_dict_key(obj, map_tuple[0], map_tuple[1])
-                    else:
-                        del obj[map_tuple[0]]
-        else:
-            # Just use the key to remove items
+            return self._convert_params(obj)
+        if self.key is not None:
             obj[self.key] = self.params[self.key]
+        return obj
+
+    def _convert_params(self, obj=None):
+        """Convert parameters to their XML representation."""
+        if obj is None:
+            obj = dict()
+
+        fields = dict.fromkeys((*self.params, *self.param_force))
+        fields = [param for param in fields if param != "state" and param not in self.non_xml_params]
+        for param in fields:
+            force = param in self.param_force
+            if param in self.arg_route and "parse" in self.arg_route[param] and self.params.get(param) is not None:
+                self.arg_route[param]["parse"](self, param, self.params, obj)
+            elif self.argument_spec[param].get("type") == "bool":
+                if param in self.bool_values:
+                    self._get_ansible_param_bool(obj, param, value=self.bool_values[param][1], value_false=self.bool_values[param][0], force=force)
+                elif self.bool_style == "absent/present":
+                    self._get_ansible_param_bool(obj, param, value="", force=force)
+                elif self.bool_style == "on":
+                    self._get_ansible_param_bool(obj, param, value="on", force=force)
+                elif self.bool_style == "on/off":
+                    self._get_ansible_param_bool(obj, param, value="on", value_false="off", force=force)
+                else:
+                    self._get_ansible_param_bool(obj, param, force=force)
+            else:
+                self._get_ansible_param(obj, param, force=force, force_value=self.param_force.get(param, ""))
+
+        for p, o in self.map_param:
+            if p in fields and p in obj and (self.params.get(p) is not None or p in self.param_force):
+                move_dict_key(obj, p, o)
+
+        for map_param, map_value, map_tuple in self.map_param_if:
+            if self.params.get(map_param) == map_value and map_tuple[0] in obj:
+                # Do not overwrite destination if it exists
+                if map_tuple[1] not in obj:
+                    move_dict_key(obj, map_tuple[0], map_tuple[1])
+                else:
+                    del obj[map_tuple[0]]
 
         return obj
 
@@ -479,6 +480,8 @@ class PFSenseModuleBase(object):
         """process input params to add/update/delete"""
         self.params = params
         self.target_elt = None
+        if "apply" in self.non_xml_params:
+            self.apply = params.get("apply", True)
         self._check_deprecated_params()
         self._check_onward_params()
         self._validate_params()

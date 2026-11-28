@@ -13,6 +13,7 @@ if sys.version_info < (2, 7):
 
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_ipsec_proposal
 from ansible_collections.pfsensible.core.plugins.module_utils.ipsec_proposal import PFSenseIpsecProposalModule
+from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from .pfsense_module import TestPFSenseModule
 from parameterized import parameterized
 
@@ -103,6 +104,40 @@ class TestPFSenseIpsecProposalModule(TestPFSenseModule):
         proposal = dict(descr="test_tunnel", encryption="aes128gcm", key_length=128, hash="sha256", dhgroup=14, state="absent")
         command = "delete ipsec_proposal 'test_tunnel', encryption='aes128gcm', key_length=128, hash='sha256', dhgroup='14', prf='sha256'"
         self.do_module_test(proposal, delete=True, command=command)
+
+    def test_ipsec_proposal_delete_with_explicit_prf_and_apply_disabled(self):
+        self.load_fixtures()
+        proposal = dict(descr="test_tunnel", encryption="aes128gcm", key_length=128, hash="sha256", dhgroup=14, prf="sha384", apply=False)
+        with set_module_args(proposal):
+            result = self.changed(True)
+        self.assertEqual(
+            result["diff"]["after"],
+            {"encryption-algorithm": {"name": "aes128gcm", "keylen": "128"}, "hash-algorithm": "sha256", "dhgroup": "14", "prf-algorithm": "sha384"},
+        )
+
+        absent = dict(proposal, state="absent")
+        with set_module_args(dict(absent, _ansible_check_mode=True)):
+            self.changed(True)
+        with set_module_args(absent):
+            self.changed(True)
+        with set_module_args(absent):
+            self.changed(False)
+
+        self.assertTrue(self.load_xml_result())
+        self.assertIsNone(self.get_target_elt(proposal))
+        self.assertIsNotNone(self.get_target_elt(dict(proposal, prf="sha256")))
+        self.phpshell.assert_not_called()
+
+    def test_ipsec_proposal_delete_without_prf_matches_a_nondefault_prf(self):
+        self.load_fixtures()
+        proposal = dict(descr="test_tunnel2", encryption="cast128", hash="sha256", dhgroup=21)
+        with set_module_args(dict(proposal, prf="sha384")):
+            self.changed(True)
+        with set_module_args(dict(proposal, state="absent")):
+            self.changed(True)
+
+        self.assertTrue(self.load_xml_result())
+        self.assertIsNone(self.get_target_elt(dict(proposal, prf="sha384")))
 
     @parameterized.expand([["2.5.0"], ["2.5.2"]])
     def test_ipsec_proposal_update_noop(self, pfsense_version):

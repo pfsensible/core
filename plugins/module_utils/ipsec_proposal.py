@@ -7,7 +7,6 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
-from copy import deepcopy
 
 
 IPSEC_PROPOSAL_ARGUMENT_SPEC = dict(
@@ -29,6 +28,13 @@ IPSEC_PROPOSAL_REQUIRED_IF = [
     ["encryption", "blowfish", ["key_length"]],
 ]
 
+IPSEC_PROPOSAL_MAP_PARAM = [
+    ("encryption", "encryption-algorithm/name"),
+    ("key_length", "encryption-algorithm/keylen"),
+    ("hash", "hash-algorithm"),
+    ("prf", "prf-algorithm"),
+]
+
 
 class PFSenseIpsecProposalModule(PFSenseModuleBase):
     """module managing pfsense ipsec phase 1 proposals"""
@@ -42,11 +48,16 @@ class PFSenseIpsecProposalModule(PFSenseModuleBase):
     # init
     #
     def __init__(self, module, pfsense=None):
-        super(PFSenseIpsecProposalModule, self).__init__(module, pfsense)
-        self.name = "pfsense_ipsec_proposal"
-        self.root_elt = None
-        self.obj = dict()
-        self.apply = True
+        super(PFSenseIpsecProposalModule, self).__init__(
+            module,
+            pfsense,
+            name="pfsense_ipsec_proposal",
+            key=None,
+            map_param=IPSEC_PROPOSAL_MAP_PARAM,
+            param_force={"key_length": "", "prf": "sha256"},
+            non_xml_params=("apply", "descr", "ikeid"),
+        )
+        self.argument_spec = IPSEC_PROPOSAL_ARGUMENT_SPEC  # Also used with pfsense_ipsec_aggregate.
 
         self.ipsec = self.pfsense.ipsec
         self._phase1 = None
@@ -54,26 +65,6 @@ class PFSenseIpsecProposalModule(PFSenseModuleBase):
     ##############################
     # params processing
     #
-    def _params_to_obj(self):
-        """return a dict from module params"""
-        params = self.params
-
-        obj = dict()
-        obj["encryption-algorithm"] = dict()
-        obj["encryption-algorithm"]["name"] = params["encryption"]
-        if params.get("key_length") is not None:
-            obj["encryption-algorithm"]["keylen"] = str(params["key_length"])
-        else:
-            obj["encryption-algorithm"]["keylen"] = ""
-        obj["hash-algorithm"] = params["hash"]
-        obj["dhgroup"] = str(params["dhgroup"])
-
-        obj["prf-algorithm"] = params.get("prf") or "sha256"
-
-        self.apply = params["apply"]
-
-        return obj
-
     def _validate_params(self):
         """do some extra checks on input parameters"""
         params = self.params
@@ -122,20 +113,19 @@ class PFSenseIpsecProposalModule(PFSenseModuleBase):
 
     def _find_target(self):
         """find the XML target_elt"""
+        deleting = self.params["state"] == "absent"
+        criteria = self._convert_params() if deleting else self.obj
         # When deleting without a PRF, take the first match regardless of its PRF.
-        ignore_prf = self.params["state"] == "absent" and self.params.get("prf") is None
+        ignore_prf = deleting and self.params.get("prf") is None
         if ignore_prf:
-            obj = deepcopy(self.obj)
-            obj.pop("prf-algorithm", None)
-        else:
-            obj = self.obj
+            criteria.pop("prf-algorithm", None)
 
         items_elt = self.root_elt.findall("item")
         for item in items_elt:
             existing = self.pfsense.element_to_dict(item)
             if ignore_prf:
                 existing.pop("prf-algorithm", None)
-            if existing == obj:
+            if existing == criteria:
                 return item
         return None
 
@@ -155,12 +145,13 @@ class PFSenseIpsecProposalModule(PFSenseModuleBase):
 
     def _log_fields(self, before=None):
         """generate pseudo-CLI command fields parameters to create an obj"""
+        proposal = self._convert_params() if self.params["state"] == "absent" else self.obj
         values = ""
         values += self.format_cli_field(self.params, "encryption")
         values += self.format_cli_field(self.params, "key_length")
-        values += self.format_cli_field(self.obj, "hash-algorithm", fname="hash")
-        values += self.format_cli_field(self.obj, "dhgroup")
-        values += self.format_cli_field(self.obj, "prf-algorithm", fname="prf")
+        values += self.format_cli_field(proposal, "hash-algorithm", fname="hash")
+        values += self.format_cli_field(proposal, "dhgroup")
+        values += self.format_cli_field(proposal, "prf-algorithm", fname="prf")
         return values
 
     def _log_fields_delete(self):
