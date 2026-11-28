@@ -36,6 +36,7 @@ RUNTIME_FIELDS = ("uniqid", "interface", "subnet", "subnet_bits", "vhid", "passw
 
 APPLY_PHP = """
 require_once("interfaces.inc");
+require_once("pfsense-utils.inc");
 require_once("filter.inc");
 $change = json_decode(base64_decode("%s"), true);
 $vips = function_exists("config_get_path") ? config_get_path("virtualip/vip", []) : ($config["virtualip"]["vip"] ?? []);
@@ -58,8 +59,10 @@ if ($vip !== null && $change["configure"]) {
     if ($vip["mode"] === "ipalias") {
         interface_ipalias_configure($vip);
     } elseif ($vip["mode"] === "carp") {
-        interface_carp_configure($vip);
-        interfaces_sync_setup();
+        /* As applyVIP() does: reload the IP Aliases after a VHID change and only enable CARP, without resetting pfsync. */
+        $ipalias_reload = isset($change["remove"]["vhid"]) && $change["remove"]["vhid"] !== $vip["vhid"] && does_vip_exist($vip);
+        interface_carp_configure($vip, false, $ipalias_reload);
+        enable_carp();
     }
 }
 foreach ($change["proxy_interfaces"] as $interface) {
@@ -240,7 +243,7 @@ class PFSenseVirtualIPModule(PFSenseModuleBase):
         proxy_interfaces = {vip.get("interface") or "wan" for vip in (before, after) if vip} if self.mode == "proxyarp" else set()
         data = {
             "current": after.get("uniqid"),
-            "remove": {key: before[key] for key in ("mode", "interface", "subnet")} if remove else None,
+            "remove": {key: before[key] for key in ("mode", "interface", "subnet", "vhid") if key in before} if remove else None,
             "configure": self.runtime_changed,
             "proxy_interfaces": sorted(proxy_interfaces),
         }
