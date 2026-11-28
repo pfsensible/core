@@ -352,6 +352,44 @@ class TestPFSenseGatewayModule(TestPFSenseModule):
         command = "update gateway 'GW_LAN' set disabled=False, monitor=none, monitor_disable=False, action_disable=False, force_down=False"
         self.do_module_test(obj, command=command)
 
+    def test_gateway_update_bools_unchanged(self):
+        """test: boxes that stay ticked are not logged"""
+        obj = dict(
+            name="GW_LAN",
+            interface="lan",
+            gateway="192.168.1.254",
+            descr="LAN gateway",
+            disabled=True,
+            monitor="8.8.4.4",
+            monitor_disable=True,
+            action_disable=True,
+            force_down=True,
+        )
+        command = "update gateway 'GW_LAN' set descr='LAN gateway'"
+        self.do_module_test(obj, command=command)
+
+    def test_gateway_update_bools_ticked(self):
+        """test"""
+        obj = dict(
+            name="GW_WAN",
+            interface="wan",
+            gateway="192.168.240.1",
+            descr="Interface wan Gateway",
+            disabled=True,
+            monitor_disable=True,
+            action_disable=True,
+            force_down=True,
+            nonlocalgateway=True,
+        )
+        command = "update gateway 'GW_WAN' set disabled=True, monitor_disable=True, action_disable=True, force_down=True, nonlocalgateway=True"
+        self.do_module_test(obj, command=command)
+
+    def test_gateway_update_nonlocalgateway(self):
+        """test: the only logged field has no leading comma"""
+        obj = dict(name="GW_WAN", interface="wan", gateway="192.168.240.1", descr="Interface wan Gateway", nonlocalgateway=True)
+        command = "update gateway 'GW_WAN' set nonlocalgateway=True"
+        self.do_module_test(obj, command=command)
+
     def test_gateway_delete(self):
         """test"""
         obj = dict(name="GW_WAN2")
