@@ -119,6 +119,13 @@ class PFSenseVirtualIPModule(PFSenseModuleBase):
         if self.params["state"] == "absent":
             return obj
 
+        # As in the web GUI, an IP Alias or CARP VIP cannot use the network or broadcast address of its IPv4 subnet, except on a /31 or /32.
+        if self.mode in BOUND_MODES and address.version == 4 and address.network.prefixlen < 31:
+            if address.ip == address.network.network_address:
+                self.module.fail_json(msg="The network address cannot be used for this VIP")
+            if address.ip == address.network.broadcast_address:
+                self.module.fail_json(msg="The broadcast address cannot be used for this VIP")
+
         obj.update(mode=self.mode, type="network" if network else "single", subnet_bits=str(address.network.prefixlen))
         if self.mode != "other":
             obj["interface"] = self._interface(self.params["interface"], address.ip)

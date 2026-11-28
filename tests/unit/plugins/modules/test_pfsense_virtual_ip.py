@@ -141,3 +141,19 @@ class TestVirtualIP(TestPFSenseModule):
             result = self.execute_module(changed=True)
         self.assertEqual(result["diff"]["after"]["descr"], "LAN gateway")
         self.phpshell.assert_not_called()
+
+    def test_reject_network_and_broadcast_addresses(self):
+        for module, args in ((pfsense_virtual_ip_carp, dict(vhid=20, password="new-carp-password")), (pfsense_virtual_ip_alias, dict())):
+            self.module = module
+            for address, msg in (
+                ("198.51.100.0/24", "The network address cannot be used for this VIP"),
+                ("198.51.100.255/24", "The broadcast address cannot be used for this VIP"),
+            ):
+                with self.subTest(module=module.__name__, address=address), set_module_args(dict(args, address=address, interface="lan")):
+                    self.execute_module(failed=True, msg=msg)
+        self.phpshell.assert_not_called()
+
+        # As in the web GUI, the check skips /31 subnets and IPv6.
+        for address in ("198.51.100.0/31", "198.51.100.1/31", "2001:db8::/64"):
+            with self.subTest(address=address), set_module_args(dict(address=address, interface="lan")):
+                self.execute_module(changed=True)
