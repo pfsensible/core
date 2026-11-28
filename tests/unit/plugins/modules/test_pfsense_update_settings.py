@@ -55,6 +55,67 @@ class TestPFSenseUpdateSettingsModule(TestPFSenseModule):
         self.phpshell.assert_not_called()
         self.assertEqual(self.run_module(disableautobe=False)["commands"], [])
 
+    def test_empty_section_is_kept(self):
+        """pfSense reads an empty firmware section as a missing one: clearing the boxes again changes nothing"""
+        for firmware in ("<firmware></firmware>", "<firmware/>", "<firmware>\n\t\t</firmware>"):
+            with self.subTest(firmware=firmware):
+                self.write_config(firmware)
+                result = self.run_module(disableautobe=False, disablecheck=False, _ansible_diff=True)
+                self.assertEqual(result["commands"], [])
+                self.assertIsNotNone(self.system().find("firmware"))
+                self.assertFalse(os.path.exists(self.backup_file))
+                self.phpshell.assert_not_called()
+
+    def test_missing_section_is_not_created(self):
+        """clearing the boxes leaves a missing firmware section missing"""
+        self.write_config("")
+        self.assertEqual(self.run_module(disableautobe=False, disablecheck=False)["commands"], [])
+        self.assertIsNone(self.system().find("firmware"))
+        self.assertFalse(os.path.exists(self.backup_file))
+
+    def test_empty_section_box(self):
+        """a box set in an empty firmware section, then cleared: the section is removed, as the page does"""
+        self.write_config("<firmware/>")
+        result = self.run_module(changed=True, disablecheck=True)
+        self.assertEqual(result["commands"], ["update update_settings firmware set disablecheck=True"])
+        self.assertIsNotNone(self.system().find("firmware/disablecheck"))
+        result = self.run_module(changed=True, disablecheck=False)
+        self.assertEqual(result["commands"], ["update update_settings firmware set disablecheck=False"])
+        self.assertIsNone(self.system().find("firmware"))
+
+    def test_empty_section_same_branch(self):
+        """the branch already set and the boxes cleared: an empty firmware section is no change"""
+        self.write_config("<firmware/>")
+        self.assertEqual(self.run_module(branch="26.07.2", disableautobe=False, disablecheck=False)["commands"], [])
+        self.assertIsNotNone(self.system().find("firmware"))
+        self.assertFalse(os.path.exists(self.backup_file))
+        self.phpshell.assert_not_called()
+
+    def test_empty_section_with_branch(self):
+        """another change removes an empty firmware section, as the page does on save"""
+        self.write_config("<firmware/>")
+        result = self.run_module(changed=True, branch="26.11", _ansible_diff=True)
+        self.assertEqual(result["commands"], ["update update_settings firmware set branch='26.11'"])
+        self.assertEqual(result["diff"], {"before": {"pkg_repo_conf_path": "26.07.2", "firmware": ""}, "after": {"pkg_repo_conf_path": "26.11"}})
+        self.assertIsNone(self.system().find("firmware"))
+        self.assertIn(SWITCH, self.phpshell.call_args[0][0])
+
+    def test_branch_without_section(self):
+        """a branch change does not create a firmware section"""
+        self.write_config("")
+        result = self.run_module(changed=True, branch="26.11", disablecheck=False)
+        self.assertEqual(result["commands"], ["update update_settings firmware set branch='26.11'"])
+        self.assertIsNone(self.system().find("firmware"))
+
+    def test_one_box_cleared(self):
+        """clearing one box keeps the section with the other one"""
+        self.write_config("<firmware><disablecheck/><disableautobe/></firmware>")
+        result = self.run_module(changed=True, disableautobe=False)
+        self.assertEqual(result["commands"], ["update update_settings firmware set disableautobe=False"])
+        firmware = self.system().find("firmware")
+        self.assertIsNotNone(firmware.find("disablecheck"))
+        self.assertIsNone(firmware.find("disableautobe"))
+
     def test_disable_check(self):
         result = self.run_module(changed=True, disablecheck=True)
         self.assertEqual(result["commands"], ["update update_settings firmware set disablecheck=True"])
