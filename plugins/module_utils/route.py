@@ -40,6 +40,7 @@ class PFSenseRouteModule(PFSenseModuleBase):
         self.root_elt = self.pfsense.get_element("staticroutes")
         self.obj = dict()
         self.route_cmd = list()
+        self.matched_name = None
 
         if self.root_elt is None:
             self.root_elt = self.pfsense.new_element("staticroutes")
@@ -89,16 +90,18 @@ class PFSenseRouteModule(PFSenseModuleBase):
         return targets
 
     def _check_overlaps(self, target_elt):
-        """refuse a route to networks another route already covers, as system_routes_edit.php does"""
+        """refuse a route to networks another route already has, as system_routes_edit.php does. As there, the
+        networks the route already has are left out, so that a route saved before can be saved again"""
         if self.params["disabled"]:
             return
 
-        targets = self._get_targets(self.params["network"])
-        overlaps = set()
+        old_targets = self._get_targets(target_elt.findtext("network")) if target_elt is not None else set()
+        current_targets = set()
         for route_elt in self.root_elt:
             if route_elt is not target_elt:
-                overlaps |= targets & self._get_targets(route_elt.findtext("network"))
+                current_targets |= self._get_targets(route_elt.findtext("network"))
 
+        overlaps = self._get_targets(self.params["network"]) & (current_targets - old_targets)
         if overlaps:
             self.module.fail_json(msg="A route to these destination networks already exists: {0}".format(", ".join(sorted(str(net) for net in overlaps))))
 
@@ -172,6 +175,7 @@ class PFSenseRouteModule(PFSenseModuleBase):
 
     def _find_target(self):
         """find the XML target_elt"""
+        self.matched_name = None
         for route_elt in self.root_elt:
             if route_elt.findtext("descr") == self.obj["descr"]:
                 return route_elt
@@ -186,7 +190,12 @@ class PFSenseRouteModule(PFSenseModuleBase):
         found = [route_elt for route_elt in self.root_elt if self._get_targets(route_elt.findtext("network")) == targets]
         if len(found) > 1:
             self.module.fail_json(msg="Found multiple routes to {0}.".format(self.params["network"]))
-        return found[0] if found else None
+        if not found:
+            return None
+
+        # the commands name the route as it was found: by its description, else by its network
+        self.matched_name = found[0].findtext("descr") or found[0].findtext("network")
+        return found[0]
 
     @staticmethod
     def _get_params_to_remove():
@@ -224,6 +233,8 @@ if ($retval == 0) clear_subsystem_dirty('staticroutes');
     #
     def _get_obj_name(self):
         """return obj's name"""
+        if self.matched_name is not None:
+            return "'{0}'".format(self.matched_name)
         return "'{0}'".format(self.obj["descr"])
 
     def _log_fields(self, before=None):
