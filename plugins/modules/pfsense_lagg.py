@@ -1,133 +1,147 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 
-# Copyright: (c) 2023, Example
+# Copyright: (c) 2025, Diogo Ferrario
+# Copyright: (c) 2026, Romain Tiennot
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
 from __future__ import absolute_import, division, print_function
+
 __metaclass__ = type
 
 DOCUMENTATION = r"""
 ---
 module: pfsense_lagg
-version_added: "0.1.0"
+version_added: "0.8.0"
 author:
-  - "Your Name (@your_github_handle)"
-short_description: Manage pfSense LAGG (Link Aggregations)
+  - Diogo Ferrario (@dio-it)
+  - Romain Tiennot (@RomainTie)
+short_description: Manage pfSense LAGG interfaces
 description:
-  - This module manages pfSense LAGG interfaces (Link Aggregation). It can create, update, or remove LAGGs.
+  - Manage pfSense link aggregation (LAGG) interfaces, as Interfaces > Assignments > LAGGs does.
 options:
   laggif:
     description:
-      - The name of the LAGG interface (e.g. C(lagg0), C(lagg1), etc.).
-      - Make sure this matches what pfSense actually stores in its config (case sensitivity may matter unless you
-        implement case-insensitive matching in your code).
-    required: true
+      - The LAGG interface, for example V(lagg0).
+      - When set, it identifies the LAGG, and a new LAGG takes this name.
+      - When omitted, O(descr) identifies the LAGG, and a new LAGG takes the first free name, as in the webGUI.
+    type: str
+  descr:
+    description:
+      - The description of the LAGG.
+      - It identifies the LAGG when O(laggif) is omitted, and must then be unique among the LAGGs.
+      - When omitted, the description is empty.
     type: str
   members:
     description:
-      - A list of physical interfaces to be aggregated, e.g. C(['igb0','igb1']).
-      - They must exist on the pfSense device and should not be part of any other LAGG.
-    required: true
+      - The physical interfaces that the LAGG aggregates, for example V(igb0).
+      - pfSense keeps them in the order of its interface list, so their order here does not matter.
+        Use O(failovermaster) to choose the master port of a V(failover) LAGG.
+      - Required when O(state=present).
     type: list
     elements: str
   proto:
     description:
-      - The LAGG protocol to use. Available protocols:
-        - C(none): Disables any traffic on this LAGG without disabling the interface itself.
-        - C(lacp): Uses the IEEE 802.3ad Link Aggregation Control Protocol (LACP) and the Marker Protocol.
-          Negotiates aggregable links with the peer into one or more Link Aggregated Groups.
-        - C(failover): Sends and receives traffic through the master port only. If the master port
-          becomes unavailable, the next active port is used.
-        - C(loadbalance): Balances outgoing traffic across active ports based on hashed protocol header
-          information, and accepts incoming traffic from any active port. (Static setup, no dynamic negotiation.)
-        - C(roundrobin): Distributes outgoing traffic in a round-robin fashion through all active ports,
-          and accepts incoming traffic from any active port.
-    choices: ["none", "lacp", "failover", "loadbalance", "roundrobin"]
-    default: "lacp"
+      - The LAGG protocol.
+      - V(none) disables any traffic without disabling the LAGG interface.
+      - V(lacp) uses the IEEE 802.3ad Link Aggregation Control Protocol (LACP) to negotiate the aggregation with the peer.
+      - V(failover) sends and receives traffic only through the master port. If it becomes unavailable, the next active port is used.
+      - V(loadbalance) balances outgoing traffic across the active ports on a hash of the packet headers, and accepts incoming
+        traffic from any active port. This is a static setup, without negotiation with the peer.
+      - V(roundrobin) distributes outgoing traffic through all active ports in turn, and accepts incoming traffic from any active port.
+      - Required when O(state=present).
+    choices: [ "none", "lacp", "failover", "loadbalance", "roundrobin" ]
+    type: str
+  failovermaster:
+    description:
+      - The master port of a V(failover) LAGG, one of O(members), or V(auto) for the first member in the order of the interface list.
+      - Only used with O(proto=failover), where it defaults to V(auto).
     type: str
   lacptimeout:
     description:
-      - LACP timeout mode (only relevant if proto = lacp).
-      - C(fast) or C(slow). Typically defaults to fast on pfSense.
-    choices: ["fast", "slow"]
-    default: "fast"
+      - The LACP timeout mode. With V(slow), LACP PDUs are sent every 30 seconds, and with V(fast), every second.
+      - Only used with O(proto=lacp), where it defaults to V(slow).
+    choices: [ "slow", "fast" ]
     type: str
   lagghash:
     description:
-      - Hash method for load distribution.
-      - Possible options are:
-        - (l2,l3,l4) layer 2/3/4 (default)
-        - (l2) layer 2 (MAC addresses)
-        - (l3) layer 3 (IP addresses)
-        - (l4) layer 4 (Port numbers)
-        - (l2,l3) layer 2/3 (MAC + IP)
-        - (l3,l4) layer 3/4 (IP + Port)
-        - (l2,l4) layer 2/4 (MAC + Port)
-    default: "l2,l3,l4"
-    type: str
-  descr:
-    description:
-      - Description for the LAGG interface, for reference only (not parsed except for display).
-    default: ""
+      - The packet layers hashed to choose the port of each packet. V(l2) is the source and destination MAC addresses
+        and the VLAN tag, V(l3) the source and destination IP addresses, and V(l4) the source and destination ports.
+      - Only used with O(proto=lacp) and O(proto=loadbalance), where it defaults to V(l2,l3,l4).
+      - pfSense versions older than CE 2.7.0 and Plus 22.05 ignore it.
+    choices: [ "l2,l3,l4", "l2", "l3", "l4", "l2,l3", "l3,l4", "l2,l4" ]
     type: str
   state:
-    description:
-      - Whether the LAGG should be present (created/updated) or absent (removed).
-    choices: ["present", "absent"]
-    default: "present"
+    description: State in which to leave the LAGG.
+    choices: [ "present", "absent" ]
+    default: present
     type: str
+notes:
+  - pfSense does not synchronize LAGGs to a high availability peer. Configure them on each node.
 """
 
 EXAMPLES = r"""
-- name: Create a LAGG (lacp) with igb0 and igb1
-  pfsense_lagg:
-    laggif: lagg1
+- name: Aggregate two ports with LACP
+  pfsensible.core.pfsense_lagg:
+    laggif: lagg0
+    descr: LAN
     members:
       - igb0
       - igb1
     proto: lacp
     lacptimeout: fast
-    lagghash: "l2,l3,l4"
-    descr: "WAN-LACP"
-    state: present
 
-- name: Remove that LAGG
-  pfsense_lagg:
-    laggif: lagg1
+- name: Add a failover LAGG with igb3 as master, named with the first free laggN
+  pfsensible.core.pfsense_lagg:
+    descr: WAN
     members:
-      - igb0
-      - igb1
+      - igb2
+      - igb3
+    proto: failover
+    failovermaster: igb3
+
+- name: Remove a LAGG
+  pfsensible.core.pfsense_lagg:
+    laggif: lagg0
     state: absent
 """
 
 RETURN = r"""
 commands:
-  description: A list of pseudo-CLI commands that the module generated (for debugging purposes).
+  description: The changes, as pseudo-CLI commands.
   returned: always
   type: list
+  elements: str
   sample:
-    - "create lagg 'lagg1', proto='lacp', members='igb0,igb1'"
-    - "update lagg 'lagg1', set proto='failover'"
-    - "delete lagg 'lagg1'"
+    - "create lagg 'lagg0', members='igb0,igb1', descr='LAN', proto='lacp', lacptimeout='fast', lagghash='l2,l3,l4'"
+    - "update lagg 'lagg1' set proto='failover', failovermaster='auto', lacptimeout=none, lagghash=none"
+    - "delete lagg 'lagg0'"
+diff:
+  description: The LAGG settings before and after the task.
+  returned: always
+  type: dict
+  sample:
+    before: {}
+    after:
+      members: igb2,igb3
+      descr: WAN
+      laggif: lagg1
+      proto: failover
+      failovermaster: igb3
 """
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible_collections.pfsensible.core.plugins.module_utils.lagg import (
-    PFSenseLaggModule,
-    LAGG_ARGUMENT_SPEC
-)
+from ansible_collections.pfsensible.core.plugins.module_utils.lagg import PFSenseLaggModule, LAGG_ARGUMENT_SPEC, LAGG_REQUIRED_IF
+
 
 def main():
-    module = AnsibleModule(
-        argument_spec=LAGG_ARGUMENT_SPEC,
-        supports_check_mode=True
-    )
+    module = AnsibleModule(argument_spec=LAGG_ARGUMENT_SPEC, required_if=LAGG_REQUIRED_IF, supports_check_mode=True)
 
     pfmodule = PFSenseLaggModule(module)
+    # Pass params for testing framework
     pfmodule.run(module.params)
     pfmodule.commit_changes()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
