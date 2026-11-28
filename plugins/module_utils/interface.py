@@ -117,6 +117,9 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
                 self._get_ansible_param_bool(obj, param, value="")
 
             self._get_ansible_param(obj, "mac", fname="spoofmac", force=True)
+            # As interfaces.php: pfSense applies a MAC address only with colons, and compares it to the lower case one
+            # of the system.
+            obj["spoofmac"] = obj["spoofmac"].lower().replace("-", ":")
             self._get_ansible_param(obj, "mtu")
             self._get_ansible_param(obj, "mss")
             self._get_ansible_param(obj, "speed_duplex", fname="media", exclude="autoselect")
@@ -162,7 +165,7 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
                     if not params.get(family + "_gateway") or params[family + "_type"] != "static":
                         self.module.fail_json(msg="{0}_gateway_address requires {0}_gateway and {0}_type=static.".format(family))
 
-            if params.get("mac") and re.match("^([0-9A-F]{2}[:-]){5}([0-9A-F]{2})$", params["mac"]) is None:
+            if params.get("mac") and re.match("^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$", params["mac"]) is None:
                 self.module.fail_json(msg="MAC address must be in the following format: xx:xx:xx:xx:xx:xx (or blank).")
 
             # todo can't change mac address on vlan interface

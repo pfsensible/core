@@ -212,7 +212,9 @@ options:
         default: 'none'
         type: str
       mac:
-        description: Used to modify ("spoof") the MAC address of this interface.
+        description:
+          - Used to modify ("spoof") the MAC address of this interface.
+          - As in the web GUI, it is stored in lower case, with colons.
         required: false
         type: str
       mtu:
