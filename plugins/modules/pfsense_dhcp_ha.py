@@ -56,7 +56,7 @@ options:
       - Required to enable high availability.
     type: str
   localport:
-    description: Port this node listens on for its peer. pfSense uses 8765 when none is stored.
+    description: Port this node listens on for its peer. pfSense uses 8765, or 8766 for DHCPv6, when none is stored.
     type: int
   remotename:
     description:
@@ -69,7 +69,7 @@ options:
       - Required to enable high availability.
     type: str
   remoteport:
-    description: Port of the peer. pfSense uses 8765 when none is stored.
+    description: Port of the peer. pfSense uses 8765, or 8766 for DHCPv6, when none is stored.
     type: int
   heartbeatdelay:
     description: Time between two heartbeats, in milliseconds. pfSense uses 10000 when none is stored.
