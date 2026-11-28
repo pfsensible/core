@@ -17,6 +17,8 @@ from ansible_collections.pfsensible.core.plugins.modules import pfsense_dhcp_ser
 from ansible_collections.pfsensible.core.plugins.modules.pfsense_dhcp_server import PFSenseDHCPServerModule
 from .pfsense_module import TestPFSenseModule
 
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+
 
 class TestPFSenseDHCPServerModule(TestPFSenseModule):
     module = pfsense_dhcp_server
@@ -160,6 +162,44 @@ class TestPFSenseDHCPServerModule(TestPFSenseModule):
         obj = dict(interface="opt1", state="absent")
         command = "delete dhcp_server 'opt1'"
         self.do_module_test(obj, command=command, delete=True)
+
+    def load_fixtures_with_ddns_keys(self, interface, server_key, map_keys):
+        """load the fixtures, with dynamic DNS keys on a server and on its static mappings"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        server = tree.find("dhcpd/" + interface)
+        server.find("ddnsdomainkey").text = server_key
+        for idx, map_key in enumerate(map_keys):
+            staticmap = ET.SubElement(server, "staticmap")
+            ET.SubElement(staticmap, "mac").text = "02:00:00:00:00:0{0}".format(idx)
+            ET.SubElement(staticmap, "ddnsdomainkey").text = map_key
+        tree.write(self.tmp_file, encoding="utf-8")
+
+    def test_dhcp_server_diff_hides_ddns_keys(self):
+        """test that the diff hides the dynamic DNS keys and only shows whether the key of the server changes"""
+        map_keys = ["bWFwLWtleS0x", "bWFwLWtleS0y"]
+        self.load_fixtures_with_ddns_keys("lan", "c2VydmVyLWtleQ==", map_keys)
+        params = dict(interface="lan", range_from="192.168.1.50", range_to="192.168.1.150", _ansible_diff=True)
+        for ddnsdomainkey, before in (("c2VydmVyLWtleQ==", REDACTED), ("bmV3LWtleQ==", "(previous value)")):
+            with set_module_args(dict(params, ddnsdomainkey=ddnsdomainkey)):
+                result = self.changed(True)
+            for key in ["c2VydmVyLWtleQ=="] + map_keys:
+                self.assertNotIn(key, repr(result))
+            self.assertEqual(result["diff"]["before"]["ddnsdomainkey"], before)
+            self.assertEqual(result["diff"]["after"]["ddnsdomainkey"], REDACTED)
+            for side in ("before", "after"):
+                self.assertEqual([staticmap["ddnsdomainkey"] for staticmap in result["diff"][side]["staticmap"]], [REDACTED, REDACTED])
+        self.assertEqual([staticmap.findtext("ddnsdomainkey") for staticmap in ET.parse(self.tmp_file).findall("dhcpd/lan/staticmap")], map_keys)
+
+    def test_dhcp_server_delete_diff_hides_ddns_keys(self):
+        """test that the diff of a deletion hides the dynamic DNS keys"""
+        self.load_fixtures_with_ddns_keys("opt1", "c2VydmVyLWtleQ==", ["bWFwLWtleS0x"])
+        with set_module_args(dict(interface="opt1", state="absent", _ansible_diff=True)):
+            result = self.changed(True)
+        for key in ("c2VydmVyLWtleQ==", "bWFwLWtleS0x"):
+            self.assertNotIn(key, repr(result))
+        self.assertEqual(result["diff"]["before"]["ddnsdomainkey"], REDACTED)
+        self.assertEqual(result["diff"]["before"]["staticmap"]["ddnsdomainkey"], REDACTED)
 
     def test_dhcp_server_create_invalid_interface(self):
         """test creation with an invalid interface"""

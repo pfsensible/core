@@ -14,6 +14,9 @@ from ansible_collections.pfsensible.core.plugins.module_utils.module_base import
 
 MAC_LIST_OPTIONS = ("mac_allow", "mac_deny")
 
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+REDACTED_PREVIOUS = "(previous value)"
+
 DHCPSERVER_ARGUMENT_SPEC = dict(
     state=dict(type="str", default="present", choices=["present", "absent"]),
     interface=dict(required=True, type="str"),
@@ -341,3 +344,26 @@ class PFSenseDHCPServerModule(PFSenseModuleBase):
             self.diff["before"] = self.pfsense.element_to_dict(self.target_elt)
         else:
             self.diff["before"] = {}
+
+    @staticmethod
+    def _redact_staticmap(staticmap):
+        """hide the dynamic DNS key of a static mapping"""
+        if isinstance(staticmap, dict) and staticmap.get("ddnsdomainkey"):
+            return dict(staticmap, ddnsdomainkey=REDACTED)
+        return staticmap
+
+    def _run_post(self):
+        # The diff holds the stored server, with its static mappings. Ansible only hides the key given to this task: hide the
+        # stored ones too, and give the previous key of the server another placeholder so that the diff still shows a change
+        before, after = dict(self.diff["before"]), dict(self.diff["after"])
+        if before.get("ddnsdomainkey"):
+            before["ddnsdomainkey"] = REDACTED_PREVIOUS if after.get("ddnsdomainkey") and after["ddnsdomainkey"] != before["ddnsdomainkey"] else REDACTED
+        if after.get("ddnsdomainkey"):
+            after["ddnsdomainkey"] = REDACTED
+        for snapshot in (before, after):
+            staticmaps = snapshot.get("staticmap")
+            if isinstance(staticmaps, list):
+                snapshot["staticmap"] = [self._redact_staticmap(staticmap) for staticmap in staticmaps]
+            elif staticmaps is not None:
+                snapshot["staticmap"] = self._redact_staticmap(staticmaps)
+        self.diff["before"], self.diff["after"] = before, after
