@@ -4,6 +4,9 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import base64
+import json
+import re
 import xml.etree.ElementTree as ET
 
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
@@ -89,3 +92,19 @@ class TestVirtualIP(TestPFSenseModule):
         self.existing_mode = "ipalias"
         with set_module_args(dict(address="192.0.2.11/24", interface="Backup WAN IP")):
             self.execute_module(failed=True, msg="Backup WAN IP is not a valid interface")
+
+    def apply_request(self):
+        """Return the PHP code the module ran to apply the VIP, and the change it passed."""
+        command = self.phpshell.call_args[0][0]
+        encoded = re.search(r'base64_decode\("([^"]+)"\)', command).group(1)
+        return command, json.loads(base64.b64decode(encoded))
+
+    def test_carp_change_enables_carp_without_resetting_pfsync(self):
+        with set_module_args(dict(address="192.0.2.10/24", interface="lan", vhid=12, password="previous-carp-password", descr="Backup WAN IP")):
+            self.execute_module(changed=True)
+        command, change = self.apply_request()
+        self.assertIn("interface_carp_configure($vip, false, $ipalias_reload);", command)
+        self.assertIn("enable_carp();", command)
+        self.assertNotIn("interfaces_sync_setup", command)
+        self.assertEqual(change["remove"], dict(mode="carp", interface="lan", subnet="192.0.2.10", vhid="11"))
+        self.assertTrue(change["configure"])
