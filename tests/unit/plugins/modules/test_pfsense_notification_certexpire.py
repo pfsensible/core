@@ -42,6 +42,12 @@ class TestPFSenseNotificationCertExpireModule(TestPFSenseModule):
         self.assertEqual(result["commands"], ["create notification_certexpire certexpire, enable=True, expiredays='30', ignore_revoked=False"])
         self.phpshell.assert_not_called()
 
+    def test_create_default_expiredays(self):
+        """the threshold gets the 27 days the webGUI writes when it is empty"""
+        result = self.run_module(changed=True, ignore_revoked=True)
+        self.assertEqual(self.certexpire_config(), dict(enable="enabled", ignore_revoked="enabled", expiredays="27"))
+        self.assertEqual(result["commands"], ["create notification_certexpire certexpire, enable=True, expiredays='27', ignore_revoked=True"])
+
     def test_create_all(self):
         result = self.run_module(changed=True, enable=False, expiredays=10, ignore_revoked=True)
         self.assertEqual(self.certexpire_config(), dict(enable="disabled", ignore_revoked="enabled", expiredays="10"))
