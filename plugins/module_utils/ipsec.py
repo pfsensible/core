@@ -38,6 +38,7 @@ IPSEC_ARGUMENT_SPEC = dict(
     mobike=dict(default="off", choices=["on", "off"]),
     gw_duplicates=dict(required=False, type="bool"),
     splitconn=dict(default=False, type="bool"),
+    prfselect_enable=dict(required=False, type="bool"),
     nat_traversal=dict(default="on", choices=["on", "force"]),
     enable_dpd=dict(default=True, type="bool"),
     dpd_delay=dict(default=10, type="int"),
@@ -172,6 +173,9 @@ class PFSenseIpsecModule(PFSenseModuleBase):
         if not self.params["enable_dpd"]:
             params.append("dpd_delay")
             params.append("dpd_maxfail")
+        # Left as it is when not set: turning it on or off changes the IKE proposals
+        if self.params.get("prfselect_enable") is False:
+            params.append("prfselect_enable")
 
         return params
 
@@ -327,6 +331,7 @@ class PFSenseIpsecModule(PFSenseModuleBase):
                 values += self.format_cli_field(self.diff["after"], "splitconn", fvalue=self.fvalue_bool)
 
             values += self.format_cli_field(self.diff["after"], "gw_duplicates", fvalue=self.fvalue_bool)
+            values += self.format_cli_field(self.diff["after"], "prfselect_enable", fvalue=self.fvalue_bool)
 
             values += self.format_cli_field(self.params, "startaction")
             values += self.format_cli_field(self.params, "closeaction")
@@ -373,6 +378,7 @@ class PFSenseIpsecModule(PFSenseModuleBase):
                 values += self.format_updated_cli_field(self.diff["after"], before, "splitconn", add_comma=(values), fvalue=self.fvalue_bool)
 
             values += self.format_updated_cli_field(self.diff["after"], before, "gw_duplicates", add_comma=(values), fvalue=self.fvalue_bool)
+            values += self.format_updated_cli_field(self.diff["after"], before, "prfselect_enable", add_comma=(values), fvalue=self.fvalue_bool)
 
             values += self.format_updated_cli_field(self.diff["after"], before, "startaction", add_comma=(values))
             values += self.format_updated_cli_field(self.diff["after"], before, "closeaction", add_comma=(values))

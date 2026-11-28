@@ -38,7 +38,10 @@ options:
     choices: [ 'md5', 'sha1', 'sha256', 'sha384', 'sha512', 'aesxcbc' ]
     type: str
   prf:
-    description: PRF algorithm. Manual PRF selection is typically not required, but can be useful in combination with AEAD Encryption Algorithms such as AES-GCM
+    description:
+      - PRF algorithm. Manual PRF selection is typically not required, but can be useful in combination with AEAD Encryption Algorithms such as AES-GCM
+      - pfSense only uses it when the phase 1 has manual PRF selection enabled (C(prfselect_enable) of M(pfsensible.core.pfsense_ipsec)).
+        Otherwise, the PRF follows the hash algorithm.
     required: False
     choices: [ 'md5', 'sha1', 'sha256', 'sha384', 'sha512', 'aesxcbc' ]
     type: str

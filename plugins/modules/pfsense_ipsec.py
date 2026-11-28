@@ -131,6 +131,15 @@ options:
     description: (IKEv2 only) Enable this to split connection entries with multiple phase 2 configurations
     default: false
     type: bool
+  prfselect_enable:
+    description:
+      - Enable manual Pseudo-Random Function (PRF) selection. The web GUI shows it for IKEv2 only.
+      - When it is off, pfSense leaves the PRF out of the IKE proposals. The PRF then follows the hash algorithm of each proposal,
+        and the C(prf) of M(pfsensible.core.pfsense_ipsec_proposal) is stored but not used.
+      - When not set, the current setting is left unchanged, as turning it on or off changes the IKE proposals.
+    required: false
+    type: bool
+    version_added: 0.8.0
   nat_traversal:
     description:
       Set this option to enable the use of NAT-T (i.e. the encapsulation of ESP in UDP packets) if needed,

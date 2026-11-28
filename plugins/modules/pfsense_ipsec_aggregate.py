@@ -137,6 +137,15 @@ options:
         description: (IKEv2 only) Enable this to split connection entries with multiple phase 2 configurations
         default: false
         type: bool
+      prfselect_enable:
+        description:
+          - Enable manual Pseudo-Random Function (PRF) selection. The web GUI shows it for IKEv2 only.
+          - When it is off, pfSense leaves the PRF out of the IKE proposals. The PRF then follows the hash algorithm of each proposal,
+            and the C(prf) of the proposals is stored but not used.
+          - When not set, the current setting is left unchanged, as turning it on or off changes the IKE proposals.
+        required: false
+        type: bool
+        version_added: 0.8.0
       nat_traversal:
         description:
           Set this option to enable the use of NAT-T (i.e. the encapsulation of ESP in UDP packets) if needed,
@@ -194,7 +203,9 @@ options:
         choices: [ 'md5', 'sha1', 'sha256', 'sha384', 'sha512', 'aesxcbc' ]
         type: str
       prf:
-        description: PRF algorithm. Manual PRF selection is not required, but can be useful in combination with AEAD Encryption Algorithms such as AES-GCM
+        description:
+          - PRF algorithm. Manual PRF selection is not required, but can be useful in combination with AEAD Encryption Algorithms such as AES-GCM
+          - pfSense only uses it when the phase 1 has manual PRF selection enabled (C(prfselect_enable)). Otherwise, the PRF follows the hash algorithm.
         required: False
         choices: [ 'md5', 'sha1', 'sha256', 'sha384', 'sha512', 'aesxcbc' ]
         type: str

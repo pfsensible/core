@@ -100,6 +100,12 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
         else:
             self.assert_not_find_xml_elt(target_elt, "splitconn")
 
+        # Stored as the web GUI does: yes, or removed
+        if obj.get("prfselect_enable"):
+            self.assert_xml_elt_equal(target_elt, "prfselect_enable", "yes")
+        elif obj.get("prfselect_enable") is False:
+            self.assert_not_find_xml_elt(target_elt, "prfselect_enable")
+
         if obj.get("enable_dpd") is None or obj.get("enable_dpd"):
             if obj.get("dpd_delay") is not None:
                 self.assert_xml_elt_equal(target_elt, "dpd_delay", obj["dpd_delay"])
@@ -434,6 +440,64 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
         self.assertNotIn("token-pin", repr(result))
         self.assertEqual(result["diff"]["before"]["pkcs11pin"], REDACTED)
         self.assertEqual(result["diff"]["after"]["pkcs11pin"], REDACTED)
+
+    def test_ipsec_create_prfselect_enable(self):
+        """test creation of a new ipsec tunnel with manual PRF selection"""
+        ipsec = dict(
+            descr="new_tunnel",
+            interface="lan_100",
+            remote_gateway="1.2.3.4",
+            iketype="ikev2",
+            authentication_method="pre_shared_key",
+            preshared_key="1234",
+            prfselect_enable=True,
+        )
+        command = (
+            "create ipsec 'new_tunnel', iketype='ikev2', protocol='inet', interface='lan_100', remote_gateway='1.2.3.4', "
+            "authentication_method='pre_shared_key', preshared_key='1234', myid_type='myaddress', peerid_type='peeraddress', lifetime='28800', "
+            "mobike='off', prfselect_enable=True, startaction='', closeaction='', nat_traversal='on', enable_dpd=True, dpd_delay='10', dpd_maxfail='5'"
+        )
+        self.do_module_test(ipsec, command=command)
+
+    def write_prfselect_enable(self, value):
+        """the fixture, with prfselect_enable set on test_tunnel"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        ET.SubElement(tree.find("ipsec/phase1[descr='test_tunnel']"), "prfselect_enable").text = value
+        tree.write(self.tmp_file, encoding="utf-8")
+
+    def stored_prfselect_enable(self):
+        """prfselect_enable of test_tunnel, as config.xml holds it"""
+        return ET.parse(self.tmp_file).find("ipsec/phase1[descr='test_tunnel']").findtext("prfselect_enable")
+
+    def test_ipsec_update_prfselect_enable(self):
+        """enabling manual PRF selection stores yes, as the web GUI does, and disabling it removes the field"""
+        ipsec = dict(
+            descr="test_tunnel", interface="lan_100", remote_gateway="1.2.4.8", iketype="ikev2", authentication_method="pre_shared_key", preshared_key="1234"
+        )
+        with set_module_args(self.args_from_var(dict(ipsec, prfselect_enable=True))):
+            result = self.execute_module(changed=True, commands=["update ipsec 'test_tunnel' set prfselect_enable=True"])
+            self.changed(False)
+        self.assertEqual(result["diff"]["after"]["prfselect_enable"], "yes")
+        self.assertEqual(self.stored_prfselect_enable(), "yes")
+
+        with set_module_args(self.args_from_var(dict(ipsec, prfselect_enable=False))):
+            result = self.changed(True)
+            self.changed(False)
+        self.assertEqual(result["commands"], ["update ipsec 'test_tunnel' set prfselect_enable=False"])
+        self.assertNotIn("prfselect_enable", result["diff"]["after"])
+        self.assertIsNone(self.stored_prfselect_enable())
+
+    def test_ipsec_prfselect_enable_unchanged(self):
+        """manual PRF selection set in the web GUI is left as it is when prfselect_enable is not given"""
+        ipsec = dict(
+            descr="test_tunnel", interface="lan_100", remote_gateway="1.2.4.8", iketype="ikev2", authentication_method="pre_shared_key", preshared_key="1234"
+        )
+        self.write_prfselect_enable("yes")
+        for prfselect_enable in (None, True):
+            with self.subTest(prfselect_enable=prfselect_enable), set_module_args(self.args_from_var(dict(ipsec, prfselect_enable=prfselect_enable))):
+                self.changed(False)
+        self.assertEqual(self.stored_prfselect_enable(), "yes")
 
     def test_ipsec_duplicate_gw(self):
         """test using a duplicate gw"""
