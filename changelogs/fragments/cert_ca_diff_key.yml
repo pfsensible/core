@@ -7,3 +7,6 @@ bugfixes:
     instead of the key, and a different one for the previous key when it changes.
   - pfsense_cert, pfsense_ca - a key given in PEM form is no longer returned base64 encoded in the module arguments
     (``invocation``), where Ansible could not hide it.
+  - pfsense_cert - an import put the certificate and the private key in the PHP script run by ``pfSsh.php``, which echoes
+    the script in the module output (``stdout``), one line at a time, where Ansible could not hide the key. The script now
+    reads them from the configuration, as ``pfsense_ca`` does.
