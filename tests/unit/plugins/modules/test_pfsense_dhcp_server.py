@@ -558,6 +558,7 @@ class TestPFSenseDHCPServerModule(TestPFSenseModule):
             dict(number=5, type="signed integer 16", value="-32768"),
             dict(number=6, type="unsigned integer 32", value="4294967295"),
             dict(number=7, type="ip-address", value="host.example.org"),
+            dict(number=8, type="ip-address", value="host.example."),
             dict(number=254, type="text", value=""),
         ]
         self.load_fixtures()
@@ -580,6 +581,8 @@ class TestPFSenseDHCPServerModule(TestPFSenseModule):
             (dict(number=1, type="signed integer 8", value="-129"), "Signed 8-bit integer type must be a number in the range -128 to 127."),
             (dict(number=1, type="signed integer 32", value="2147483648"), sint32),
             (dict(number=1, type="ip-address", value="not a host"), "IP address or host type must be an IP address or host name."),
+            # is_hostname() refuses a single label with a trailing dot
+            (dict(number=1, type="ip-address", value="host."), "IP address or host type must be an IP address or host name."),
         ):
             with self.subTest(option=option):
                 self.load_fixtures()

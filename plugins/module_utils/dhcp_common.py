@@ -131,9 +131,14 @@ def validate_numberoptions(options):
             if not PHP_NUMERIC_RE.match(value) or not low <= float(value) <= high:
                 bits = kind.split(" ")[-1]
                 return "{0} {1}-bit integer type must be a number in the range {2} to {3}.".format(kind.split(" ")[0].capitalize(), bits, low, high)
-        if kind == "ip-address" and not (is_ipv4_address(value) or HOSTNAME_RE.match(value)):
+        if kind == "ip-address" and not (is_ipv4_address(value) or is_hostname(value)):
             return "IP address or host type must be an IP address or host name."
     return None
+
+
+def is_hostname(name):
+    """is_hostname() of /etc/inc/util.inc: a domain name, but not a single label with a trailing dot"""
+    return bool(HOSTNAME_RE.match(name)) and not (name.count(".") == 1 and name.endswith("."))
 
 
 def numberoptions_to_obj(options):
