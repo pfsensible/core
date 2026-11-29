@@ -1,0 +1,2 @@
+minor_changes:
+  - pfsense_setup - add the ``ssh_enable``, ``ssh_port``, ``ssh_auth`` and ``ssh_agentforwarding`` options (System > Advanced > Admin Access, Secure Shell). The module runs ``restart_SSHD()`` and reloads the filter when one of them changes, as the page does.

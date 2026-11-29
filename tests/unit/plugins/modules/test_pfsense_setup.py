@@ -1072,6 +1072,7 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         powerd="activate_powerd();",
         crypto="load_crypto();",
         thermal="load_thermal_hardware();",
+        sshd="restart_SSHD();",
         webgui="restart_GUI();",
     )
 
@@ -1125,6 +1126,10 @@ class TestPFSenseSetupModule(TestPFSenseModule):
             (dict(serialspeed=9600), {"filter", "console"}),
             (dict(primaryconsole="video"), {"filter", "console"}),
             (dict(disableconsolemenu=True), {"filter", "console"}),
+            (dict(ssh_enable=False), {"filter", "sshd"}),
+            (dict(ssh_port=2222), {"filter", "sshd"}),
+            (dict(ssh_auth="key_only"), {"filter", "sshd"}),
+            (dict(ssh_agentforwarding=True), {"filter", "sshd"}),
             # System > Advanced > Firewall & NAT
             (dict(statepolicy="floating"), {"filter"}),
             (dict(maximumstates=406000), {"loader", "filter"}),
@@ -1148,6 +1153,7 @@ class TestPFSenseSetupModule(TestPFSenseModule):
             (dict(webguiproto="https", max_procs=4, enableserial=True, disableconsolemenu=True), {"filter", "webgui", "console"}),
             (dict(pwhash="sha512", auth_refresh_time=60, consolebell=False), {"bell"}),
             (dict(pwhash="sha512", shellauth=True), {"pam"}),
+            (dict(ssh_port=2222, ssh_auth="key_only", webguiport=8443, sshguard_threshold=40), {"filter", "sshguard", "sshd", "webgui"}),
         )
         networks = self.php.return_value
         for params, steps in cases:
@@ -1423,3 +1429,236 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.assertIn("console_configure();", cmd)
         self.assertNotIn("restart_GUI();", cmd)
         self.assertNotIn("system_hostname_configure();", cmd)
+
+    def ssh_section(self):
+        """return the ssh section of the saved configuration"""
+        return ET.parse(self.tmp_file).find("system/ssh")
+
+    def test_setup_ssh_enable(self):
+        """test setup ssh_enable: on (set in the fixture, no change), off, again (no change), then on"""
+        self.load_fixtures()
+        with set_module_args(dict(ssh_enable=True)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        with set_module_args(dict(ssh_enable=False, _ansible_diff=True)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set ssh_enable=False"])
+        self.assertEqual(result["diff"]["before"]["ssh"], {"enable": "enabled"})
+        # The page removes the field and leaves the section
+        self.assertIsNotNone(self.ssh_section())
+        self.assertIsNone(self.ssh_section().find("enable"))
+        # What the page runs: the filter reload drops the SSH port from the anti-lockout rule, and restart_SSHD() stops sshd
+        cmd = self.phpshell.call_args[0][0]
+        self.assertLess(cmd.index("filter_configure();"), cmd.index("restart_SSHD();"))
+        self.assertEqual(cmd.count("restart_SSHD();"), 1)
+        self.assertNotIn("restart_GUI();", cmd)
+        self.phpshell.reset_mock()
+        with set_module_args(dict(ssh_enable=False)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        # Another setting, with the ssh section left without fields
+        with set_module_args(dict(hostname="acme")):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set hostname='acme'"])
+        self.assertNotIn("restart_SSHD();", self.phpshell.call_args[0][0])
+        with set_module_args(dict(ssh_enable=True)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set ssh_enable=True"])
+        self.assertEqual(self.ssh_section().findtext("enable"), "enabled")
+        self.assertIn("restart_SSHD();", self.phpshell.call_args[0][0])
+
+    def test_setup_ssh_port(self):
+        """test setup ssh_port: set, again (no change), changed, then back to 22 with 0"""
+        self.load_fixtures()
+        with set_module_args(dict(ssh_port=2222, _ansible_diff=True)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set ssh_port='2222'"])
+        self.assertEqual(result["diff"]["after"]["ssh"], {"enable": "enabled", "port": "2222"})
+        self.assertEqual(self.ssh_section().findtext("port"), "2222")
+        self.assertEqual(self.ssh_section().findtext("enable"), "enabled")
+        cmd = self.phpshell.call_args[0][0]
+        self.assertLess(cmd.index("filter_configure();"), cmd.index("restart_SSHD();"))
+        self.phpshell.reset_mock()
+        with set_module_args(dict(ssh_port=2222)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        with set_module_args(dict(ssh_port=65535)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set ssh_port='65535'"])
+        self.assertIn("restart_SSHD();", self.phpshell.call_args[0][0])
+        with set_module_args(dict(ssh_port=0)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set ssh_port=none"])
+        self.assertIsNone(self.ssh_section().find("port"))
+        self.assertEqual(self.ssh_section().findtext("enable"), "enabled")
+        self.assertIn("restart_SSHD();", self.phpshell.call_args[0][0])
+        self.phpshell.reset_mock()
+        with set_module_args(dict(ssh_port=0)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+
+    def test_setup_ssh_port_empty(self):
+        """test that 0 removes an empty port element without restarting sshd, as sshd reads it as port 22"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        ET.SubElement(tree.find("system/ssh"), "port")
+        tree.write(self.tmp_file)
+        with set_module_args(dict(ssh_port=0)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set ssh_port=none"])
+        self.assertIsNone(self.ssh_section().find("port"))
+        self.assertNotIn("restart_SSHD();", self.phpshell.call_args[0][0])
+
+    def test_setup_ssh_port_invalid(self):
+        """test setup ssh_port values the web form does not accept"""
+        self.load_fixtures()
+        for value in (-1, 65536):
+            with set_module_args(dict(ssh_port=value)):
+                self.assertEqual(self.failed()["msg"], "ssh_port must be 0 (pfSense's default port, 22) or a port number from 1 to 65535.")
+        with set_module_args(dict(ssh_port="ssh")):
+            self.assertIn("cannot be converted to an int", self.failed()["msg"])
+        self.assertFalse(self.load_xml_result())
+
+    def test_setup_ssh_auth(self):
+        """test setup ssh_auth: each value as the page stores it, again (no change), then back to the default"""
+        self.load_fixtures()
+        with set_module_args(dict(ssh_auth="password_or_key")):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        for value, stored in (("key_only", "enabled"), ("password_and_key", "both")):
+            with self.subTest(value=value):
+                self.phpshell.reset_mock()
+                with set_module_args(dict(ssh_auth=value)):
+                    result = self.changed(True)
+                self.assertEqual(result["commands"], ["update setup general set ssh_auth='{0}'".format(value)])
+                self.assertEqual(self.ssh_section().findtext("sshdkeyonly"), stored)
+                self.assertIn("restart_SSHD();", self.phpshell.call_args[0][0])
+                self.phpshell.reset_mock()
+                with set_module_args(dict(ssh_auth=value)):
+                    self.assertEqual(self.changed(False)["commands"], [])
+                self.phpshell.assert_not_called()
+        with set_module_args(dict(ssh_auth="password_or_key")):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set ssh_auth='password_or_key'"])
+        self.assertIsNone(self.ssh_section().find("sshdkeyonly"))
+        self.assertEqual(self.ssh_section().findtext("enable"), "enabled")
+        self.assertIn("restart_SSHD();", self.phpshell.call_args[0][0])
+
+    def test_setup_ssh_auth_stored_values(self):
+        """test that sshd reads any stored value but both as key only: an empty field is a change to remove, with a restart"""
+        for stored in ("", "disabled"):
+            with self.subTest(stored=stored):
+                self.load_fixtures()
+                tree = ET.parse(self.tmp_file)
+                ET.SubElement(tree.find("system/ssh"), "sshdkeyonly").text = stored
+                tree.write(self.tmp_file)
+                with set_module_args(dict(ssh_auth="password_or_key")):
+                    result = self.changed(True)
+                self.assertEqual(result["commands"], ["update setup general set ssh_auth='password_or_key'"])
+                self.assertIsNone(self.ssh_section().find("sshdkeyonly"))
+                self.assertIn("restart_SSHD();", self.phpshell.call_args[0][0])
+
+    def test_setup_ssh_auth_invalid(self):
+        """test setup ssh_auth with a value the page does not offer"""
+        self.load_fixtures()
+        with set_module_args(dict(ssh_auth="enabled")):
+            self.assertIn("ssh_auth", self.failed()["msg"])
+        self.assertFalse(self.load_xml_result())
+
+    def test_setup_ssh_agentforwarding(self):
+        """test setup ssh_agentforwarding: off (absent in the fixture), on, again (no change), then off"""
+        self.load_fixtures()
+        with set_module_args(dict(ssh_agentforwarding=False)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        with set_module_args(dict(ssh_agentforwarding=True)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set ssh_agentforwarding=True"])
+        self.assertEqual(self.ssh_section().findtext("sshdagentforwarding"), "enabled")
+        self.assertIn("restart_SSHD();", self.phpshell.call_args[0][0])
+        self.phpshell.reset_mock()
+        with set_module_args(dict(ssh_agentforwarding=True)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        with set_module_args(dict(ssh_agentforwarding=False)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set ssh_agentforwarding=False"])
+        self.assertIsNone(self.ssh_section().find("sshdagentforwarding"))
+        self.assertEqual(self.ssh_section().findtext("enable"), "enabled")
+        self.assertIn("restart_SSHD();", self.phpshell.call_args[0][0])
+
+    def test_setup_ssh_section_absent(self):
+        """test the SSH options without an ssh section: the defaults are no change, then the section is created"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        system = tree.find("system")
+        system.remove(system.find("ssh"))
+        tree.write(self.tmp_file)
+        defaults = dict(ssh_enable=False, ssh_port=0, ssh_auth="password_or_key", ssh_agentforwarding=False)
+        with set_module_args(defaults):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.assertFalse(self.load_xml_result())
+        with set_module_args(dict(defaults, ssh_enable=True, ssh_port=2222)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set ssh_enable=True, ssh_port='2222'"])
+        self.assertEqual(self.ssh_section().findtext("enable"), "enabled")
+        self.assertEqual(self.ssh_section().findtext("port"), "2222")
+        self.assertIn("restart_SSHD();", self.phpshell.call_args[0][0])
+
+    def test_setup_ssh_diff_keeps_managed_fields(self):
+        """test that the diff of the ssh section shows the fields the module manages, and that the other fields are kept"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        ET.SubElement(tree.find("system/ssh"), "other").text = "kept"
+        tree.write(self.tmp_file)
+        with set_module_args(dict(ssh_auth="key_only", _ansible_diff=True)):
+            result = self.changed(True)
+        self.assertEqual(result["diff"]["before"]["ssh"], {"enable": "enabled"})
+        self.assertEqual(result["diff"]["after"]["ssh"], {"enable": "enabled", "sshdkeyonly": "enabled"})
+        self.assertEqual(self.ssh_section().findtext("other"), "kept")
+
+    def test_setup_ssh_flags_stored_empty(self):
+        """test that an empty enable or agent forwarding field is written as enabled, as the page writes it, without a restart:
+        the page and sshd read these fields by presence"""
+        for param, field in (("ssh_enable", "enable"), ("ssh_agentforwarding", "sshdagentforwarding")):
+            with self.subTest(param=param):
+                self.load_fixtures()
+                tree = ET.parse(self.tmp_file)
+                ssh = tree.find("system/ssh")
+                if ssh.find(field) is None:
+                    ET.SubElement(ssh, field)
+                ssh.find(field).text = None
+                tree.write(self.tmp_file)
+                with set_module_args({param: True}):
+                    self.changed(True)
+                self.assertEqual(self.ssh_section().findtext(field), "enabled")
+                cmd = self.phpshell.call_args[0][0]
+                self.assertIn("filter_configure();", cmd)
+                self.assertNotIn("restart_SSHD();", cmd)
+
+    def test_setup_ssh_check_mode(self):
+        """test that check mode reports the SSH changes and their diff, without saving or applying them"""
+        self.load_fixtures()
+        args = dict(ssh_enable=False, ssh_port=2222, ssh_auth="password_and_key", ssh_agentforwarding=True)
+        with set_module_args(dict(args, _ansible_check_mode=True, _ansible_diff=True)):
+            result = self.changed(True)
+        self.assertEqual(
+            result["commands"], ["update setup general set ssh_enable=False, ssh_port='2222', ssh_auth='password_and_key', ssh_agentforwarding=True"]
+        )
+        self.assertEqual(result["diff"]["before"]["ssh"], {"enable": "enabled"})
+        self.assertEqual(result["diff"]["after"]["ssh"], {"port": "2222", "sshdkeyonly": "both", "sshdagentforwarding": "enabled"})
+        self.assertFalse(self.load_xml_result())
+        self.phpshell.assert_not_called()
+
+    def test_setup_ssh_restart_order(self):
+        """test that sshd and the webConfigurator restart once each, after the filter reload, sshd first as on the page"""
+        self.load_fixtures()
+        with set_module_args(dict(ssh_port=2222, ssh_agentforwarding=True, ssh_auth="key_only", webguiport=8443, webguiproto="https")):
+            result = self.changed(True)
+        self.assertEqual(
+            result["commands"],
+            ["update setup general set webguiport='8443', webguiproto='https', ssh_port='2222', ssh_auth='key_only', ssh_agentforwarding=True"],
+        )
+        cmd = self.phpshell.call_args[0][0]
+        self.assertEqual(cmd.count("restart_SSHD();"), 1)
+        self.assertEqual(cmd.count("restart_GUI();"), 1)
+        self.assertLess(cmd.index("filter_configure();"), cmd.index("restart_SSHD();"))
+        self.assertLess(cmd.index("restart_SSHD();"), cmd.index("restart_GUI();"))
