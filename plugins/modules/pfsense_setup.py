@@ -43,6 +43,7 @@ options:
     description:
       - Space-separated DNS gateways in DNS server order. Use C(none) for a slot without a gateway.
       - Omit to preserve the existing gateway entries, even when changing the server addresses.
+      - A gateway cannot be assigned to a DNS server on a subnet pfSense treats as directly connected.
     required: false
     type: str
   dnsallowoverride:
@@ -778,26 +779,36 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
                 if hostname != "none":
                     self._validate_hostname(hostname, "DNS hostname")
 
-        if params.get("dns_gateways") is not None:
+        if params.get("dns_addresses") is not None or params.get("dns_gateways") is not None:
             if params.get("dns_addresses") is None:
                 dns_addresses = [elt.text or "" for elt in self.root_elt.findall("system/dnsserver")]
-            for idx, address in enumerate(params["dns_gateways"].split()):
-                if idx >= len(dns_addresses) or address == "none":
-                    continue
+            self._validate_dns_gateways(dns_addresses)
 
-                if self.pfsense.find_gateway_elt(address, protocol="inet") is not None:
-                    if self.pfsense.is_ipv6_address(dns_addresses[idx]):
-                        self.module.fail_json(msg='The IPv4 gateway "{0}" can not be specified for IPv6 DNS server "{1}".'.format(address, dns_addresses[idx]))
-                elif self.pfsense.find_gateway_elt(address, protocol="inet6") is not None:
-                    if self.pfsense.is_ipv4_address(dns_addresses[idx]):
-                        self.module.fail_json(msg='The IPv6 gateway "{0}" can not be specified for IPv4 DNS server "{1}".'.format(address, dns_addresses[idx]))
-                else:
-                    self.module.fail_json(msg='The gateway "{0}" does not exist.'.format(address))
+    def _validate_dns_gateways(self, dns_addresses):
+        requested_gateways = self.params.get("dns_gateways")
+        if requested_gateways is None:
+            gateways = [self.root_elt.findtext(f"system/dns{index}gw") for index in range(1, len(dns_addresses) + 1)]
+        else:
+            gateways = requested_gateways.split()
 
-                if self.pfsense.is_within_local_networks(dns_addresses[idx]):
-                    self.module.fail_json(
-                        msg="A gateway can not be assigned to DNS '{0}' server which is on a directly connected network.".format(dns_addresses[idx])
-                    )
+        networks = None
+        for address, gateway in zip(dns_addresses, gateways):
+            if not address or not gateway or gateway == "none":
+                continue
+
+            if self.pfsense.find_gateway_elt(gateway, protocol="inet") is not None:
+                if self.pfsense.is_ipv6_address(address):
+                    self.module.fail_json(msg=f'The IPv4 gateway "{gateway}" can not be specified for IPv6 DNS server "{address}".')
+            elif self.pfsense.find_gateway_elt(gateway, protocol="inet6") is not None:
+                if self.pfsense.is_ipv4_address(address):
+                    self.module.fail_json(msg=f'The IPv6 gateway "{gateway}" can not be specified for IPv4 DNS server "{address}".')
+            else:
+                self.module.fail_json(msg=f'The gateway "{gateway}" does not exist.')
+
+            if networks is None:
+                networks = self.pfsense.get_interfaces_networks()
+            if self.pfsense.is_within_local_networks(address, networks):
+                self.module.fail_json(msg=f"A gateway can not be assigned to DNS '{address}' server which is on a directly connected network.")
 
     def _validate_timezone(self, timezone):
         """check timezone"""

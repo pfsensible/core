@@ -33,6 +33,7 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         """mocking up"""
 
         super(TestPFSenseSetupModule, self).setUp()
+        self.php.return_value = "192.168.1.0/24 192.168.240.0/24 2001::/64"
 
         # Remove validate command for webguicss which references files on the pfSense instance
         self.mock_validate_webguicss = patch.dict(
@@ -491,13 +492,13 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         command = "update setup general set dns_addresses='8.8.4.4 8.8.8.8', dns_hostnames='acme1 acme2', dns_gateways='none GW_WAN'"
         self.do_module_test(setup, command=command, state=None)
 
-    def configure_dns_fixture(self, addresses=("8.8.4.4", "8.8.8.8")):
+    def configure_dns_fixture(self, addresses=("8.8.4.4", "8.8.8.8"), first_gateway="none"):
         self.load_fixtures()
         config = ET.parse(self.tmp_file)
         system = config.find("system")
         for address in addresses:
             ET.SubElement(system, "dnsserver").text = address
-        ET.SubElement(system, "dns1gw").text = "none"
+        ET.SubElement(system, "dns1gw").text = first_gateway
         ET.SubElement(system, "dns2gw").text = "none"
         ET.SubElement(system, "dns2host").text = "resolver.example.com"
         config.write(self.tmp_file, encoding="utf-8")
@@ -513,6 +514,7 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         for key in ("dnsserver", "dns1gw", "dns2gw", "dns2host"):
             self.assertEqual(result["diff"]["after"][key], result["diff"]["before"][key])
         self.run_command.assert_not_called()
+        self.php.assert_not_called()
 
     def test_setup_dns_addresses_preserve_omitted_slot_settings(self):
         self.configure_dns_fixture()
@@ -587,6 +589,33 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         setup = dict(dns_addresses="8.8.4.4 192.168.1.1", dns_hostnames="acme1 acme2", dns_gateways="none GW_WAN")
         msg = "A gateway can not be assigned to DNS '192.168.1.1' server which is on a directly connected network."
         self.do_module_test(setup, msg=msg, state=None, failed=True)
+
+    def test_setup_dns_gateway_rejects_networks_returned_by_pfsense(self):
+        self.php.return_value = "198.51.100.0/24 203.0.113.32/27 2001:db8:10::/64"
+        for address, gateway in (("198.51.100.10", "GW_WAN"), ("203.0.113.33", "GW_WAN"), ("2001:db8:10::1", "GW_LAN6")):
+            with self.subTest(address=address):
+                self.do_module_test(
+                    dict(dns_addresses=address, dns_gateways=gateway),
+                    msg=f"A gateway can not be assigned to DNS '{address}' server which is on a directly connected network.",
+                    state=None,
+                    failed=True,
+                )
+        self.assertEqual(self.php.call_count, 3)
+        self.assertIn("filter_get_direct_networks_list()", self.php.call_args[0][0])
+
+    def test_setup_dns_address_with_retained_gateway_is_validated(self):
+        self.configure_dns_fixture(addresses=("8.8.4.4",), first_gateway="GW_WAN")
+        with set_module_args({"dns_addresses": "192.168.1.1"}):
+            self.assertIn("directly connected network", self.failed()["msg"])
+        self.assertFalse(self.load_xml_result())
+
+    def test_setup_dns_gateway_uses_one_live_network_lookup(self):
+        self.php.return_value = ""
+        self.load_fixtures()
+        with set_module_args({"dns_addresses": "192.168.1.1 8.8.8.8", "dns_gateways": "GW_WAN GW_WAN", "_ansible_check_mode": True}):
+            self.changed(changed=True)
+        self.php.assert_called_once()
+        self.assertFalse(self.load_xml_result())
 
     def test_setup_dns_addresses_duplicates(self):
         """test setup dns"""
