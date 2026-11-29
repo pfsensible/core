@@ -196,6 +196,27 @@ class TestPFSenseConfigInfoModule(TestPFSenseModule):
         for secret in SECRETS:
             self.assertNotIn(secret, output)
 
+    def test_hides_the_secrets_whatever_the_case(self):
+        # pfSense's XML parser reads element names in lowercase, so these are the same fields as their lowercase names
+        acme = "<acme><config><Password>fake-acme-password-18</Password><DNS_Token>fake-acme-token-19</DNS_Token><Mode>dns</Mode></config></acme>"
+        config = CONFIG.replace("<frr><config>", acme + "<frr><config>")
+        config = config.replace("<vpnid>2</vpnid><tls>fake-tls-key-14</tls>", "<vpnid>2</vpnid><TLS>fake-tls-key-14</TLS>")
+        config = config.replace("<dhcpddata>", "<leases><XmlDataFile><Data>ZmFrZSBsZWFzZXMgMjA=</Data></XmlDataFile></leases><dhcpddata>")
+        with open(self.tmp_file, "w") as config_file:
+            config_file.write(config)
+        paths = ["installedpackages/acme/config", "openvpn/openvpn-client", "dhcpd/leases"]
+        result = self.get(paths)
+        self.assertEqual(result["installedpackages/acme/config"], [dict(Password=REDACTED, DNS_Token=REDACTED, Mode="dns")])
+        self.assertEqual(result["openvpn/openvpn-client"], [dict(vpnid="2", TLS=REDACTED)])
+        self.assertEqual(result["dhcpd/leases"], dict(XmlDataFile=dict(Data=REDACTED)))
+        for secret in ("fake-acme-password-18", "fake-acme-token-19", "fake-tls-key-14", "ZmFrZSBsZWFzZXMgMjA="):
+            self.assertNotIn(secret, json.dumps(result))
+        # reveal is read in lowercase too
+        path = "installedpackages/frrbgpneighbors/config/0/sendcommunity"
+        self.assertEqual(self.get([path], reveal=["SendCommunity"]), {path: "all"})
+        with set_module_args(dict(paths=paths, reveal=["PRV"])):
+            self.assertEqual(self.failed()["msg"], "pfsense_config_info never returns the secret fields prv")
+
     def test_reveals_the_fields_whose_name_only_looks_secret(self):
         paths = ["installedpackages/frrbgpneighbors/config/0/sendcommunity", "filter/rule/0/type", "hasync/password"]
         self.assertEqual(self.get(paths), dict(zip(paths, [REDACTED, "pass", REDACTED])))
