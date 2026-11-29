@@ -178,6 +178,7 @@ The following modules are currently available:
 * [pfsense_servicewatchdog](plugins/modules/pfsense_servicewatchdog.py) for monitoring services with the Service Watchdog package
 * [pfsense_setup](https://github.com/pfsensible/core/wiki/pfsense_setup) for general setup
 * [pfsense_shellcmd](https://github.com/pfsensible/core/wiki/pfsense_shellcmd) for shellcmd package
+* [pfsense_snmp](plugins/modules/pfsense_snmp.py) for the SNMP daemon settings
 * [pfsense_update_settings](https://github.com/pfsensible/core/wiki/pfsense_update_settings) for the update settings
 * [pfsense_user](https://github.com/pfsensible/core/wiki/pfsense_user) for users
 * [pfsense_virtual_ip_alias](https://github.com/pfsensible/core/wiki/pfsense_virtual_ip_alias) for alias Virtual IPs
