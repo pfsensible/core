@@ -447,24 +447,8 @@ try {
         return None
 
     def get_interfaces_networks(self):
-        """return interface local networks"""
-        ret = []
-        for interface in self.interfaces:
-            if interface.find("enable") is None:
-                continue
-
-            ipaddr_elt = interface.find("ipaddr")
-            subnet_elt = interface.find("subnet")
-            if ipaddr_elt is not None and subnet_elt is not None and ipaddr_elt.text is not None and subnet_elt.text is not None:
-                ret.append("{0}/{1}".format(ipaddr_elt.text, subnet_elt.text))
-
-            ipaddr_elt = interface.find("ipaddrv6")
-            subnet_elt = interface.find("subnetv6")
-            if ipaddr_elt is not None and subnet_elt is not None and ipaddr_elt.text is not None and subnet_elt.text is not None:
-                ret.append("{0}/{1}".format(ipaddr_elt.text, subnet_elt.text))
-
-            # TODO: add vip networks
-        return ret
+        """Return the directly connected subnet list used by the pfSense GUI."""
+        return self.php('require_once("filter.inc"); echo json_encode(filter_get_direct_networks_list());').split()
 
     def is_interface_port(self, interface_port):
         """determines if arg is a pfsense interface port or not"""
@@ -558,14 +542,15 @@ try {
         """test if address is a valid ip network"""
         return self.is_ipv4_network(address, strict) or self.is_ipv6_network(address, strict)
 
-    def is_within_local_networks(self, address):
-        """test if address is contained in our local networks"""
-        networks = self.get_interfaces_networks()
+    def is_within_local_networks(self, address, networks=None):
+        """Test whether the address belongs to a directly connected subnet."""
         try:
             addr = ip_address("{0}".format(address))
         except ValueError:
             return False
 
+        if networks is None:
+            networks = self.get_interfaces_networks()
         for network in networks:
             try:
                 net = ip_network("{0}".format(network), strict=False)

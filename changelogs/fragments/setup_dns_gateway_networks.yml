@@ -1,0 +1,3 @@
+bugfixes:
+  - pfsense_setup - validate DNS gateways against the same directly connected subnet list as pfSense, including live interface networks, eligible virtual IP subnets, and enabled static routes.
+  - pfsense_setup - check retained DNS gateways when DNS server addresses change.
