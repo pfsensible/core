@@ -3,3 +3,5 @@ bugfixes:
     ``no_log`` value only as the task gives it, so it did not hide a key given in PEM form, the key that an update replaced,
     or the key of a deleted certificate. The diff now shows a placeholder instead of the key, and a different one for the
     previous key when it changes. A key that is not recognized is no longer shown in the error message.
+  - pfsense_ca - the diff showed the private key of the CA, base64 encoded as config.xml holds it. It now shows a placeholder
+    instead of the key, and a different one for the previous key when it changes.

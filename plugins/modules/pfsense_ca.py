@@ -201,6 +201,9 @@ CA_BOOL_VALUES = dict(
     trust=("disabled", "enabled"),
 )
 
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+REDACTED_PREVIOUS = "(previous value)"
+
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 DN_CHARACTERS = re.compile(r"[^a-zA-Z0-9 '/~`!@#$%\^&*()_\-+={}[\]|;:\"<>,.?\\]")
 CA_IMPORT_VALIDATION_PHP = """
@@ -451,9 +454,15 @@ class PFSenseCAModule(PFSenseModuleBase):
     # run
     #
     def _run_post(self):
-        for snapshot in self.diff.values():
-            if snapshot.get("prv"):
-                snapshot["prv"] = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+        # The diff holds the stored CA, and config.xml holds its key base64 encoded. Ansible only hides the key given to this
+        # task, as given: hide the stored keys too, and give the previous key another placeholder so that the diff still shows
+        # a change
+        before, after = dict(self.diff["before"]), dict(self.diff["after"])
+        if before.get("prv"):
+            before["prv"] = REDACTED_PREVIOUS if after.get("prv") and after["prv"] != before["prv"] else REDACTED
+        if after.get("prv"):
+            after["prv"] = REDACTED
+        self.diff["before"], self.diff["after"] = before, after
 
     def _update(self):
         (dummy, stdout, stderr) = ("", "", "")
