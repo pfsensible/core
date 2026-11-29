@@ -16,6 +16,10 @@ import re
 # services_dhcp_edit.php store them. pfSense reads a missing or empty policy as "default".
 DNSREG_POLICIES = ["default", "enable", "disable"]
 
+# The values pfSense reads for an empty or missing DDNS client updates setting and DDNS key algorithm (services.inc).
+# services_dhcp.php and services_dhcp_edit.php show these settings with the ISC backend only, and save them empty with Kea.
+DDNS_EMPTY_VALUES = dict(ddnsclientupdates="allow", ddnsdomainkeyalgorithm="hmac-md5")
+
 # The types of the custom DHCP options (Additional BOOTP/DHCP Options) of services_dhcp.php and
 # services_dhcp_edit.php
 NUMBEROPTION_TYPES = [
@@ -72,6 +76,14 @@ if (config_path_enabled("dnsmasq")) {
     clear_subsystem_dirty("dhcpd");
 }
 """
+
+
+def keep_empty_ddns_fields(obj, stored, fields):
+    """leave out of obj the fields of an existing server or mapping that are stored empty or missing, when obj gives them
+    the value pfSense reads for that, so that the stored fields are kept"""
+    for field in fields:
+        if obj.get(field) == DDNS_EMPTY_VALUES[field] and not stored.get(field):
+            del obj[field]
 
 
 ##############################

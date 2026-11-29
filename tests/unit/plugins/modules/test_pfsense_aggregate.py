@@ -519,6 +519,30 @@ class TestPFSenseAggregateDHCPStaticModule(TestPFSenseModule):
             self.assertFalse(self.load_xml_result())
             self.phpshell.assert_not_called()
 
+    def test_aggregate_dhcp_statics_algorithm_stored_empty(self):
+        """a static map whose ddnsdomainkeyalgorithm is stored empty or missing, as the web GUI saves it with Kea, reports
+        no change when it is declared as is (#273)"""
+        args = dict(
+            aggregated_dhcp_statics=[
+                dict(name="dhcphostid", macaddr="ab:ab:ab:ab:ab:ab", ipaddr="10.0.0.100", hostname="dhcphostname", netif="opt1"),
+            ]
+        )
+
+        def edit(root, value):
+            mapping = root.find("dhcpd/opt1/staticmap[cid='dhcphostid']")
+            if value is None:
+                mapping.remove(mapping.find("ddnsdomainkeyalgorithm"))
+            else:
+                mapping.find("ddnsdomainkeyalgorithm").text = value
+
+        for stored in ("", None):
+            with self.subTest(stored=stored), set_module_args(args):
+                self.edit_fixture = lambda root, stored=stored: edit(root, stored)
+                self.phpshell.reset_mock()
+                result = self.execute_module(changed=False)
+                self.assertEqual(result["result_dhcp_statics"], [])
+                self.phpshell.assert_not_called()
+
     def test_aggregate_dhcp_statics_checkmode(self):
         """test creation of a static map with check_mode"""
         args = dict(

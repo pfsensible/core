@@ -322,6 +322,38 @@ class TestPFSenseDHCPStaticModule(TestPFSenseModule):
         with set_module_args(dict(MAPPING, numberoptions=[dict(number=66, type="boolean", value="maybe")])):
             self.assertEqual(self.failed()["msg"], "Boolean type must be true, false, on, or off.")
 
+    def test_ddnsdomainkeyalgorithm_stored_empty_is_kept(self):
+        """pfSense reads an empty or missing ddnsdomainkeyalgorithm as hmac-md5, and the web GUI saves it empty with Kea:
+        hmac-md5 keeps the stored field (#273)"""
+
+        def store(root, value):
+            mapping = root.find("dhcpd/opt1/staticmap[cid='dhcphostid']")
+            if value is None:
+                mapping.remove(mapping.find("ddnsdomainkeyalgorithm"))
+            else:
+                mapping.find("ddnsdomainkeyalgorithm").text = value
+
+        for stored in ("", None):
+            with self.subTest(stored=stored):
+                self.load_fixtures_with(lambda root, stored=stored: store(root, stored))
+                self.assertEqual(self.run_module(MAPPING, False)["commands"], [])
+                self.assertEqual(self.run_module(dict(MAPPING, ddnsdomainkeyalgorithm="hmac-md5"), False)["commands"], [])
+                result = self.run_module(dict(MAPPING, hostname="newhostname"), True)
+                self.assertEqual(result["commands"], ["update dhcp_static 'dhcphostid' set hostname='newhostname'"])
+                self.assertEqual(self.mapping().findtext("ddnsdomainkeyalgorithm"), stored)
+
+        # Another algorithm is written over an empty field, and hmac-md5 over another algorithm
+        self.load_fixtures_with(lambda root: store(root, ""))
+        self.run_module(dict(MAPPING, ddnsdomainkeyalgorithm="hmac-sha256"), True)
+        self.assertEqual(self.mapping().findtext("ddnsdomainkeyalgorithm"), "hmac-sha256")
+        self.run_module(MAPPING, True)
+        self.assertEqual(self.mapping().findtext("ddnsdomainkeyalgorithm"), "hmac-md5")
+
+        # A new mapping still gets the field
+        self.run_module(dict(name="printer", macaddr="ab:ab:ab:ab:ab:ac", ipaddr="10.0.0.101", netif="opt1"), True)
+        created = ET.parse(self.tmp_file).find("dhcpd/opt1/staticmap[cid='printer']")
+        self.assertEqual(created.findtext("ddnsdomainkeyalgorithm"), "hmac-md5")
+
     def load_kea_fixtures(self, backend="kea", earlydnsreg=True, server_policy=None):
         """the Kea backend, with the early DNS registration enabled globally"""
 

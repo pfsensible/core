@@ -604,6 +604,41 @@ class TestPFSenseDHCPServerModule(TestPFSenseModule):
                 with set_module_args(dict(LAN, **params)):
                     self.assertEqual(self.failed()["msg"], msg)
 
+    def test_ddns_fields_stored_empty_are_kept(self):
+        """pfSense reads an empty or missing ddnsclientupdates as allow and ddnsdomainkeyalgorithm as hmac-md5, and the
+        web GUI saves them empty with Kea: these values keep the stored fields (#273)"""
+        implied = dict(ddnsclientupdates="allow", ddnsdomainkeyalgorithm="hmac-md5")
+
+        def store(root, value):
+            server = root.find("dhcpd/lan")
+            for name in implied:
+                if value is None:
+                    server.remove(server.find(name))
+                else:
+                    server.find(name).text = value
+
+        for stored in ("", None):
+            with self.subTest(stored=stored):
+                self.load_fixtures_with(lambda root, stored=stored: store(root, stored))
+                self.assertEqual(self.run_module(LAN, False)["commands"], [])
+                self.assertEqual(self.run_module(dict(LAN, **implied), False)["commands"], [])
+                result = self.run_module(dict(LAN, domain="example.org"), True)
+                self.assertEqual(result["commands"], ["update dhcp_server 'lan' set , domain='example.org'"])
+                for name in implied:
+                    self.assertEqual(self.server().findtext(name), stored)
+
+        # Other values are written over an empty field, and allow and hmac-md5 over other values
+        self.load_fixtures_with(lambda root: store(root, ""))
+        result = self.run_module(dict(LAN, ddnsclientupdates="deny", ddnsdomainkeyalgorithm="hmac-sha256"), True)
+        self.assertEqual(result["commands"], ["update dhcp_server 'lan' set , ddnsdomainkeyalgorithm='hmac-sha256', ddnsclientupdates='deny'"])
+        result = self.run_module(LAN, True)
+        self.assertEqual(result["commands"], ["update dhcp_server 'lan' set , ddnsdomainkeyalgorithm='hmac-md5', ddnsclientupdates='allow'"])
+        self.assertEqual((self.server().findtext("ddnsclientupdates"), self.server().findtext("ddnsdomainkeyalgorithm")), ("allow", "hmac-md5"))
+
+        # A new server still gets both fields
+        self.run_module(dict(interface="opt2", range_from="172.16.0.100", range_to="172.16.0.199"), True)
+        self.assertEqual((self.server("opt2").findtext("ddnsclientupdates"), self.server("opt2").findtext("ddnsdomainkeyalgorithm")), ("allow", "hmac-md5"))
+
     def test_dhcpleaseinlocaltime(self):
         """dhcpleaseinlocaltime is set on every DHCP server, or removed from all of them"""
 

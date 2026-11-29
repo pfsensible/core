@@ -19,6 +19,7 @@ from ansible_collections.pfsensible.core.plugins.module_utils.dhcp_common import
     encode_custom_kea_config,
     fvalue_custom_kea_config,
     kea_dns_context,
+    keep_empty_ddns_fields,
     numberoptions_to_obj,
     validate_numberoptions,
 )
@@ -187,6 +188,9 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
         stored = self.pfsense.element_to_dict(target_elt) if target_elt is not None else {}
         if obj.get("earlydnsregpolicy") == "default" and (stored.get("earlydnsregpolicy") or "default") == "default":
             del obj["earlydnsregpolicy"]
+        # The DDNS key algorithm is still written on a new mapping
+        if target_elt is not None:
+            keep_empty_ddns_fields(obj, stored, ("ddnsdomainkeyalgorithm",))
         wanted = self.params.get("custom_kea_config")
         if wanted is not None and (wanted or stored.get("custom_kea_config")):
             obj["custom_kea_config"] = encode_custom_kea_config(wanted, stored.get("custom_kea_config"))
