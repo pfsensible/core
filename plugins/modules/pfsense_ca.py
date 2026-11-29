@@ -249,7 +249,9 @@ class PFSenseCAModule(PFSenseModuleBase):
     # params processing
     #
     def _validate_params(self):
-        params = self.params
+        # A key given in PEM form is encoded below. Ansible hides it only as the task gives it: leave the module arguments as
+        # they are.
+        params = self.params = dict(self.params)
         if params["state"] == "absent":
             return
 
