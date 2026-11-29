@@ -52,6 +52,15 @@ options:
     type: list
     elements: str
     default: []
+  history:
+    description:
+      - Also return the entries of Diagnostics > Backup & Restore > Config History, in RV(history).
+      - pfSense keeps a copy of the configuration there before each change, so these are the previous configurations. The
+        current configuration is not an entry. Its time and description are at the path V(revision).
+      - This reads the cache file of the history with PHP. Only the time, description, version and size of each entry are
+        returned, never the saved configurations.
+    type: bool
+    default: false
 attributes:
   check_mode:
     description: Returns the same values in check mode.
@@ -88,6 +97,28 @@ EXAMPLES = """
       - syslog/nologdefaultpass
     reveal:
       - nologdefaultpass
+
+- name: Read the time of the last change on the primary node of a HA pair
+  pfsensible.core.pfsense_config_info:
+    paths:
+      - revision/time
+  register: primary
+
+# The merge is the current revision of the backup node until this node saves a change of its own, then it is in the history
+- name: Wait for the backup node to merge this change
+  pfsensible.core.pfsense_config_info:
+    paths:
+      - revision
+    history: true
+  delegate_to: "{{ ha_peer }}"
+  register: peer
+  until: >-
+    ([peer.config.revision | combine({'time': peer.config.revision.time | int})] + peer.history)
+    | selectattr('time', 'ge', primary.config['revision/time'] | int)
+    | selectattr('description', 'search', 'from XMLRPC client')
+    | list | length > 0
+  retries: 24
+  delay: 5
 """
 
 RETURN = """
@@ -113,6 +144,35 @@ config:
         uid: "0"
         scope: system
         bcrypt-hash: VALUE_SPECIFIED_IN_NO_LOG_PARAMETER
+history:
+  description:
+    - The entries of Diagnostics > Backup & Restore > Config History, newest first. A missing or unreadable cache file
+      gives an empty list.
+  returned: when O(history=true)
+  type: list
+  elements: dict
+  contains:
+    time:
+      description: When this configuration was saved, in seconds since the epoch. It is the C(revision/time) that it holds.
+      type: int
+    description:
+      description: The description of the change, with the user and the address that made it when pfSense knows them.
+      type: str
+    version:
+      description: The version of the configuration format.
+      type: str
+    filesize:
+      description: The size of the saved configuration, in bytes.
+      type: int
+  sample:
+    - time: 1764424212
+      description: "admin@192.0.2.10 (Local Database): Firewall: Rules - saved/edited a firewall rule."
+      version: "24.0"
+      filesize: 41230
+    - time: 1764423958
+      description: Merged in config (aliases, filter, nat sections) from XMLRPC client.
+      version: "24.0"
+      filesize: 41105
 """
 
 import re
@@ -152,13 +212,32 @@ SECRET_NAME_RE = re.compile(r"pass|secret|psk|pre-?shared|private|token|api_?key
 
 INDEX_RE = re.compile(r"^(0|[1-9][0-9]*)$")
 
+# Config History is the cache file that diag_confbak.php and get_backups() read, in PHP's serialize() format, keyed by
+# time. get_backups() is not loaded with config.inc on every version, so the file is read here, without any object.
+HISTORY_PHP_COMMAND = """
+$cache = @unserialize((string)@file_get_contents("/cf/conf/backup/backup.cache"), ["allowed_classes" => false]);
+$history = [];
+foreach ((is_array($cache) ? $cache : []) as $time => $backup) {
+    if (is_array($backup)) {
+        $history[] = [
+            "time" => (int)$time,
+            "description" => (string)($backup["description"] ?? ""),
+            "version" => (string)($backup["version"] ?? ""),
+            "filesize" => (int)($backup["filesize"] ?? 0),
+        ];
+    }
+}
+echo json_encode($history, JSON_INVALID_UTF8_SUBSTITUTE);
+"""
+
 
 class PFSenseConfigInfo(object):
     """Return the values at configuration paths, as config_get_path() does, without the secrets."""
 
-    def __init__(self, module, root):
+    def __init__(self, module, pfsense):
         self.module = module
-        self.root = root
+        self.pfsense = pfsense
+        self.root = pfsense.root
         # pfSense's XML parser lowercases the element names, so secrets are found whatever the case
         self.reveal = frozenset(name.lower() for name in module.params["reveal"])
         refused = sorted(self.reveal & SECRET_NAMES)
@@ -217,13 +296,20 @@ class PFSenseConfigInfo(object):
             return [self.value(elt, parent) for elt in node]
         return self.value(node, parent)
 
+    def history(self):
+        """Return the entries of Config History, newest first."""
+        return sorted(self.pfsense.php(HISTORY_PHP_COMMAND), key=lambda entry: entry["time"], reverse=True)
+
     def run(self):
         config = {}
         for path in self.module.params["paths"]:
             if not path or "//" in path or path.startswith("/") or path.endswith("/"):
                 self.module.fail_json(msg="Invalid configuration path: '{0}'".format(path))
             config[path] = self.get(path)
-        return dict(changed=False, config=config)
+        result = dict(changed=False, config=config)
+        if self.module.params["history"]:
+            result["history"] = self.history()
+        return result
 
 
 def main():
@@ -231,11 +317,12 @@ def main():
         argument_spec=dict(
             paths=dict(type="list", elements="str", required=True),
             reveal=dict(type="list", elements="str", default=[]),
+            history=dict(type="bool", default=False),
         ),
         supports_check_mode=True,
     )
     pfsense = PFSenseModule(module)
-    module.exit_json(**PFSenseConfigInfo(module, pfsense.root).run())
+    module.exit_json(**PFSenseConfigInfo(module, pfsense).run())
 
 
 if __name__ == "__main__":
