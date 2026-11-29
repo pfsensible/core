@@ -22,7 +22,7 @@ description:
   - The module never returns a secret. The value of a field that holds one is replaced by V(VALUE_SPECIFIED_IN_NO_LOG_PARAMETER)
     when it is set, and stays an empty string when it is not, so that a playbook can still check whether it is set.
   - A field holds a secret when its name is a known secret field (always hidden), or when its name looks like one (hidden
-    unless O(reveal) names it).
+    unless O(reveal) names it). Names are compared in lowercase, as pfSense's XML parser reads them.
   - The known secret fields are the private keys of certificates (C(prv)), password hashes (C(bcrypt-hash), C(sha512-hash),
     C(md5-hash)), C(password), the IPsec, OpenVPN and WireGuard keys (C(pre-shared-key), C(ipsecpsk), C(shared_key), C(tls)
     in an OpenVPN server or client, C(privatekey), C(presharedkey)), the LDAP, RADIUS and SNMP secrets (C(ldap_bindpw),
@@ -34,8 +34,9 @@ description:
   - A name looks like a secret when it contains C(pass), C(secret), C(psk), C(pre-shared), C(preshared), C(private),
     C(token), C(apikey), C(api_key), C(community), C(credential), C(seed) or C(salt), or ends with C(key), C(hash), C(pin),
     C(pw) or C(pwd).
-  - Other fields that store text written by the user, such as custom options, are returned as they are. Do not ask for them
-    if they may hold a secret.
+  - Other fields that store text written by the user, such as custom options, are returned as they are, and so are the
+    fields of packages that keep a secret under a name that does not look like one. Do not ask for them if they may hold a
+    secret.
 options:
   paths:
     description:
@@ -158,13 +159,16 @@ class PFSenseConfigInfo(object):
     def __init__(self, module, root):
         self.module = module
         self.root = root
-        self.reveal = frozenset(module.params["reveal"])
+        # pfSense's XML parser lowercases the element names, so secrets are found whatever the case
+        self.reveal = frozenset(name.lower() for name in module.params["reveal"])
         refused = sorted(self.reveal & SECRET_NAMES)
         if refused:
             module.fail_json(msg="pfsense_config_info never returns the secret fields {0}".format(", ".join(refused)))
 
     def hidden(self, parent, name):
         """Whether the field name, in the element parent, holds a secret."""
+        name = name.lower()
+        parent = (parent or "").lower()
         if name in SECRET_FIELDS or "{0}/{1}".format(parent, name) in SECRET_FIELDS:
             return True
         return SECRET_NAME_RE.search(name) is not None and name not in self.reveal
