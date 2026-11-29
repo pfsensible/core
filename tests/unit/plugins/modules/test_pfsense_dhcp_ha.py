@@ -120,6 +120,13 @@ class TestPFSenseDHCPHAModule(TestPFSenseModule):
         self.assertEqual(result["commands"], ["update dhcp_ha kea set scert='DHCP HA client', ccert='Bob\\'s DHCP HA'"])
         self.run_module(scert="6a1b2c3d4e5f7", ccert="6a1b2c3d4e5f6")
 
+    def test_certificate_without_description(self):
+        """a certificate without a description shows by its refid in the commands"""
+        self.write_config(kea=SYNCED_TLS, certs=CERTS + "<cert><refid>6a1b2c3d4e5fb</refid><descr></descr><crt>Y3J0</crt><prv>cHJ2</prv></cert>")
+        result = self.run_module(changed=True, scert="6a1b2c3d4e5fb")
+        self.assertEqual(result["commands"], ["update dhcp_ha kea set scert='6a1b2c3d4e5fb'"])
+        self.run_module(scert="6a1b2c3d4e5fb")
+
     def test_disable_removes_role(self):
         self.write_config(kea=SYNCED)
         result = self.run_module(changed=True, enable=False)
