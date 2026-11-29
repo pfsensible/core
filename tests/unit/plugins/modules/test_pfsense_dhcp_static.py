@@ -12,6 +12,8 @@ from ansible_collections.pfsensible.core.plugins.modules import pfsense_dhcp_sta
 from ansible_collections.pfsensible.core.plugins.module_utils.dhcp_static import PFSenseDHCPStaticModule
 from .pfsense_module import TestPFSenseModule
 
+MAPPING = dict(name="dhcphostid", macaddr="ab:ab:ab:ab:ab:ab", ipaddr="10.0.0.100", hostname="dhcphostname", netif="opt1")
+
 
 class TestPFSenseDHCPStaticModule(TestPFSenseModule):
     module = pfsense_dhcp_static
@@ -190,3 +192,13 @@ class TestPFSenseDHCPStaticModule(TestPFSenseModule):
         obj = dict(name="dhcphostid", netif="opt1", state="absent")
         command = "delete dhcp_static 'dhcphostid' on 'opt1'"
         self.do_module_test(obj, command=command, delete=True)
+
+    def test_dhcp_static_cid_alias(self):
+        """the cid alias of name"""
+        params = dict((key, value) for key, value in MAPPING.items() if key != "name")
+        params["cid"] = MAPPING["name"]
+        self.load_fixtures()
+        with set_module_args(params):
+            self.assertEqual(self.changed(False)["commands"], [])
+        with set_module_args(dict(params, hostname="newhostname")):
+            self.assertEqual(self.changed(True)["commands"], ["update dhcp_static 'dhcphostid' set hostname='newhostname'"])

@@ -247,7 +247,8 @@ class PFSenseModuleBase(object):
             obj.pop(param, None)
 
         fields = dict.fromkeys((*self.params, *self.param_force))
-        fields = [param for param in fields if param != "state" and param not in self.non_xml_params and param not in to_clear]
+        # Ansible also leaves the aliases used in the parameters: their values are under the option names
+        fields = [param for param in fields if param in self.argument_spec and param != "state" and param not in self.non_xml_params and param not in to_clear]
         for param in fields:
             force = param in self.param_force
             if param in self.arg_route and "parse" in self.arg_route[param] and self.params.get(param) is not None:
