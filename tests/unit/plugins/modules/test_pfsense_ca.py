@@ -7,10 +7,16 @@ __metaclass__ = type
 
 import base64
 import json
+import xml.etree.ElementTree as ET
 
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_ca
-from .pfsense_module import TestPFSenseModule
+from .pfsense_module import TestPFSenseModule, load_fixture
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
+from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
+
+NEW_KEY = "-----BEGIN RSA PRIVATE KEY-----\nNew-ca-key-body\n-----END RSA PRIVATE KEY-----\n"
+NEW_KEY_BASE64 = base64.b64encode(NEW_KEY.encode()).decode()
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 
 CERTIFICATE = (
     "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVDRENDQXZDZ0F3SUJBZ0lJRmpGT2hzMW5NelF3RFFZSktvWklodmNOQVFFTEJRQXdYREVUTUJFR0ExVUUKQXhNS2IzQmxiblp3YmkxallURUxN"
@@ -96,6 +102,18 @@ class TestPFSenseCAModule(TestPFSenseModule):
         self.check_param_equal_or_present(obj, target_elt, "serial")
         self.check_param_equal(obj, target_elt, "certificate", xml_field="crt")
 
+    def stored_key(self):
+        """the key of the testdel CA, as config.xml holds it"""
+        return ET.fromstring(load_fixture(self.config_file)).find("ca[descr='testdel']").findtext("prv")
+
+    def assert_keys_hidden(self, result, *keys):
+        """the result shows none of the keys, base64 encoded or in PEM form"""
+        shown = repr(result)
+        for key in keys:
+            self.assertNotIn(key, shown)
+            for line in base64.b64decode(key).decode().splitlines()[1:-1]:
+                self.assertNotIn(line, shown)
+
     ##############
     # tests
     #
@@ -135,6 +153,47 @@ class TestPFSenseCAModule(TestPFSenseModule):
         """test updating trust of a ca"""
         obj = dict(name="testdel", certificate=CERTIFICATE, trust=False)
         self.do_module_test(obj, command="update ca 'testdel' set ")
+
+    def test_ca_import_diff_hides_key(self):
+        """the diff of an import hides the key, given in PEM form or base64 encoded"""
+        for key in (NEW_KEY, NEW_KEY_BASE64):
+            with set_module_args(dict(name="ca1", certificate=CERTIFICATE, key=key, _ansible_diff=True)):
+                result = self.execute_module(changed=True, commands=["create ca 'ca1'"])
+            self.assert_keys_hidden(result, NEW_KEY_BASE64)
+            self.assertEqual(result["diff"]["after"]["prv"], REDACTED)
+            self.assertEqual(result["diff"]["after"]["descr"], "ca1")
+
+    def test_ca_update_diff_shows_key_change(self):
+        """the diff of an update hides both keys, and shows that the key changes"""
+        with set_module_args(dict(name="testdel", certificate=CERTIFICATE, key=NEW_KEY, _ansible_diff=True)):
+            result = self.execute_module(changed=True)
+        self.assert_keys_hidden(result, self.stored_key(), NEW_KEY_BASE64)
+        self.assertEqual(result["diff"]["before"]["prv"], "(previous value)")
+        self.assertEqual(result["diff"]["after"]["prv"], REDACTED)
+
+    def test_ca_update_diff_hides_unchanged_key(self):
+        """the diff hides a key that does not change, given in PEM form or not given"""
+        stored = self.stored_key()
+        with set_module_args(dict(name="testdel", certificate=CERTIFICATE, key=base64.b64decode(stored).decode(), serial=10, _ansible_diff=True)):
+            result = self.execute_module(changed=True, commands=["update ca 'testdel' set serial='10'"])
+        self.assert_keys_hidden(result, stored)
+        self.assertEqual(result["diff"]["before"]["prv"], REDACTED)
+        self.assertEqual(result["diff"]["after"]["prv"], REDACTED)
+        self.assertEqual(result["diff"]["after"]["serial"], "10")
+
+        with set_module_args(dict(name="testdel", certificate=CERTIFICATE, _ansible_diff=True)):
+            result = self.execute_module(changed=False)
+        self.assert_keys_hidden(result, stored)
+        self.assertEqual(result["diff"]["before"]["prv"], REDACTED)
+        self.assertEqual(result["diff"]["after"]["prv"], REDACTED)
+
+    def test_ca_delete_diff_hides_key(self):
+        """the diff of a deletion hides the key"""
+        with set_module_args(dict(name="testdel", state="absent", _ansible_diff=True)):
+            result = self.execute_module(changed=True, commands=["delete ca 'testdel'"])
+        self.assert_keys_hidden(result, self.stored_key())
+        self.assertEqual(result["diff"]["before"]["prv"], REDACTED)
+        self.assertEqual(result["diff"]["after"], {})
 
     ##############
     # misc
