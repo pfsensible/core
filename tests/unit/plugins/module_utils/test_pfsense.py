@@ -86,6 +86,30 @@ class TestPFSense(TestPFSenseModule):
             self.pfsense.find_cert_elt("dup-cert")
         self.pfsense.module.fail_json.assert_called_once_with(msg="Found multiple elements matching cert[descr='dup-cert'].")
 
+    def test_find_cert_elt_by_descr_or_refid(self):
+        """a certificate is found by its description, else by its refid, and a shared description needs the refid"""
+        self.pfsense.module = Mock()
+        self.pfsense.module.fail_json.side_effect = RuntimeError
+        for refid, descr in (("6a1b2c3d4e5f1", "dup-cert"), ("6a1b2c3d4e5f2", "dup-cert"), ("6a1b2c3d4e5f3", "6a1b2c3d4e5f1")):
+            cert = ET.SubElement(self.pfsense.root, "cert")
+            ET.SubElement(cert, "refid").text = refid
+            ET.SubElement(cert, "descr").text = descr
+
+        def refid(cert):
+            elt = self.pfsense.find_cert_elt_by_descr_or_refid(cert, "sslcert")
+            return None if elt is None else elt.findtext("refid")
+
+        self.assertEqual(refid("6a1b2c3d4e5f2"), "6a1b2c3d4e5f2")
+        # a description wins over a refid
+        self.assertEqual(refid("6a1b2c3d4e5f1"), "6a1b2c3d4e5f3")
+        self.assertIsNone(refid("missing"))
+        self.pfsense.module.fail_json.assert_not_called()
+        with self.assertRaises(RuntimeError):
+            refid("dup-cert")
+        self.pfsense.module.fail_json.assert_called_once_with(
+            msg="Found multiple certificates with description 'dup-cert'. Set sslcert to the refid of the one to use."
+        )
+
     @patch("ansible_collections.pfsensible.core.plugins.module_utils.pfsense.subprocess.check_output")
     def test_get_version(self, check_output):
         check_output.return_value = "2.8.0_1\n"

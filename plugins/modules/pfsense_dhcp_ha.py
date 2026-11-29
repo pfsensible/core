@@ -110,6 +110,8 @@ options:
     description:
       - Certificate this node presents as a server, by its description. Its CA chain is also the one that checks the certificate of
         the peer, so both nodes need certificates from the same CA.
+      - When no certificate has this description, O(scert) is taken as the refid of the certificate.
+        Use the refid when several certificates have the same description.
       - Required with O(tls).
     type: str
   mutualtls:
@@ -120,6 +122,8 @@ options:
   ccert:
     description:
       - Client certificate of this node, by its description.
+      - When no certificate has this description, O(ccert) is taken as the refid of the certificate.
+        Use the refid when several certificates have the same description.
       - Required with O(mutualtls).
     type: str
 
@@ -269,7 +273,7 @@ class PFSenseDHCPHAModule(PFSenseModuleConfigBase):
         return str(value)
 
     def _certref(self, name, param):
-        cert = self.pfsense.find_cert_elt(name)
+        cert = self.pfsense.find_cert_elt_by_descr_or_refid(name, param)
         if cert is None:
             self.module.fail_json(msg="{0}: certificate '{1}' not found".format(param, name))
         if not cert.findtext("prv"):
@@ -356,8 +360,12 @@ class PFSenseDHCPHAModule(PFSenseModuleConfigBase):
         return self.root
 
     def _cert_name(self, refid):
+        """the description of the certificate, or its refid when another certificate has the same description"""
         cert = self.pfsense.find_cert_elt(refid, search_field="refid") if refid else None
-        return cert.findtext("descr") if cert is not None else refid
+        descr = cert.findtext("descr") if cert is not None else None
+        if not descr or len(self.pfsense.find_elt("cert", descr, multiple_ok=True)) > 1:
+            return refid
+        return descr
 
     def _log_value(self, values, field):
         if field in BOOL_FIELDS:

@@ -10,9 +10,13 @@ from parameterized import parameterized
 
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_dns_resolver
 from ansible_collections.pfsensible.core.plugins.modules.pfsense_dns_resolver import PFSenseDNSResolverModule
-from .pfsense_module import TestPFSenseModule
+from .pfsense_module import TestPFSenseModule, load_fixture
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
+
+CERT = "\t<cert>\n\t\t<refid>{0}</refid>\n\t\t<descr>{1}</descr>\n\t\t<type>server</type>\n\t\t<crt>Y3J0</crt>\n\t\t<prv>cHJ2</prv>\n\t</cert>\n"
+# pfSense allows several certificates with the same description
+CERTS = CERT.format("6a1b2c3d4e5f1", "DNS over TLS") + CERT.format("6a1b2c3d4e5f2", "DNS over TLS") + CERT.format("6a1b2c3d4e5f3", "DNS over TLS single")
 
 # The flags of the Advanced Settings page stored as an empty element when enabled
 DNS_RESOLVER_FLAGS = ("dnsrecordcache", "aggressivensec", "disable_auto_added_access_control", "disable_auto_added_host_entries", "use_caps")
@@ -29,6 +33,12 @@ class TestPFSenseDNSResolverModule(TestPFSenseModule):
         self.config_file = "pfsense_dns_resolver_config_full.xml"
         self.config_xml = None
         self.pfmodule = PFSenseDNSResolverModule
+        self.certs = ""
+
+    def load_fixtures(self):
+        """load the fixture, with the certificates the test adds"""
+        with open(self.tmp_file, "w") as config:
+            config.write(load_fixture(self.get_config_file()).replace("</pfsense>", self.certs + "</pfsense>"))
 
     def setUp(self):
         """mocking up"""
@@ -328,6 +338,36 @@ class TestPFSenseDNSResolverModule(TestPFSenseModule):
         """sock_queue_timeout cannot be negative"""
         obj = dict(sock_queue_timeout=-1)
         self.do_module_test(obj, failed=True, msg="sock_queue_timeout must be 0 or more")
+
+    def test_dns_resolver_sslcert_shared_description(self):
+        """a description shared by several certificates gives a module failure that names it"""
+        self.certs = CERTS
+        obj = dict(enablessl=True, sslcert="DNS over TLS")
+        msg = "Found multiple certificates with description 'DNS over TLS'. Set sslcert to the refid of the one to use."
+        self.do_module_test(obj, failed=True, msg=msg)
+
+    def test_dns_resolver_sslcert_description_or_refid(self):
+        """sslcert takes the refid of a certificate when no certificate has it as description"""
+        self.certs = CERTS
+        with set_module_args(self.args_from_var(dict(enablessl=True, sslcert="DNS over TLS single"))):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["diff"]["after"]["sslcertref"], "6a1b2c3d4e5f3")
+
+        with set_module_args(self.args_from_var(dict(enablessl=True, sslcert="6a1b2c3d4e5f2"))):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["diff"]["after"]["sslcertref"], "6a1b2c3d4e5f2")
+
+        # a description wins over a refid
+        self.certs = CERTS + CERT.format("6a1b2c3d4e5f4", "6a1b2c3d4e5f2")
+        with set_module_args(self.args_from_var(dict(enablessl=True, sslcert="6a1b2c3d4e5f2"))):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["diff"]["after"]["sslcertref"], "6a1b2c3d4e5f4")
+
+    def test_dns_resolver_sslcert_not_found(self):
+        """sslcert must be the description or the refid of a certificate"""
+        self.certs = CERTS
+        obj = dict(enablessl=True, sslcert="Missing")
+        self.do_module_test(obj, failed=True, msg="sslcert, Missing is not a valid description or refid of cert")
 
     def test_dns_resolver_advanced_options_noop(self):
         """values stored by the web GUI are left unchanged"""
