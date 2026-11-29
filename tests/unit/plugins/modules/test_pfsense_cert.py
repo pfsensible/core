@@ -212,6 +212,25 @@ class TestPFSenseCertModule(TestPFSenseModule):
         self.assertEqual(module_args["key"], NEW_KEY)
         self.assertEqual(ET.parse(self.tmp_file).getroot().find("cert[descr='cert1']").findtext("prv"), NEW_KEY_BASE64)
 
+    def test_cert_import_output_hides_key(self):
+        """pfSsh.php echoes the script in the output of the module: the import script does not hold the key"""
+
+        def pfssh(command, debug=True):
+            return (0, "".join("pfSense shell: {0}\n".format(line) for line in command.splitlines()), "")
+
+        self.phpshell.side_effect = pfssh
+        for key in (NEW_KEY, NEW_KEY_BASE64):
+            with set_module_args(dict(name="cert1", method="import", certificate=WEB_CRT, key=key)):
+                result = self.execute_module(changed=True)
+            self.assert_keys_hidden(result, NEW_KEY_BASE64)
+            self.assertIn("cert_import($cert, base64_decode($cert['crt']), base64_decode($cert['prv'] ?? ''));", result["stdout"])
+
+        # An update with no key in the task imports the stored key again
+        stored = self.stored_key()
+        with set_module_args(dict(name=WEB_CERT, method="import", certificate=TESTDEL_CRT)):
+            result = self.execute_module(changed=True)
+        self.assert_keys_hidden(result, stored)
+
     ##############
     # misc
     #
