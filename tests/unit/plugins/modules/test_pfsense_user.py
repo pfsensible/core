@@ -140,10 +140,54 @@ class TestPFSenseUserModule(TestPFSenseModule):
         self.assert_nextuid("2002")
 
     def test_user_create_uid_below_nextuid(self):
-        """test that creating a user with a uid below nextuid leaves nextuid unchanged"""
-        obj = dict(name="user1", descr="User One", uid="1500", password=TESTDEL_HASH)
-        self.do_module_test(obj, command="create user 'user1', descr='User One', uid='1500'")
+        """test that creating a user with a uid below nextuid leaves nextuid unchanged, compared as numbers ("900" > "2001" as text)"""
+        obj = dict(name="user1", descr="User One", uid="900", password=TESTDEL_HASH)
+        self.do_module_test(obj, command="create user 'user1', descr='User One', uid='900'")
         self.assert_nextuid("2001")
+
+    def test_user_create_uid_with_more_digits_than_nextuid(self):
+        """test that a uid with more digits than nextuid moves it, compared as numbers ("10000" < "2001" as text)"""
+        obj = dict(name="user1", descr="User One", uid="10000", password=TESTDEL_HASH)
+        self.do_module_test(obj, command="create user 'user1', descr='User One', uid='10000'")
+        self.assert_nextuid("10001")
+
+    def test_user_create_uid_not_a_number(self):
+        """test that a uid that is not a number leaves nextuid unchanged"""
+        obj = dict(name="user1", descr="User One", uid="abc", password=TESTDEL_HASH)
+        self.do_module_test(obj, command="create user 'user1', descr='User One', uid='abc'")
+        self.assert_nextuid("2001")
+
+    def set_nextuid(self, nextuid):
+        """load the fixture, then set system/nextuid to the text given, or remove it with None"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        system = tree.find("system")
+        if nextuid is None:
+            system.remove(system.find("nextuid"))
+        else:
+            system.find("nextuid").text = nextuid
+        tree.write(self.tmp_file, encoding="utf-8")
+
+    def test_user_create_uid_with_nextuid_not_a_number(self):
+        """test that a nextuid that is not a number is left unchanged"""
+        self.set_nextuid("x")
+        with set_module_args(dict(name="user1", descr="User One", uid="2005", password=TESTDEL_HASH)):
+            self.changed(True)
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/nextuid"), "x")
+
+    def test_user_create_uid_without_nextuid(self):
+        """test that a config without nextuid gets none when a user is created with a uid"""
+        self.set_nextuid(None)
+        with set_module_args(dict(name="user1", descr="User One", uid="2005", password=TESTDEL_HASH)):
+            self.changed(True)
+        self.assertIsNone(ET.parse(self.tmp_file).find("system/nextuid"))
+
+    def test_user_update_without_uid_change_leaves_nextuid(self):
+        """test that an update that keeps the uid leaves nextuid unchanged, even when the uid is above it"""
+        self.set_nextuid("1000")
+        with set_module_args(dict(name="testdel", descr="Keep Me", uid="2000")):
+            self.changed(True)
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/nextuid"), "1000")
 
     def test_user_create_without_uid_takes_nextuid(self):
         """test that creating a user without uid still takes nextuid and increments it"""
