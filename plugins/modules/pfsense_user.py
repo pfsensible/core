@@ -45,8 +45,23 @@ options:
     type: list
     elements: str
   password:
-    description: bcrypt encrypted password of the user.
+    description:
+    - bcrypt encrypted password of the user.
+    - Mutually exclusive with O(plain_password).
     type: str
+  plain_password:
+    description:
+    - Password of the user, in clear. The module hashes it on pfSense, so the playbook does not need to store a hash.
+    - When a password hash stored for the user already matches it, as pfSense checks it at login, the password is left unchanged.
+    - Otherwise the module stores a new hash and removes the other ones, as System > User Manager does when it saves a password. The hash
+      algorithm is the one set in System > User Manager > Settings, bcrypt by default or SHA-512.
+    - When the user is the account of the High Availability configuration sync (System > High Availability) and the sync of the admin
+      accounts is on, a new password is also stored for the sync, as System > User Manager does. pfSense then uses it after the next
+      successful sync.
+    - As in the web GUI, the password cannot be the user name.
+    - Mutually exclusive with O(password).
+    type: str
+    version_added: 0.8.0
   priv:
     description:
     - A list of privileges to assign.
@@ -72,6 +87,12 @@ EXAMPLES = r"""
     groups: [ 'Operators' ]
     priv: [ 'page-all', 'user-shell-access' ]
 
+- name: Add operator user with a password in clear, hashed on pfSense
+  pfsense_user:
+    name: operator
+    descr: Operator
+    plain_password: "{{ operator_password }}"
+
 - name: Remove user
   pfsense_user:
     name: operator
@@ -83,6 +104,7 @@ RETURN = r"""
 """
 
 import base64
+import json
 import re
 
 from ansible.module_utils.basic import AnsibleModule
@@ -95,11 +117,16 @@ USER_ARGUMENT_SPEC = dict(
     scope=dict(type="str", choices=["user", "system"]),
     uid=dict(type="str"),
     password=dict(type="str", no_log=True),
+    plain_password=dict(type="str", no_log=True),
     groups=dict(type="list", elements="str"),
     priv=dict(type="list", elements="str"),
     authorizedkeys=dict(type="str"),
     disabled=dict(type="bool", default=False),
 )
+
+USER_MUTUALLY_EXCLUSIVE = [
+    ["password", "plain_password"],
+]
 
 USER_CREATE_DEFAULT = dict(
     scope="user",
@@ -109,12 +136,46 @@ USER_MAP_PARAM = [
     ("password", "bcrypt-hash"),
 ]
 
-# The password hashes local_user_set_password() writes, the older ones local_backed() still accepts, and the IPsec
-# pre-shared key of the user, stored in clear
-USER_SECRET_FIELDS = ["bcrypt-hash", "sha512-hash", "md5-hash", "password", "ipsecpsk"]
+# The password hashes local_user_set_password() writes, and the older ones local_backed() still accepts
+USER_HASH_FIELDS = ["bcrypt-hash", "sha512-hash", "md5-hash", "password"]
+
+# The password hashes, and the IPsec pre-shared key of the user, stored in clear
+USER_SECRET_FIELDS = USER_HASH_FIELDS + ["ipsecpsk"]
 
 REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 REDACTED_PREVIOUS = "(previous value)"
+
+# Check the password against the stored hashes as local_backed() does at login. When none matches, hash it as
+# local_user_set_password() does, with the algorithm of System > User Manager > Settings.
+USER_PHP_PLAIN_PASSWORD = """
+$input = json_decode(base64_decode('%s'), true);
+if (!is_array($input)) {
+    echo json_encode(array('error' => true));
+    exit;
+}
+$password = $input['password'];
+$user = $input['user'];
+$match = false;
+if (!empty($user['bcrypt-hash']) && password_verify($password, $user['bcrypt-hash'])) {
+    $match = true;
+} elseif (!empty($user['sha512-hash']) && hash_equals($user['sha512-hash'], crypt($password, $user['sha512-hash']))) {
+    $match = true;
+} elseif (!empty($user['password']) && hash_equals($user['password'], crypt($password, $user['password']))) {
+    $match = true;
+} elseif (!empty($user['md5-hash']) && hash_equals($user['md5-hash'], md5($password))) {
+    $match = true;
+}
+$hash = null;
+if (!$match) {
+    if ($input['pwhash'] == 'sha512') {
+        $salt = substr(bin2hex(random_bytes(16)), 0, 16);
+        $hash = crypt($password, '$6$' . $salt . '$');
+    } else {
+        $hash = password_hash($password, PASSWORD_BCRYPT);
+    }
+}
+echo json_encode(array('match' => $match, 'hash' => $hash));
+"""
 
 
 def parse_groups(self, name, params, obj):
@@ -134,10 +195,20 @@ def validate_password(self, password):
         raise ValueError("Password (%s) does not appear to be a bcrypt hash" % (password))
 
 
+def validate_plain_password(self, password):
+    # The value is never part of the message
+    if not password:
+        raise ValueError("plain_password must not be empty.")
+    # What validate_password() checks when System > User Manager saves a password
+    if password == self.params["name"]:
+        raise ValueError("The password cannot be identical to the username.")
+
+
 USER_ARG_ROUTE = dict(
     authorizedkeys=dict(parse=p2o_ssh_pub_key),
     groups=dict(parse=parse_groups),
     password=dict(validate=validate_password),
+    plain_password=dict(validate=validate_plain_password),
 )
 
 USER_PHP_COMMAND_PREFIX = """
@@ -190,11 +261,20 @@ class PFSenseUserModule(PFSenseModuleBase):
 
     def __init__(self, module, pfsense=None):
         super(PFSenseUserModule, self).__init__(
-            module, pfsense, root="system", node="user", key="name", arg_route=USER_ARG_ROUTE, map_param=USER_MAP_PARAM, create_default=USER_CREATE_DEFAULT
+            module,
+            pfsense,
+            root="system",
+            node="user",
+            key="name",
+            arg_route=USER_ARG_ROUTE,
+            map_param=USER_MAP_PARAM,
+            create_default=USER_CREATE_DEFAULT,
+            non_xml_params=("plain_password",),
         )
         self.groups = self.root_elt.findall("group")
         self.user_groups = None
         self.mod_groups = []
+        self.new_hash_field = None
 
     ##############################
     # XML processing
@@ -220,10 +300,52 @@ class PFSenseUserModule(PFSenseModuleBase):
         else:
             return priv
 
+    def _set_plain_password(self):
+        """hash plain_password into obj, unless a hash stored for the user already matches it"""
+        password = self.params.get("plain_password")
+        if password is None:
+            return
+
+        # local_user_set_password() uses bcrypt for any other value
+        if self.root_elt.findtext("webgui/pwhash") == "sha512":
+            pwhash, field = "sha512", "sha512-hash"
+        else:
+            pwhash, field = "bcrypt", "bcrypt-hash"
+
+        stored = dict((name, self.target_elt.findtext(name) or "") for name in USER_HASH_FIELDS)
+        data = base64.b64encode(json.dumps(dict(password=password, user=stored, pwhash=pwhash)).encode()).decode()
+        # php() returns its code when the output is not JSON: let Ansible hide the encoded password there too
+        self.module.no_log_values.add(data)
+        result = self.pfsense.php(USER_PHP_PLAIN_PASSWORD % data)
+        if not isinstance(result, dict) or not isinstance(result.get("match"), bool) or not (result["match"] or result.get("hash")):
+            self.module.fail_json(msg="Unable to check the password of the user with pfSense.")
+        if result["match"]:
+            return
+
+        self.module.no_log_values.add(result["hash"])
+        self.obj[field] = result["hash"]
+        self.new_hash_field = field
+
+        # What local_user_set_password() does for the account of the High Availability sync. rc.filter_synchronize uses the
+        # new password once a sync has pushed the user to the peer.
+        hasync_elt = self.pfsense.root.find("hasync")
+        if hasync_elt is not None and hasync_elt.findtext("username") == self.obj["name"] and hasync_elt.findtext("adminsync") == "on":
+            self.pfsense.get_element("new_password", root_elt=hasync_elt, create_node=True).text = password
+
+    def _remove_other_hashes(self):
+        """remove the hashes that the new one replaces, as local_user_set_password() does"""
+        changed = False
+        if self.new_hash_field is not None:
+            for field in USER_HASH_FIELDS:
+                if field != self.new_hash_field and self.pfsense.remove_deleted_param_from_elt(self.target_elt, field, self.obj):
+                    changed = True
+        return changed
+
     def _copy_and_add_target(self):
         """populate the XML target_elt"""
+        self._set_plain_password()
         obj = self.obj
-        if "bcrypt-hash" not in obj:
+        if "bcrypt-hash" not in obj and "sha512-hash" not in obj:
             self.module.fail_json(msg="Password is required when adding a user")
         if "uid" not in obj:
             obj["uid"] = self._nextuid()
@@ -237,11 +359,14 @@ class PFSenseUserModule(PFSenseModuleBase):
 
     def _copy_and_update_target(self):
         """update the XML target_elt"""
+        self._set_plain_password()
         before = self.pfsense.element_to_dict(self.target_elt)
         self.diff["before"] = before
         if "priv" in before:
             before["priv"] = self._format_diff_priv(before["priv"])
         changed = self.pfsense.copy_dict_to_element(self.obj, self.target_elt)
+        if self._remove_other_hashes():
+            changed = True
         self.diff["after"] = self.pfsense.element_to_dict(self.target_elt)
         if "priv" in self.diff["after"]:
             self.diff["after"]["priv"] = self._format_diff_priv(self.diff["after"]["priv"])
@@ -348,7 +473,7 @@ class PFSenseUserModule(PFSenseModuleBase):
 
 
 def main():
-    module = AnsibleModule(argument_spec=USER_ARGUMENT_SPEC, supports_check_mode=True)
+    module = AnsibleModule(argument_spec=USER_ARGUMENT_SPEC, mutually_exclusive=USER_MUTUALLY_EXCLUSIVE, supports_check_mode=True)
 
     pfmodule = PFSenseUserModule(module)
     # Pass params for testing framework
