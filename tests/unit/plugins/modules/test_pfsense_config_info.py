@@ -75,12 +75,18 @@ CONFIG = """<pfsense>
     <frrbgpneighbors><config><peer>192.0.2.9</peer><sendcommunity>all</sendcommunity></config></frrbgpneighbors>
   </installedpackages>
   <dup>one</dup><dup>two</dup>
+  <revision><time>1764424300</time><description>pfsense_rewrite_config</description><username>admin@192.0.2.10 (Local Database)</username></revision>
 </pfsense>"""
 
 SECRETS = ["fake-bcrypt-hash-1", "fake-sha512-hash-2", "fake-bind-password-3", "fake-sync-password-4", "fake-psk-5", "fake-tls-key-6"]
 SECRETS += ["fake-private-key-7", "fake-radius-password-8", "fake-motp-secret-9", "fake-pin-10", "fake-nas-secret-11"]
 SECRETS += ["ZmFrZSBmcnIgcmF3IGNvbmZpZyAxMg==", "fake-vty-password-13", "fake-tls-key-14", "ZmFrZSBob3N0IGtleSAxNQ==", "ZmFrZSBsZWFzZXMgMTY="]
 SECRETS += ["ZmFrZSBmcnIgcnVubmluZyAxNw=="]
+
+# Config History as the PHP command returns it: in the order of the cache file, which is not always the order of time
+OLDEST = dict(time=1764420000, description="admin@192.0.2.10 (Local Database): Firewall: Aliases - saved", version="24.0", filesize=40987)
+MERGE = dict(time=1764423958, description="Merged in config (aliases, filter, nat sections) from XMLRPC client.", version="24.0", filesize=41105)
+NEWEST = dict(time=1764424212, description="admin@192.0.2.10 (Local Database): Firewall: Rules - saved", version="24.0", filesize=41230)
 
 
 class TestPFSenseConfigInfoModule(TestPFSenseModule):
@@ -91,10 +97,13 @@ class TestPFSenseConfigInfoModule(TestPFSenseModule):
         with open(self.tmp_file, "w") as config_file:
             config_file.write(CONFIG)
 
-    def get(self, paths, **params):
+    def run_module(self, paths, **params):
         params["paths"] = paths
         with set_module_args(params):
-            return self.changed(False)["config"]
+            return self.changed(False)
+
+    def get(self, paths, **params):
+        return self.run_module(paths, **params)["config"]
 
     def test_returns_values_as_config_get_path_does(self):
         values = {
@@ -242,3 +251,44 @@ class TestPFSenseConfigInfoModule(TestPFSenseModule):
         self.assertFalse(os.path.exists(self.backup_file))
         self.php.assert_not_called()
         self.phpshell.assert_not_called()
+
+    def test_history_is_not_read_by_default(self):
+        self.php.return_value = [NEWEST]
+        for params in (dict(), dict(history=False)):
+            with self.subTest(params=params):
+                result = self.run_module(["dhcpbackend"], **params)
+                self.assertEqual(result["config"], dict(dhcpbackend="kea"))
+                self.assertNotIn("history", result)
+        self.php.assert_not_called()
+
+    def test_history_returns_the_entries_newest_first(self):
+        self.php.return_value = [OLDEST, NEWEST, MERGE]
+        for check_mode in (False, True):
+            with self.subTest(check_mode=check_mode):
+                self.php.reset_mock()
+                result = self.run_module(["revision"], history=True, _ansible_check_mode=check_mode)
+                # The current configuration is not in the history, and its time is a string, as every field
+                revision = dict(time="1764424300", description="pfsense_rewrite_config", username="admin@192.0.2.10 (Local Database)")
+                self.assertEqual(result["config"], dict(revision=revision))
+                self.assertEqual(result["history"], [NEWEST, MERGE, OLDEST])
+                for entry in result["history"]:
+                    self.assertEqual(sorted(entry), ["description", "filesize", "time", "version"])
+                    self.assertIsInstance(entry["time"], int)
+                    self.assertIsInstance(entry["description"], str)
+                    self.assertIsInstance(entry["version"], str)
+                    self.assertIsInstance(entry["filesize"], int)
+                # The cache file is read once, without any object, and nothing is written
+                self.php.assert_called_once_with(pfsense_config_info.HISTORY_PHP_COMMAND)
+                self.assertIn('file_get_contents("/cf/conf/backup/backup.cache")', pfsense_config_info.HISTORY_PHP_COMMAND)
+                self.assertIn('["allowed_classes" => false]', pfsense_config_info.HISTORY_PHP_COMMAND)
+                self.phpshell.assert_not_called()
+                self.assertFalse(os.path.exists(self.backup_file))
+                with open(self.tmp_file) as config_file:
+                    self.assertEqual(config_file.read(), CONFIG)
+
+    def test_history_without_cache_file(self):
+        # The PHP command gives an empty list when the cache file is missing or cannot be read
+        self.php.return_value = []
+        result = self.run_module(["dhcpbackend"], history=True)
+        self.assertEqual(result["history"], [])
+        self.assertEqual(result["config"], dict(dhcpbackend="kea"))
