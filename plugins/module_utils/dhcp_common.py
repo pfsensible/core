@@ -77,6 +77,26 @@ if (config_path_enabled("dnsmasq")) {
 }
 """
 
+# The same for the DHCPv6 Server pages (dhcp6_apply_changes())
+DHCP6_DNS_APPLY_PHP = """
+require_once("util.inc");
+require_once("services.inc");
+if (config_path_enabled("dnsmasq")) {
+    if (services_dnsmasq_configure() == 0) {
+        clear_subsystem_dirty("hosts");
+        clear_subsystem_dirty("dhcpd6");
+    }
+} elseif (config_path_enabled("unbound")) {
+    if (services_unbound_configure() == 0) {
+        clear_subsystem_dirty("unbound");
+        clear_subsystem_dirty("dhcpd6");
+    }
+} else {
+    services_dhcpd_configure();
+    clear_subsystem_dirty("dhcpd6");
+}
+"""
+
 
 def keep_empty_ddns_fields(obj, stored, fields):
     """leave out of obj the fields of an existing server or mapping that are stored empty or missing, when obj gives them
