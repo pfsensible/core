@@ -283,6 +283,44 @@ options:
     type: list
     elements: str
     version_added: 0.8.0
+  ssh_enable:
+    description:
+      - Enable Secure Shell (System > Advanced > Admin Access).
+      - When an SSH option (O(ssh_enable), O(ssh_port), O(ssh_auth) or O(ssh_agentforwarding)) changes, the module runs restart_SSHD(), as the page
+        does on save. It stops the processes named C(sshd) and, when SSH is enabled, starts sshd again with the new settings. The module also reloads
+        the filter, so the anti-lockout rule follows the SSH port.
+      - The SSH sessions that are open, including the one Ansible uses to run the module, stay open with OpenSSH 9.8 or later, where each session runs
+        in a process named C(sshd-session). With an older OpenSSH, such as OpenSSH 9.4 in pfSense CE 2.7.2, the sessions are processes named C(sshd)
+        too, and the restart closes them.
+      - The new settings apply to the next connections, including the ones of Ansible. Set O(ssh_port), O(ssh_auth) and O(ssh_enable) in line with the
+        connection settings of the inventory.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  ssh_port:
+    description: >
+      SSH port (System > Advanced > Admin Access), from 1 to 65535. V(0) removes the setting, and sshd then listens on port 22. When it changes, the
+      module restarts sshd and reloads the filter, as described in O(ssh_enable).
+    required: false
+    type: int
+    version_added: 0.8.0
+  ssh_auth:
+    description: >
+      SSHd Key Only (System > Advanced > Admin Access): how SSH users log in. V(password_or_key) accepts a valid password or a valid authorized key,
+      V(key_only) requires an authorized key, and V(password_and_key) requires both. The authorized keys are set for each user, with
+      M(pfsensible.core.pfsense_user). The module stores it as the page does, in the C(sshdkeyonly) field: no field for V(password_or_key),
+      C(enabled) for V(key_only) and C(both) for V(password_and_key). When it changes, the module restarts sshd, as described in O(ssh_enable).
+    required: false
+    type: str
+    choices: ['password_or_key', 'key_only', 'password_and_key']
+    version_added: 0.8.0
+  ssh_agentforwarding:
+    description: >
+      Allow Agent Forwarding (System > Advanced > Admin Access): enable ssh-agent forwarding support. When it changes, the module restarts sshd, as
+      described in O(ssh_enable).
+    required: false
+    type: bool
+    version_added: 0.8.0
   sshguard_whitelist:
     description: >
       Addresses (in CIDR notation) listed will bypass login protection. The list replaces the stored addresses, and an empty list clears them: an empty
@@ -598,6 +636,10 @@ SETUP_ARGUMENT_SPEC = dict(
     disableconsolemenu=dict(required=False, type="bool"),
     pwhash=dict(required=False, type="str", choices=["bcrypt", "sha512"]),
     auth_refresh_time=dict(required=False, type="int"),
+    ssh_enable=dict(required=False, type="bool"),
+    ssh_port=dict(required=False, type="int"),
+    ssh_auth=dict(required=False, type="str", choices=["password_or_key", "key_only", "password_and_key"]),
+    ssh_agentforwarding=dict(required=False, type="bool"),
 )
 
 
@@ -636,10 +678,20 @@ def p2o_zero_default(self, name, params, obj):
         obj[name] = ""
 
 
-def p2o_webguiport(self, name, params, obj):
+def p2o_port(self, name, params, obj):
     # 0 means the default port: no value, and _params_to_obj() removes the stored one
     if params[name]:
         obj[name] = str(params[name])
+
+
+# The ssh_auth values, stored in sshdkeyonly as the page stores them. password_or_key has no value, and
+# _params_to_obj() removes the stored one.
+SSH_AUTH_VALUES = dict(password_or_key=None, key_only="enabled", password_and_key="both")
+
+
+def p2o_ssh_auth(self, name, params, obj):
+    if SSH_AUTH_VALUES[params[name]] is not None:
+        obj[name] = SSH_AUTH_VALUES[params[name]]
 
 
 def p2o_webguicss(self, name, params, obj):
@@ -704,13 +756,17 @@ SETUP_ARG_ROUTE = dict(
     reflectiontimeout=dict(parse=p2o_zero_default),
     webguicert=dict(parse=p2o_cert, validate=validate_cert),
     webguicss=dict(parse=p2o_webguicss, validate=validate_webguicss),
-    webguiport=dict(parse=p2o_webguiport),
+    webguiport=dict(parse=p2o_port),
+    ssh_port=dict(parse=p2o_port),
+    ssh_auth=dict(parse=p2o_ssh_auth),
 )
 
 # Booleans that map to different values
 SETUP_BOOL_VALUES = dict(
     consolebell=("disabled", "enabled"),
     roaming=("disabled", "enabled"),
+    ssh_agentforwarding=(None, "enabled"),
+    ssh_enable=(None, "enabled"),
     webguifixedmenu=(None, "fixed"),
 )
 
@@ -793,6 +849,10 @@ SETUP_MAP_PARAM = [
     ("roworderdragging", "webgui/roworderdragging"),
     ("session_timeout", "webgui/session_timeout"),
     ("shellauth", "webgui/shellauth"),
+    ("ssh_agentforwarding", "ssh/sshdagentforwarding"),
+    ("ssh_auth", "ssh/sshdkeyonly"),
+    ("ssh_enable", "ssh/enable"),
+    ("ssh_port", "ssh/port"),
     ("statusmonitoringsettingspanel", "webgui/statusmonitoringsettingspanel"),
     ("systemlogsfilterpanel", "webgui/systemlogsfilterpanel"),
     ("systemlogsmanagelogpanel", "webgui/systemlogsmanagelogpanel"),
@@ -889,19 +949,25 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
     def _params_to_obj(self):
         """return a dict from module params"""
         obj = super(PFSenseSetupModule, self)._params_to_obj()
-        webgui = obj.get("webgui") or {}
-        # Mapped WebGUI flags are stored by presence. Drop disabled flags from the copied configuration, but keep the ones
-        # stored with a value for false, such as roaming.
+        mapped = dict(SETUP_MAP_PARAM)
+        # Mapped WebGUI and SSH flags are stored by presence. Drop disabled flags from the copied configuration, but keep the
+        # ones stored with a value for false, such as roaming.
         for param, path in SETUP_MAP_PARAM:
             if self.params.get(param) is False and SETUP_BOOL_VALUES.get(param, (None,))[0] is None:
-                webgui.pop(path.rsplit("/", 1)[-1], None)
+                self._remove_field(obj, path)
         # As the web GUI does, no value removes the setting
-        if self.params.get("althostnames") == []:
-            webgui.pop("althostnames", None)
-        if self.params.get("webguiport") == 0:
-            webgui.pop("port", None)
+        for param, value in (("althostnames", []), ("webguiport", 0), ("ssh_port", 0), ("ssh_auth", "password_or_key")):
+            if self.params.get(param) == value:
+                self._remove_field(obj, mapped[param])
         self._dns_params_to_obj(self.params, obj)
         return obj
+
+    @staticmethod
+    def _remove_field(obj, path):
+        """remove a mapped field, such as webgui/port, from obj"""
+        section, field = path.split("/", 1)
+        if isinstance(obj.get(section), dict):
+            obj[section].pop(field, None)
 
     def _validate_hostname(self, hostname, name, strict=False):
         """check hostname, if strict is true, check if domain is omitted"""
@@ -935,6 +1001,8 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
         # The web form takes a number from 1 to 65535 (min 1, max 65535)
         if params.get("webguiport") is not None and not 0 <= params["webguiport"] <= 65535:
             self.module.fail_json(msg="webguiport must be 0 (pfSense's default port) or a port number from 1 to 65535.")
+        if params.get("ssh_port") is not None and not 0 <= params["ssh_port"] <= 65535:
+            self.module.fail_json(msg="ssh_port must be 0 (pfSense's default port, 22) or a port number from 1 to 65535.")
 
         # The ranges the pages accept
         if params.get("max_procs") is not None and not 1 <= params["max_procs"] <= 500:
@@ -1050,14 +1118,19 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
     # run
     #
     @staticmethod
+    def _mapped_fields():
+        """the mapped options, by section (webgui or ssh) and field"""
+        return dict((tuple(path.split("/", 1)), param) for param, path in SETUP_MAP_PARAM)
+
+    @staticmethod
     def _diff_fields(values):
         """the fields of the system section the module manages"""
         mapped = dict(SETUP_MAP_PARAM)
-        webgui_fields = [path.split("/", 1)[1] for path in mapped.values()]
+        mapped_fields = PFSenseSetupModule._mapped_fields()
         fields = dict()
         for key, value in values.items():
-            if key == "webgui" and isinstance(value, dict):
-                fields[key] = dict((field, value[field]) for field in value if field in webgui_fields)
+            if isinstance(value, dict) and any(section == key for section, field in mapped_fields):
+                fields[key] = dict((field, value[field]) for field in value if (key, field) in mapped_fields)
             elif (key in SETUP_ARGUMENT_SPEC and key not in mapped) or key == "dnsserver" or re.fullmatch(r"dns[0-9]+(host|gw)", key):
                 fields[key] = value
         return fields
@@ -1070,15 +1143,15 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
 
     def _changed_params(self):
         """the options whose stored value changed, from the diff of the fields the module manages"""
-        webgui_params = dict((path.split("/", 1)[1], param) for param, path in SETUP_MAP_PARAM)
+        mapped_fields = self._mapped_fields()
         before = self.diff["before"]
         after = self.diff["after"]
         changed = set()
         for key in set(before) | set(after):
-            if key == "webgui":
-                bwebgui = before.get(key) or {}
-                awebgui = after.get(key) or {}
-                changed.update(webgui_params[field] for field in set(bwebgui) | set(awebgui) if bwebgui.get(field) != awebgui.get(field))
+            if isinstance(before.get(key), dict) or isinstance(after.get(key), dict):
+                bsection = before.get(key) or {}
+                asection = after.get(key) or {}
+                changed.update(mapped_fields[(key, field)] for field in set(bsection) | set(asection) if bsection.get(field) != asection.get(field))
             elif before.get(key) != after.get(key):
                 slot = re.fullmatch(r"dns[0-9]+(host|gw)", key)
                 if key == "dnsserver":
@@ -1159,6 +1232,20 @@ $retval |= system_ntp_configure();
             cmd += "load_crypto();\n"
         if "thermal_hardware" in changed:
             cmd += "load_thermal_hardware();\n"
+
+        # What System > Advanced > Admin Access does when an SSH setting changes, compared as sshd reads them: the enable and
+        # agent forwarding flags by presence, the key only setting by value, and an empty port as no port (22).
+        # restart_SSHD() stops the processes named sshd, then starts sshd again when it is enabled. The filter reload above
+        # moves the anti-lockout rule to the new SSH port.
+        ssh = self.diff["after"].get("ssh") or {}
+        before_ssh = self.diff["before"].get("ssh") or {}
+        if (
+            ("enable" in ssh) != ("enable" in before_ssh)
+            or ssh.get("sshdkeyonly") != before_ssh.get("sshdkeyonly")
+            or ("sshdagentforwarding" in ssh) != ("sshdagentforwarding" in before_ssh)
+            or (ssh.get("port") or None) != (before_ssh.get("port") or None)
+        ):
+            cmd += "restart_SSHD();\n"
 
         webgui = self.obj.get("webgui") or {}
         before_webgui = self.diff["before"].get("webgui") or {}
@@ -1266,7 +1353,26 @@ $retval |= system_ntp_configure();
         values += self.format_updated_cli_field(webgui, bwebgui, "pwhash", add_comma=(values), log_none=False)
         values += self.format_updated_cli_field(webgui, bwebgui, "auth_refresh_time", add_comma=(values), log_none=False)
 
+        # An ssh element left without fields reads as text
+        ssh = self.obj.get("ssh") if isinstance(self.obj.get("ssh"), dict) else {}
+        bssh = self.diff["before"].get("ssh") if isinstance(self.diff["before"].get("ssh"), dict) else {}
+        values += self.format_updated_cli_field(ssh, bssh, "enable", fname="ssh_enable", fvalue=self.fvalue_bool, add_comma=(values), log_none=False)
+        values += self.format_updated_cli_field(ssh, bssh, "port", fname="ssh_port", add_comma=(values), log_none=True)
+        values += self.format_updated_cli_field(
+            dict(ssh_auth=self._ssh_auth(ssh)), dict(ssh_auth=self._ssh_auth(bssh)), "ssh_auth", add_comma=(values), log_none=False
+        )
+        values += self.format_updated_cli_field(
+            ssh, bssh, "sshdagentforwarding", fname="ssh_agentforwarding", fvalue=self.fvalue_bool, add_comma=(values), log_none=False
+        )
+
         return values
+
+    @staticmethod
+    def _ssh_auth(ssh):
+        """the ssh_auth value of the stored sshdkeyonly: sshd reads any value but both as key only"""
+        if "sshdkeyonly" not in ssh:
+            return "password_or_key"
+        return "password_and_key" if ssh["sshdkeyonly"] == "both" else "key_only"
 
     def _prepare_dns_log(self, obj):
         """construct dict for logging"""
