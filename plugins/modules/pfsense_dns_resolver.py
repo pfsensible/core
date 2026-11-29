@@ -39,7 +39,10 @@ options:
     required: false
     type: bool
   sslcert:
-    description: Description of the server certificate to use for SSL/TLS service.
+    description:
+      - Description of the server certificate to use for SSL/TLS service.
+      - When no certificate has this description, O(sslcert) is taken as the refid of the certificate.
+        Use the refid when several certificates have the same description.
     required: false
     type: str
   tlsport:
@@ -617,7 +620,7 @@ class PFSenseDNSResolverModule(PFSenseModuleBase):
         ):
             self._get_ansible_param(obj, param)
         if params["sslcert"]:
-            obj["sslcertref"] = self.pfsense.find_cert_elt(params["sslcert"]).find("refid").text
+            obj["sslcertref"] = self.pfsense.find_cert_elt_by_descr_or_refid(params["sslcert"], "sslcert").find("refid").text
 
         if params["hosts"] is not None:
             obj["hosts"] = self._existing_overrides(target, "hosts")
@@ -697,8 +700,8 @@ class PFSenseDNSResolverModule(PFSenseModuleBase):
         """do some extra checks on input parameters"""
         params = self.params
 
-        if params["sslcert"] and not self.pfsense.find_cert_elt(params["sslcert"]):
-            self.module.fail_json(msg=f"sslcert, {params['sslcert']} is not a valid description of cert")
+        if params["sslcert"] and self.pfsense.find_cert_elt_by_descr_or_refid(params["sslcert"], "sslcert") is None:
+            self.module.fail_json(msg=f"sslcert, {params['sslcert']} is not a valid description or refid of cert")
 
         for host in params["hosts"] or []:
             for ipaddr in host["ip"].split(","):

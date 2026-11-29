@@ -1339,6 +1339,18 @@ try {
         """return certificate elt if found"""
         return self.find_elt("cert", cert, search_field)
 
+    def find_cert_elt_by_descr_or_refid(self, cert, param):
+        """return the certificate elt with cert as description, or as refid when no description matches
+
+        pfSense allows several certificates with the same description: param must then give the refid.
+        """
+        certs = self.find_elt("cert", cert, multiple_ok=True)
+        if len(certs) > 1:
+            self.module.fail_json(msg="Found multiple certificates with description '{0}'. Set {1} to the refid of the one to use.".format(cert, param))
+        if certs:
+            return certs[0]
+        return self.find_cert_elt(cert, search_field="refid")
+
     def find_crl_elt(self, crl, search_field="descr"):
         """return certificate revocation list elt if found"""
         return self.find_elt("crl", crl, search_field)

@@ -4,3 +4,12 @@ bugfixes:
     with ``sslcert``, now fail with a message that shows the search when several elements match,
     instead of crashing with ``'PFSenseModule' object has no attribute 'obj'``.
     (https://github.com/pfsensible/core/issues/269)
+  - >-
+    pfsense_dns_resolver - when several certificates have the ``sslcert`` description,
+    the error names the description and asks for the refid of the certificate.
+    (https://github.com/pfsensible/core/issues/269)
+minor_changes:
+  - >-
+    pfsense_dns_resolver - ``sslcert`` also takes the refid of a certificate when no certificate
+    has this description, to choose between certificates with the same description.
+    (https://github.com/pfsensible/core/issues/269)

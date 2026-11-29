@@ -20,6 +20,11 @@ CERTS = (
     "<cert><refid>6a1b2c3d4e5f7</refid><descr>DHCP HA client</descr><crt>Y3J0</crt><prv>cHJ2</prv></cert>"
     "<cert><refid>6a1b2c3d4e5f8</refid><descr>No key</descr><crt>Y3J0</crt></cert>"
 )
+# pfSense allows several certificates with the same description
+SHARED_CERTS = (
+    "<cert><refid>6a1b2c3d4e5f9</refid><descr>DHCP HA shared</descr><crt>Y3J0</crt><prv>cHJ2</prv></cert>"
+    "<cert><refid>6a1b2c3d4e5fa</refid><descr>DHCP HA shared</descr><crt>Y3J0</crt><prv>cHJ2</prv></cert>"
+)
 
 PRIMARY = dict(enable=True, role="primary", localip="192.168.4.1", remotename="fw2", remoteip="192.168.4.2")
 STORED_PRIMARY = dict(enable="", role="primary", localip="192.168.4.1", remotename="fw2", remoteip="192.168.4.2")
@@ -39,10 +44,10 @@ class TestPFSenseDHCPHAModule(TestPFSenseModule):
         super(TestPFSenseDHCPHAModule, self).setUp()
         self.write_config()
 
-    def write_config(self, kea="", kea6=""):
+    def write_config(self, kea="", kea6="", certs=CERTS):
         with open(self.tmp_file, "w") as config:
             config.write(
-                "<pfsense><version>24.0</version><system><hostname>fw1</hostname></system>{0}<kea>{1}</kea><kea6>{2}</kea6></pfsense>".format(CERTS, kea, kea6)
+                "<pfsense><version>24.0</version><system><hostname>fw1</hostname></system>{0}<kea>{1}</kea><kea6>{2}</kea6></pfsense>".format(certs, kea, kea6)
             )
 
     def run_module(self, changed=False, **params):
@@ -78,6 +83,32 @@ class TestPFSenseDHCPHAModule(TestPFSenseModule):
         self.assertEqual(result["commands"], ["update dhcp_ha kea set scert='DHCP HA client'"])
         self.assertEqual(result["diff"]["before"]["scertref"], "6a1b2c3d4e5f6")
         self.assertEqual(result["diff"]["after"]["scertref"], "6a1b2c3d4e5f7")
+
+    def test_certificates_by_refid(self):
+        """a refid that is no description chooses the certificate, shown by its description in the commands"""
+        self.write_config(kea=SYNCED_TLS)
+        result = self.run_module(changed=True, scert="6a1b2c3d4e5f7", ccert="6a1b2c3d4e5f6")
+        self.assertEqual(result["commands"], ["update dhcp_ha kea set scert='DHCP HA client', ccert='DHCP HA'"])
+        self.assertEqual(self.stored(), dict(STORED_PRIMARY, tls="", scertref="6a1b2c3d4e5f7", mutualtls="", ccertref="6a1b2c3d4e5f6"))
+        self.run_module(scert="DHCP HA client", ccert="DHCP HA")
+
+    @parameterized.expand([("scert", dict(tls=True)), ("ccert", dict(tls=True, scert="DHCP HA", mutualtls=True))])
+    def test_shared_description(self, param, params):
+        self.write_config(certs=CERTS + SHARED_CERTS)
+        with set_module_args(dict(params, **{param: "DHCP HA shared"})):
+            msg = "Found multiple certificates with description 'DHCP HA shared'. Set {0} to the refid of the one to use.".format(param)
+            self.assertEqual(self.failed()["msg"], msg)
+        self.assertFalse(os.path.exists(self.backup_file))
+
+    def test_shared_description_by_refid(self):
+        """the refid chooses between certificates with the same description, and the commands show it"""
+        self.write_config(kea=SYNCED_TLS, certs=CERTS + SHARED_CERTS)
+        result = self.run_module(changed=True, scert="6a1b2c3d4e5f9")
+        self.assertEqual(result["commands"], ["update dhcp_ha kea set scert='6a1b2c3d4e5f9'"])
+        result = self.run_module(changed=True, scert="6a1b2c3d4e5fa")
+        self.assertEqual(result["commands"], ["update dhcp_ha kea set scert='6a1b2c3d4e5fa'"])
+        self.assertEqual(self.stored()["scertref"], "6a1b2c3d4e5fa")
+        self.run_module(scert="6a1b2c3d4e5fa")
 
     def test_disable_removes_role(self):
         self.write_config(kea=SYNCED)
