@@ -35,11 +35,6 @@ class TestPFSenseDNSResolverModule(TestPFSenseModule):
         self.pfmodule = PFSenseDNSResolverModule
         self.certs = ""
 
-    def load_fixtures(self):
-        """load the fixture, with the certificates the test adds"""
-        with open(self.tmp_file, "w") as config:
-            config.write(load_fixture(self.get_config_file()).replace("</pfsense>", self.certs + "</pfsense>"))
-
     def setUp(self):
         """mocking up"""
 
@@ -99,11 +94,11 @@ class TestPFSenseDNSResolverModule(TestPFSenseModule):
                 self.check_param_bool(obj, target_elt, param)
 
     def load_fixtures(self):
-        """write the configuration of the test, or load the fixture"""
-        if self.config_xml is None:
-            super(TestPFSenseDNSResolverModule, self).load_fixtures()
-        else:
-            with open(self.tmp_file, "w") as config:
+        """write the configuration of the test, or load the fixture with the certificates the test adds"""
+        with open(self.tmp_file, "w") as config:
+            if self.config_xml is None:
+                config.write(load_fixture(self.get_config_file()).replace("</pfsense>", self.certs + "</pfsense>"))
+            else:
                 config.write(self.config_xml)
 
     def run_with_config(self, obj, unbound="", version="24.6", system="", changed=True, failed=False, msg=""):
