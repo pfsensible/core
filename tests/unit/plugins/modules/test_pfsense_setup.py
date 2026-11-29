@@ -1030,6 +1030,9 @@ class TestPFSenseSetupModule(TestPFSenseModule):
     def test_setup_diff_keeps_managed_fields(self):
         """test that the diff does not show the users and their password hashes"""
         self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        ET.SubElement(tree.find("system/webgui"), "backend").text = "pfsense"
+        tree.write(self.tmp_file)
         password_hash = ET.parse(self.tmp_file).findtext("system/user/bcrypt-hash")
         self.assertTrue(password_hash)
         with set_module_args(dict(hostname="acme", webguifixedmenu=True, dns_addresses="8.8.8.8", _ansible_diff=True)):
@@ -1037,7 +1040,9 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.assertNotIn(password_hash, repr(result))
         for side in ("before", "after"):
             self.assertNotIn("user", result["diff"][side])
-            self.assertNotIn("protocol", result["diff"][side]["webgui"])
+            self.assertNotIn("backend", result["diff"][side]["webgui"])
+            # A field the module manages, with webguiproto
+            self.assertEqual(result["diff"][side]["webgui"]["protocol"], "http")
         self.assertEqual(result["diff"]["after"]["hostname"], "acme")
         self.assertEqual(result["diff"]["after"]["webgui"]["webguifixedmenu"], "fixed")
         self.assertEqual(result["diff"]["after"]["dnsserver"], "8.8.8.8")
@@ -1062,6 +1067,7 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         filterdns="killbypid(g_get('varrun_path') . '/filterdns.pid');",
         filter="filter_configure();",
         sshguard="system_sshguard_stop();",
+        console="console_configure();",
         bell="set_single_sysctl('kern.vt.enable_bell',",
         powerd="activate_powerd();",
         crypto="load_crypto();",
@@ -1105,6 +1111,20 @@ class TestPFSenseSetupModule(TestPFSenseModule):
             (dict(nodnsrebindcheck=True), {"filter", "dns_restart"}),
             (dict(sshguard_threshold=40), {"filter", "sshguard"}),
             (dict(sshguard_whitelist=["10.0.0.0/8"]), {"filter", "sshguard"}),
+            (dict(webguiproto="https"), {"filter", "webgui"}),
+            (dict(max_procs=4), {"filter", "webgui"}),
+            (dict(disablehttpredirect=True), {"filter", "webgui"}),
+            (dict(disablehsts=True), {"filter", "webgui"}),
+            (dict(ocsp_staple=True), {"filter", "webgui"}),
+            (dict(loginautocomplete=False), {"filter"}),
+            (dict(quietlogin=True), {"filter"}),
+            (dict(roaming=False), {"filter"}),
+            (dict(noantilockout=True), {"filter"}),
+            (dict(pagenamefirst=True), {"filter"}),
+            (dict(enableserial=True), {"filter", "console"}),
+            (dict(serialspeed=9600), {"filter", "console"}),
+            (dict(primaryconsole="video"), {"filter", "console"}),
+            (dict(disableconsolemenu=True), {"filter", "console"}),
             # System > Advanced > Firewall & NAT
             (dict(statepolicy="floating"), {"filter"}),
             (dict(maximumstates=406000), {"loader", "filter"}),
@@ -1125,6 +1145,9 @@ class TestPFSenseSetupModule(TestPFSenseModule):
             # Several pages at once: each step runs once
             (dict(hostname="acme", nodnsrebindcheck=True, sshguard_threshold=40, consolebell=False), {"general", "filter", "sshguard", "bell"}),
             (dict(shellauth=True, consolebell=False), {"pam", "bell"}),
+            (dict(webguiproto="https", max_procs=4, enableserial=True, disableconsolemenu=True), {"filter", "webgui", "console"}),
+            (dict(pwhash="sha512", auth_refresh_time=60, consolebell=False), {"bell"}),
+            (dict(pwhash="sha512", shellauth=True), {"pam"}),
         )
         networks = self.php.return_value
         for params, steps in cases:
@@ -1140,3 +1163,263 @@ class TestPFSenseSetupModule(TestPFSenseModule):
             self.changed(True)
         self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/session_timeout"), "60")
         self.phpshell.assert_not_called()
+
+    def test_setup_webguiproto(self):
+        """test setup webguiproto: https, again (no change), then back to http"""
+        self.load_fixtures()
+        with set_module_args(dict(webguiproto="https", _ansible_diff=True)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set webguiproto='https'"])
+        self.assertEqual(result["diff"]["before"]["webgui"]["protocol"], "http")
+        self.assertEqual(result["diff"]["after"]["webgui"]["protocol"], "https")
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/protocol"), "https")
+        # As the page does: the filter reload moves the anti-lockout rule to the default port of the new protocol, and
+        # the webConfigurator restarts once
+        cmd = self.phpshell.call_args[0][0]
+        self.assertLess(cmd.index("filter_configure();"), cmd.index("restart_GUI();"))
+        self.assertEqual(cmd.count("restart_GUI();"), 1)
+        self.phpshell.reset_mock()
+        with set_module_args(dict(webguiproto="https")):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        with set_module_args(dict(webguiproto="http")):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set webguiproto='http'"])
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/protocol"), "http")
+        self.assertIn("restart_GUI();", self.phpshell.call_args[0][0])
+
+    def test_setup_max_procs(self):
+        """test setup max_procs: set, again (no change), the highest value, then values the page refuses"""
+        self.load_fixtures()
+        with set_module_args(dict(max_procs=4)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set max_procs='4'"])
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/max_procs"), "4")
+        self.assertIn("restart_GUI();", self.phpshell.call_args[0][0])
+        self.phpshell.reset_mock()
+        with set_module_args(dict(max_procs=4)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        with set_module_args(dict(max_procs=500)):
+            self.changed(True)
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/max_procs"), "500")
+        for value in (0, 501, -1):
+            with set_module_args(dict(max_procs=value)):
+                self.assertEqual(self.failed()["msg"], "max_procs must be a number from 1 to 500.")
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/max_procs"), "500")
+
+    def test_setup_webguiproto_invalid(self):
+        """test setup webguiproto with a protocol the page does not offer"""
+        self.load_fixtures()
+        with set_module_args(dict(webguiproto="ftp")):
+            self.assertIn("webguiproto", self.failed()["msg"])
+        self.assertFalse(self.load_xml_result())
+
+    # The Admin Access options stored by presence, with their field
+    ADMIN_ACCESS_FLAGS = dict(
+        disablehttpredirect="disablehttpredirect",
+        disablehsts="disablehsts",
+        ocsp_staple="ocsp-staple",
+        quietlogin="quietlogin",
+        noantilockout="noantilockout",
+        pagenamefirst="pagenamefirst",
+    )
+
+    def test_setup_admin_access_flags(self):
+        """test the Admin Access flags: off (absent in the fixture), on (an empty field, as the page stores true), again (no change), then off"""
+        for param, field in self.ADMIN_ACCESS_FLAGS.items():
+            with self.subTest(param=param):
+                self.load_fixtures()
+                with set_module_args({param: False}):
+                    self.assertEqual(self.changed(False)["commands"], [])
+                with set_module_args({param: True, "_ansible_diff": True}):
+                    result = self.changed(True)
+                self.assertEqual(result["commands"], ["update setup general set {0}=True".format(param)])
+                self.assertNotIn(field, result["diff"]["before"]["webgui"])
+                self.assertEqual(result["diff"]["after"]["webgui"][field], "")
+                elt = ET.parse(self.tmp_file).find("system/webgui/" + field)
+                self.assertIsNotNone(elt)
+                self.assertFalse(elt.text)
+                with set_module_args({param: True}):
+                    self.assertEqual(self.changed(False)["commands"], [])
+                with set_module_args({param: False}):
+                    result = self.changed(True)
+                self.assertEqual(result["commands"], ["update setup general set {0}=False".format(param)])
+                webgui = ET.parse(self.tmp_file).find("system/webgui")
+                self.assertIsNone(webgui.find(field))
+                self.assertEqual(webgui.findtext("protocol"), "http")
+
+    def test_setup_loginautocomplete(self):
+        """test setup loginautocomplete: on (set in the fixture, no change), off, then on again"""
+        self.load_fixtures()
+        with set_module_args(dict(loginautocomplete=True)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        with set_module_args(dict(loginautocomplete=False)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set loginautocomplete=False"])
+        self.assertIsNone(ET.parse(self.tmp_file).find("system/webgui/loginautocomplete"))
+        cmd = self.phpshell.call_args[0][0]
+        self.assertIn("filter_configure();", cmd)
+        self.assertNotIn("restart_GUI();", cmd)
+        with set_module_args(dict(loginautocomplete=False)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        with set_module_args(dict(loginautocomplete=True)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set loginautocomplete=True"])
+        self.assertIsNotNone(ET.parse(self.tmp_file).find("system/webgui/loginautocomplete"))
+
+    def test_setup_roaming(self):
+        """test setup roaming, stored as enabled or disabled as the page stores it: off, again (no change), then on"""
+        self.load_fixtures()
+        with set_module_args(dict(roaming=False, _ansible_diff=True)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set roaming='disabled'"])
+        self.assertEqual(result["diff"]["after"]["webgui"]["roaming"], "disabled")
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/roaming"), "disabled")
+        self.assertNotIn("restart_GUI();", self.phpshell.call_args[0][0])
+        with set_module_args(dict(roaming=False)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        with set_module_args(dict(roaming=True)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set roaming='enabled'"])
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/roaming"), "enabled")
+        with set_module_args(dict(roaming=True)):
+            self.assertEqual(self.changed(False)["commands"], [])
+
+    def test_setup_roaming_never_saved(self):
+        """test that roaming writes enabled when the setting has never been saved, as the page does on save"""
+        self.load_fixtures()
+        with set_module_args(dict(roaming=True)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set roaming='enabled'"])
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/roaming"), "enabled")
+
+    def test_setup_console(self):
+        """test the console options: set, again (no change), then the serial terminal and the console menu password off"""
+        self.load_fixtures()
+        args = dict(enableserial=True, serialspeed=9600, primaryconsole="video", disableconsolemenu=True)
+        with set_module_args(dict(args, _ansible_diff=True)):
+            result = self.changed(True)
+        self.assertEqual(
+            result["commands"], ["update setup general set enableserial=True, serialspeed='9600', primaryconsole='video', disableconsolemenu=True"]
+        )
+        self.assertEqual(result["diff"]["after"]["serialspeed"], "9600")
+        self.assertNotIn("serialspeed", result["diff"]["before"])
+        system = ET.parse(self.tmp_file).find("system")
+        for field in ("enableserial", "disableconsolemenu"):
+            self.assertIsNotNone(system.find(field))
+            self.assertFalse(system.find(field).text)
+        self.assertEqual(system.findtext("serialspeed"), "9600")
+        self.assertEqual(system.findtext("primaryconsole"), "video")
+        # What the page runs for the console: console_configure(), once, and no webConfigurator restart
+        cmd = self.phpshell.call_args[0][0]
+        self.assertEqual(cmd.count("console_configure();"), 1)
+        self.assertLess(cmd.index("filter_configure();"), cmd.index("console_configure();"))
+        self.assertNotIn("restart_GUI();", cmd)
+        self.phpshell.reset_mock()
+        with set_module_args(args):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+        with set_module_args(dict(enableserial=False, disableconsolemenu=False)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set enableserial=False, disableconsolemenu=False"])
+        system = ET.parse(self.tmp_file).find("system")
+        self.assertIsNone(system.find("enableserial"))
+        self.assertIsNone(system.find("disableconsolemenu"))
+        self.assertEqual(system.findtext("serialspeed"), "9600")
+        self.assertEqual(system.findtext("primaryconsole"), "video")
+        self.assertIn("console_configure();", self.phpshell.call_args[0][0])
+        with set_module_args(dict(serialspeed=115200, primaryconsole="serial")):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set serialspeed='115200', primaryconsole='serial'"])
+
+    def test_setup_console_invalid(self):
+        """test setup serialspeed and primaryconsole with values the page does not offer"""
+        self.load_fixtures()
+        for param, value in (("serialspeed", 1234), ("primaryconsole", "usb")):
+            with set_module_args({param: value}):
+                self.assertIn(param, self.failed()["msg"])
+        self.assertFalse(self.load_xml_result())
+
+    def test_setup_user_manager_settings(self):
+        """test pwhash and auth_refresh_time: set with nothing to apply, again (no change), then changed"""
+        self.load_fixtures()
+        with set_module_args(dict(pwhash="sha512", auth_refresh_time=60, _ansible_diff=True)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set pwhash='sha512', auth_refresh_time='60'"])
+        self.assertEqual(result["diff"]["after"]["webgui"]["pwhash"], "sha512")
+        webgui = ET.parse(self.tmp_file).find("system/webgui")
+        self.assertEqual(webgui.findtext("pwhash"), "sha512")
+        self.assertEqual(webgui.findtext("auth_refresh_time"), "60")
+        # pfSense reads them when it sets a password and when it checks the groups of a user: nothing to apply
+        self.phpshell.assert_not_called()
+        with set_module_args(dict(pwhash="sha512", auth_refresh_time=60)):
+            self.assertEqual(self.changed(False)["commands"], [])
+        # 0 is a valid time, stored as the page stores it
+        with set_module_args(dict(pwhash="bcrypt", auth_refresh_time=0)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set pwhash='bcrypt', auth_refresh_time='0'"])
+        webgui = ET.parse(self.tmp_file).find("system/webgui")
+        self.assertEqual(webgui.findtext("pwhash"), "bcrypt")
+        self.assertEqual(webgui.findtext("auth_refresh_time"), "0")
+        self.phpshell.assert_not_called()
+
+    def test_setup_pwhash_never_saved(self):
+        """test that bcrypt is written when pwhash has never been saved, as the page does on save"""
+        self.load_fixtures()
+        with set_module_args(dict(pwhash="bcrypt")):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set pwhash='bcrypt'"])
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/webgui/pwhash"), "bcrypt")
+        self.phpshell.assert_not_called()
+
+    def test_setup_user_manager_settings_invalid(self):
+        """test setup pwhash and auth_refresh_time with values the page refuses"""
+        self.load_fixtures()
+        for value in (-1, 3601):
+            with set_module_args(dict(auth_refresh_time=value)):
+                self.assertEqual(self.failed()["msg"], "auth_refresh_time must be a number of seconds from 0 to 3600.")
+        with set_module_args(dict(pwhash="md5")):
+            self.assertIn("pwhash", self.failed()["msg"])
+        self.assertFalse(self.load_xml_result())
+
+    def test_setup_admin_access_like_a_saved_page(self):
+        """test the options on the fields a save of Admin Access and User Manager > Settings leaves: no change, then a few changes"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        system = tree.find("system")
+        webgui = system.find("webgui")
+        webgui.find("protocol").text = "https"
+        for field, value in (("max_procs", "2"), ("roaming", "enabled"), ("pwhash", "bcrypt"), ("session_timeout", "240")):
+            ET.SubElement(webgui, field).text = value
+        for field, value in (("serialspeed", "115200"), ("primaryconsole", "video")):
+            ET.SubElement(system, field).text = value
+        tree.write(self.tmp_file)
+        args = dict(
+            webguiproto="https",
+            max_procs=2,
+            disablehttpredirect=False,
+            disablehsts=False,
+            ocsp_staple=False,
+            loginautocomplete=True,
+            quietlogin=False,
+            roaming=True,
+            noantilockout=False,
+            pagenamefirst=False,
+            enableserial=False,
+            serialspeed=115200,
+            primaryconsole="video",
+            disableconsolemenu=False,
+            pwhash="bcrypt",
+        )
+        with set_module_args(args):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.assertFalse(self.load_xml_result())
+        with set_module_args(dict(args, loginautocomplete=False, disableconsolemenu=True)):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update setup general set loginautocomplete=False, disableconsolemenu=True"])
+        cmd = self.phpshell.call_args[0][0]
+        self.assertIn("filter_configure();", cmd)
+        self.assertIn("console_configure();", cmd)
+        self.assertNotIn("restart_GUI();", cmd)
+        self.assertNotIn("system_hostname_configure();", cmd)

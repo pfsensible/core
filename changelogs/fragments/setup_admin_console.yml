@@ -1,0 +1,5 @@
+minor_changes:
+  - pfsense_setup - add the ``webguiproto``, ``max_procs``, ``disablehttpredirect``, ``disablehsts`` and ``ocsp_staple`` options (System > Advanced > Admin Access, webConfigurator). The module restarts the webConfigurator when one of them changes, as the page does.
+  - pfsense_setup - add the ``loginautocomplete``, ``quietlogin``, ``roaming``, ``noantilockout`` and ``pagenamefirst`` options (System > Advanced > Admin Access, webConfigurator).
+  - pfsense_setup - add the ``enableserial``, ``serialspeed``, ``primaryconsole`` and ``disableconsolemenu`` options (System > Advanced > Admin Access, Serial Communications and Console Options). The module runs ``console_configure()`` when one of them changes, as the page does.
+  - pfsense_setup - add the ``pwhash`` and ``auth_refresh_time`` options (System > User Manager > Settings). Nothing is applied when they change, as pfSense reads them when it needs them.
