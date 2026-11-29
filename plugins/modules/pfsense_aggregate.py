@@ -87,6 +87,13 @@ options:
       descr:
         description: The description
         type: str
+      earlydnsregpolicy:
+        description:
+          - Early registration of the mapping in the DNS Resolver, with the Kea backend. V(default) follows the policy of the
+            DHCP server.
+          - When not set, the current setting is left unchanged.
+        type: str
+        choices: [ 'default', 'enable', 'disable' ]
       filename:
         description: The filename
         type: str
@@ -164,8 +171,31 @@ options:
         description: UEFI HTTPBoot URL
         type: str
       numberoptions:
-        description: The number options
-        type: str
+        description:
+          - Additional BOOTP/DHCP options, with the ISC backend. See M(pfsensible.core.pfsense_dhcp_static).
+          - When not set, or with an empty list, the options are removed.
+        type: list
+        elements: dict
+        suboptions:
+          number:
+            description: Option number, from 1 to 254.
+            type: int
+            required: true
+          type:
+            description: Type of the value.
+            type: str
+            default: text
+            choices: [ 'text', 'string', 'boolean', 'unsigned integer 8', 'unsigned integer 16', 'unsigned integer 32',
+                       'signed integer 8', 'signed integer 16', 'signed integer 32', 'ip-address' ]
+          value:
+            description: Value of the option.
+            type: str
+            default: ''
+      custom_kea_config:
+        description:
+          - JSON object merged into the reservation of the mapping in the Kea DHCPv4 configuration, with the Kea backend.
+          - An empty dictionary clears it. When not set, the current setting is left unchanged.
+        type: dict
       arp_table_static_entry:
         description: Create an ARP Table Static Entry for this MAC & IP Address pair
         type: bool
