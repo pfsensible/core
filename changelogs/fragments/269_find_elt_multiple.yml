@@ -8,6 +8,10 @@ bugfixes:
     pfsense_dns_resolver - when several certificates have the ``sslcert`` description,
     the error names the description and asks for the refid of the certificate.
     (https://github.com/pfsensible/core/issues/269)
+  - >-
+    pfsense_dns_resolver - the commands show the values of ``port``, ``tlsport`` and ``sslcertref``.
+    They showed ``True``, and nothing when a value changed to another one.
+    (https://github.com/pfsensible/core/issues/269)
 minor_changes:
   - >-
     pfsense_dns_resolver - ``sslcert`` also takes the refid of a certificate when no certificate
