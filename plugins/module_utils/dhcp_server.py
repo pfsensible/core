@@ -21,6 +21,7 @@ from ansible_collections.pfsensible.core.plugins.module_utils.dhcp_common import
     fvalue_custom_kea_config,
     fvalue_numberoptions,
     kea_dns_context,
+    keep_empty_ddns_fields,
     numberoptions_to_obj,
     validate_numberoptions,
 )
@@ -286,6 +287,9 @@ class PFSenseDHCPServerModule(PFSenseModuleBase):
         for option, neutral in KEA_OPTIONS_NEUTRAL.items():
             if obj.get(option) == neutral and (stored.get(option) or neutral) == neutral:
                 del obj[option]
+        # These fields are still written on a new server
+        if target_elt is not None:
+            keep_empty_ddns_fields(obj, stored, ("ddnsclientupdates", "ddnsdomainkeyalgorithm"))
         wanted = self.params.get("custom_kea_config")
         if wanted is not None and (wanted or stored.get("custom_kea_config")):
             obj["custom_kea_config"] = encode_custom_kea_config(wanted, stored.get("custom_kea_config"))
@@ -418,7 +422,7 @@ class PFSenseDHCPServerModule(PFSenseModuleBase):
             values += self.format_updated_cli_field(self.obj, before, "gateway")
             values += self.format_updated_cli_field(self.obj, before, "domain")
             values += self.format_updated_cli_field(self.obj, before, "domainsearchlist")
-            # The options added in 0.8.0 may be left out of obj: compare the stored values
+            # The options added in 0.8.0 and the DDNS fields stored empty may be left out of obj: compare the stored values
             after = self.diff["after"]
             values += self.format_updated_cli_field(after, before, "dnsregpolicy")
             values += self.format_updated_cli_field(after, before, "earlydnsregpolicy")
@@ -428,11 +432,11 @@ class PFSenseDHCPServerModule(PFSenseModuleBase):
             values += self.format_updated_cli_field(after, before, "ddnsdomainsecondary")
             values += self.format_updated_cli_field(after, before, "ddnsdomainsecondaryport")
             values += self.format_updated_cli_field(self.obj, before, "ddnsdomainkeyname")
-            values += self.format_updated_cli_field(self.obj, before, "ddnsdomainkeyalgorithm")
+            values += self.format_updated_cli_field(after, before, "ddnsdomainkeyalgorithm")
             values += self.format_updated_cli_field(self.obj, before, "ddnsdomainkey")
             values += self.format_updated_cli_field(self.obj, before, "mac_allow")
             values += self.format_updated_cli_field(self.obj, before, "mac_deny")
-            values += self.format_updated_cli_field(self.obj, before, "ddnsclientupdates")
+            values += self.format_updated_cli_field(after, before, "ddnsclientupdates")
             values += self.format_updated_cli_field(self.obj, before, "tftp")
             values += self.format_updated_cli_field(self.obj, before, "ldap")
             if self.params.get("netboot") is not None:

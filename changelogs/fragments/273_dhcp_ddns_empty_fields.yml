@@ -1,0 +1,6 @@
+bugfixes:
+  - >-
+    pfsense_dhcp_server, pfsense_dhcp_static and pfsense_aggregate (``aggregated_dhcp_statics``) - when an existing server or
+    mapping stores ``ddnsclientupdates`` or ``ddnsdomainkeyalgorithm`` empty or not at all, as the web GUI saves them with the
+    Kea backend, ``allow`` and ``hmac-md5`` now leave the field as it is, since pfSense reads it as these values. Declaring such
+    an entry as it is reported a change and wrote the values (https://github.com/pfsensible/core/issues/273).
