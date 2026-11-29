@@ -440,6 +440,43 @@ class TestPFSenseSetupModule(TestPFSenseModule):
         self.assertEqual(result["commands"], ["update setup general set statepolicy='if-bound'"])
         self.assertEqual(ET.parse(self.tmp_file).findtext("system/statepolicy"), "if-bound")
 
+    def test_setup_crypto_hardware_uses_target_module_list(self):
+        self.load_fixtures()
+        self.php.return_value = ["cryptodev"]
+        with set_module_args({"crypto_hardware": "qat"}):
+            self.assertEqual(self.failed()["msg"], "Please select a valid Cryptographic Accelerator.")
+        self.assertFalse(self.load_xml_result())
+
+        with set_module_args({"crypto_hardware": "cryptodev"}):
+            self.changed(changed=True)
+            self.changed(changed=False)
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/crypto_hardware"), "cryptodev")
+        self.assertIn("getSystemAdvancedMiscCryptoModules()", self.php.call_args[0][0])
+
+    def test_setup_crypto_hardware_can_be_cleared_without_querying_modules(self):
+        self.load_fixtures()
+        config = ET.parse(self.tmp_file)
+        system = config.find("system")
+        hardware = system.find("crypto_hardware")
+        if hardware is None:
+            hardware = ET.SubElement(system, "crypto_hardware")
+        hardware.text = "aesni"
+        config.write(self.tmp_file, encoding="utf-8")
+
+        with set_module_args({"crypto_hardware": ""}):
+            self.changed(changed=True)
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/crypto_hardware"), "")
+        self.php.assert_not_called()
+
+    def test_setup_crypto_hardware_legacy_fallback(self):
+        self.load_fixtures()
+        self.php.return_value = None
+        with set_module_args({"crypto_hardware": "unknown"}):
+            self.assertEqual(self.failed()["msg"], "Please select a valid Cryptographic Accelerator.")
+        with set_module_args({"crypto_hardware": "qat"}):
+            self.changed(changed=True)
+        self.assertEqual(ET.parse(self.tmp_file).findtext("system/crypto_hardware"), "qat")
+
     def test_setup_ipsec_mb(self):
         """test setup ipsec_mb: off (absent in the fixture), on, again (no change), then off"""
         self.load_fixtures()

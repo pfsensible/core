@@ -273,13 +273,12 @@ options:
     choices: ['if-bound', 'floating']
     version_added: 0.8.0
   crypto_hardware:
-    description: >
-      A cryptographic accelerator module will use hardware support to speed up some cryptographic functions on systems which have the chip. Loading the BSD
-      Crypto Device module will allow access to acceleration devices using drivers built into the kernel, such as Hifn or ubsec chipsets. If the firewall does
-      not contain a crypto chip, this option will have no effect. To unload the selected module, set this option to "" and then reboot.
+    description:
+      - The cryptographic accelerator module to load. Available modules depend on the target pfSense installation.
+      - Typical valid options include V(aesni), V(aesni_cryptodev), V(cryptodev), and V(qat).
+      - To unload the selected module, set this option to an empty string and then reboot.
     required: false
     type: str
-    choices: ['', 'aesni', 'aesni_cryptodev', 'qat']
     version_added: 0.7.2
   ipsec_mb:
     description: >
@@ -446,7 +445,7 @@ SETUP_ARGUMENT_SPEC = dict(
     powerd_normal_mode=dict(required=False, type="str", choices=["hadp", "adp", "min", "max"]),
     gw_down_kill_states=dict(required=False, type="str", choices=["none", "down", "all"]),
     statepolicy=dict(required=False, type="str", choices=["if-bound", "floating"]),
-    crypto_hardware=dict(required=False, type="str", choices=["", "aesni", "aesni_cryptodev", "qat"]),
+    crypto_hardware=dict(required=False, type="str"),
     ipsec_mb=dict(required=False, type="bool"),
     thermal_hardware=dict(required=False, type="str", choices=["", "coretemp", "amdtemp"]),
     althostnames=dict(required=False, type="list", elements="str"),
@@ -527,8 +526,27 @@ def validate_webguicss(self, webguicss):
         raise ValueError("The submitted theme '%s' could not be found. Pick a different theme." % webguicss)
 
 
-# TODO - validate crypto_hardware against $crypto_modules = getSystemAdvancedMiscCryptoModules();
+def validate_crypto_hardware(self, crypto_hardware):
+    if not crypto_hardware:
+        return
+    modules = self.pfsense.php(
+        """
+$include = stream_resolve_include_path('system_advanced_misc.inc');
+if ($include !== false) {
+    require_once($include);
+}
+echo json_encode(function_exists('getSystemAdvancedMiscCryptoModules') ? array_keys(getSystemAdvancedMiscCryptoModules()) : null);
+"""
+    )
+    if modules is None:
+        # Older releases define the choices in the page. Retain the existing options and the legacy BSD Crypto Device.
+        modules = ("aesni", "aesni_cryptodev", "cryptodev", "qat")
+    if crypto_hardware not in modules:
+        raise ValueError("Please select a valid Cryptographic Accelerator.")
+
+
 SETUP_ARG_ROUTE = dict(
+    crypto_hardware=dict(validate=validate_crypto_hardware),
     dnslocalhost=dict(parse=p2o_dnslocalhost),
     logincss=dict(parse=p2o_logincss),
     sshguard_whitelist=dict(parse=p2o_network_list_to_space_separated),

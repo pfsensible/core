@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_setup - validate cryptographic accelerator names against the target pfSense module list when available, including the BSD Crypto Device option.
