@@ -8,7 +8,9 @@ __metaclass__ = type
 import base64
 import xml.etree.ElementTree as ET
 
-from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
+from ansible.module_utils.basic import AnsibleModule
+from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
+from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import AnsibleExitJson, set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_cert
 from .pfsense_module import TestPFSenseModule, load_fixture
 
@@ -195,6 +197,20 @@ class TestPFSenseCertModule(TestPFSenseModule):
         self.assert_keys_hidden(result, self.stored_key())
         self.assertEqual(result["diff"]["before"]["prv"], REDACTED)
         self.assertEqual(result["diff"]["after"], {})
+
+    def test_cert_module_args_keep_key(self):
+        """a key given in PEM form is encoded on a copy: the module arguments, which Ansible hides, keep it as given"""
+        module_args = {}
+
+        def exit_json(module, **kwargs):
+            module_args.update(module.params)
+            raise AnsibleExitJson(kwargs)
+
+        obj = dict(name="cert1", method="import", certificate=WEB_CRT, key=NEW_KEY)
+        with set_module_args(obj), patch.object(AnsibleModule, "exit_json", exit_json):
+            self.execute_module(changed=True)
+        self.assertEqual(module_args["key"], NEW_KEY)
+        self.assertEqual(ET.parse(self.tmp_file).getroot().find("cert[descr='cert1']").findtext("prv"), NEW_KEY_BASE64)
 
     ##############
     # misc

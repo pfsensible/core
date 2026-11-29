@@ -5,3 +5,5 @@ bugfixes:
     previous key when it changes. A key that is not recognized is no longer shown in the error message.
   - pfsense_ca - the diff showed the private key of the CA, base64 encoded as config.xml holds it. It now shows a placeholder
     instead of the key, and a different one for the previous key when it changes.
+  - pfsense_cert, pfsense_ca - a key given in PEM form is no longer returned base64 encoded in the module arguments
+    (``invocation``), where Ansible could not hide it.
