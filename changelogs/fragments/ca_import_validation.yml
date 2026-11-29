@@ -1,0 +1,3 @@
+bugfixes:
+  - pfsense_ca - validate imported certificates and keys before saving, and pass the stored key and serial to pfSense when applying an import.
+  - pfsense_ca - check generation options against the target pfSense installation and reject intermediate CA creation before saving an incomplete entry.

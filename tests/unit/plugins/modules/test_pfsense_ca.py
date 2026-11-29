@@ -5,6 +5,9 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import base64
+import json
+
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_ca
 from .pfsense_module import TestPFSenseModule
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
@@ -66,9 +69,10 @@ class TestPFSenseCAModule(TestPFSenseModule):
 
         super(TestPFSenseCAModule, self).setUp()
 
-        self.mock_php = patch("ansible_collections.pfsensible.core.plugins.module_utils.pfsense.PFSenseModule.php")
-        self.php = self.mock_php.start()
-        self.php.return_value = "12000"
+        self.php.return_value = True
+        check_import = patch.object(pfsense_ca.AnsibleModule, "run_command", return_value=(0, "", ""))
+        self.check_import = check_import.start()
+        self.addCleanup(check_import.stop)
 
     def get_target_elt(self, obj, absent=False, module_result=None):
         """return target elt from XML"""
@@ -124,6 +128,8 @@ class TestPFSenseCAModule(TestPFSenseModule):
         """test updating serial of a ca"""
         obj = dict(name="testdel", certificate=CERTIFICATE, serial=10)
         self.do_module_test(obj, command="update ca 'testdel' set serial='10'")
+        self.php.assert_called_once()
+        self.assertIn('cert_validate_serial("10")', self.php.call_args[0][0])
 
     def test_ca_update_trust(self):
         """test updating trust of a ca"""
@@ -136,7 +142,68 @@ class TestPFSenseCAModule(TestPFSenseModule):
     def test_create_ca_invalid_serial(self):
         """test creation of a new ca with invalid serial"""
         obj = dict(name="ca1", certificate=CERTIFICATE, serial=-1)
-        self.do_module_test(obj, failed=True, msg="serial must be greater than 0")
+        self.do_module_test(obj, failed=True, msg="serial must be non-negative")
+
+    def test_ca_rejects_serial_outside_pfSense_range(self):
+        self.php.return_value = False
+        self.do_module_test(
+            dict(name="ca1", certificate=CERTIFICATE, serial=2**63),
+            failed=True,
+            msg="serial must be a valid pfSense certificate serial number",
+        )
+
+    def test_ca_rejects_unimplemented_intermediate_creation(self):
+        self.do_module_test(
+            dict(name="ca1", method="intermediate"),
+            failed=True,
+            msg="Use the pfSense web GUI to create an intermediate CA with a signing CA.",
+        )
+        self.phpshell.assert_not_called()
+
+    def test_ca_import_passes_key_and_serial(self):
+        key = "-----BEGIN RSA PRIVATE KEY-----\nTest-key-body\n-----END RSA PRIVATE KEY-----\n"
+        self.do_module_test(dict(name="ca1", certificate=CERTIFICATE, key=key, serial=42), command="create ca 'ca1', serial='42'")
+        saved = self.get_target_elt({"name": "ca1"})
+        self.assertEqual(base64.b64decode(saved.findtext("prv")).decode(), key)
+        self.assertEqual(saved.findtext("serial"), "42")
+        args, kwargs = self.check_import.call_args
+        self.assertNotIn("Test-key-body", args[0][-1])
+        self.assertEqual(json.loads(kwargs["data"])["key"], saved.findtext("prv"))
+        self.assertIn("base64_decode($ca['prv'] ?? ''), $ca['serial'] ?? ''", self.phpshell.call_args[0][0])
+
+    def test_ca_import_rejects_non_ca_certificate(self):
+        self.check_import.return_value = (13, "", "")
+        self.do_module_test(
+            dict(name="ca1", certificate=CERTIFICATE),
+            failed=True,
+            msg="The submitted certificate does not appear to be a Certificate Authority.",
+        )
+
+    def test_ca_import_rejects_mismatched_private_key(self):
+        self.check_import.return_value = (12, "", "")
+        key = "-----BEGIN EC PRIVATE KEY-----\nTest-key-body\n-----END EC PRIVATE KEY-----\n"
+        self.do_module_test(
+            dict(name="ca1", certificate=CERTIFICATE, key=key),
+            failed=True,
+            msg="The submitted private key does not match the submitted certificate data.",
+        )
+
+    def test_ca_import_rejects_encrypted_private_key(self):
+        key = "-----BEGIN ENCRYPTED PRIVATE KEY-----\nTest-key-body\n-----END ENCRYPTED PRIVATE KEY-----\n"
+        self.do_module_test(dict(name="ca1", certificate=CERTIFICATE, key=key), failed=True, msg="Encrypted private keys are not yet supported.")
+        self.check_import.assert_not_called()
+
+    def test_ca_import_ignores_generation_lifetime(self):
+        self.do_module_test(dict(name="ca1", certificate=CERTIFICATE, lifetime=12001), command="create ca 'ca1'")
+        self.php.assert_not_called()
+
+    def test_ca_generation_rejects_curve_unavailable_on_target(self):
+        self.php.return_value = [12000, ["prime256v1"]]
+        self.do_module_test(
+            dict(name="ca1", method="internal", keytype="ECDSA", ecname="secp521r1"),
+            failed=True,
+            msg="secp521r1 is not an elliptic curve supported by pfSense",
+        )
 
     def test_delete_nonexistent_ca(self):
         """test deletion of an nonexistent ca"""
