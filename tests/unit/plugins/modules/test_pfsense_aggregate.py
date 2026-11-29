@@ -604,6 +604,42 @@ class TestPFSenseAggregateDHCPStaticModule(TestPFSenseModule):
             )
             self.assertIsNone(self.find_staticmap("opt1", "dhcphostid"))
 
+    @staticmethod
+    def enable_kea_early_dns_registration(root):
+        """the Kea backend, with the early DNS registration of the static maps enabled globally"""
+        ET.SubElement(root, "dhcpbackend").text = "kea"
+        ET.SubElement(ET.SubElement(root, "kea"), "earlydnsreg")
+
+    def test_aggregate_dhcp_statics_dns_apply(self):
+        """test that the DNS Resolver is reconfigured when a static map registered early changes, and only then"""
+        self.edit_fixture = self.enable_kea_early_dns_registration
+        registered = dict(name="dhcphostid", macaddr="ab:ab:ab:ab:ab:ab", ipaddr="10.0.0.100", hostname="dhcphostname", netif="opt1")
+        printer = dict(name="printer", macaddr="ab:ab:ab:ab:ab:ac", ipaddr="10.10.0.101", netif="opt2")
+        for items, dns in (
+            ([printer], False),
+            ([dict(printer, hostname="printer")], True),
+            # The new mapping is not compared with the previous state of the updated one
+            ([dict(registered, descr="updated"), printer], False),
+        ):
+            with self.subTest(items=items):
+                self.phpshell.reset_mock()
+                self.xml_result = None
+                with set_module_args(dict(aggregated_dhcp_statics=items)):
+                    self.execute_module(changed=True)
+                self.assert_dhcpd_reloaded()
+                self.assertEqual("services_unbound_configure()" in self.phpshell.call_args[0][0], dns)
+
+    def test_aggregate_dhcp_statics_purge_dns_apply(self):
+        """test that purging a static map registered early reconfigures the DNS Resolver"""
+        self.edit_fixture = self.enable_kea_early_dns_registration
+        other = dict(name="other_entry", macaddr="ab:ab:ab:ab:ab:ad", ipaddr="10.10.0.101", netif="opt2")
+        args = dict(purge_dhcp_statics=True, aggregated_dhcp_statics=[other])
+        with set_module_args(args):
+            result = self.execute_module(changed=True)
+        self.assertIn("delete dhcp_static 'dhcphostid' on 'opt1'", result["result_dhcp_statics"])
+        self.assert_dhcpd_reloaded()
+        self.assertIn("services_unbound_configure()", self.phpshell.call_args[0][0])
+
     def test_aggregate_dhcp_statics_purge_mac_only(self):
         """test that purge deletes a static map without client identifier, naming it by its MAC"""
         self.edit_fixture = lambda root: self.add_staticmap(root, "opt2", mac="ab:ab:ab:ab:ab:ae", ipaddr="10.10.0.102")

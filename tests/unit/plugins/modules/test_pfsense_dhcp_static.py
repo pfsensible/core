@@ -5,14 +5,30 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+from base64 import b64decode, b64encode
+import json
 import xml.etree.ElementTree as ET
 
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_dhcp_static
+from ansible_collections.pfsensible.core.plugins.module_utils.dhcp_common import DHCP_DNS_APPLY_PHP
 from ansible_collections.pfsensible.core.plugins.module_utils.dhcp_static import PFSenseDHCPStaticModule
 from .pfsense_module import TestPFSenseModule
 
 MAPPING = dict(name="dhcphostid", macaddr="ab:ab:ab:ab:ab:ab", ipaddr="10.0.0.100", hostname="dhcphostname", netif="opt1")
+KEA_CONFIG = {"option-data": [{"name": "tftp-server-name", "data": "tftp.example.org"}]}
+
+
+def b64(text):
+    return b64encode(text.encode()).decode()
+
+
+def numberoptions_of(elt):
+    """the custom DHCP options of a mapping element, decoded"""
+    return [
+        dict(number=int(item.findtext("number")), type=item.findtext("type"), value=b64decode(item.findtext("value") or "").decode())
+        for item in elt.findall("numberoptions/item")
+    ]
 
 
 class TestPFSenseDHCPStaticModule(TestPFSenseModule):
@@ -54,9 +70,12 @@ class TestPFSenseDHCPStaticModule(TestPFSenseModule):
             "filename32arm",
             "filename64arm",
             "uefihttpboot",
-            "numberoptions",
         ]:
             self.check_param_equal_or_present(obj, target_elt, option)
+        if obj.get("numberoptions"):
+            self.assertEqual(numberoptions_of(target_elt), obj["numberoptions"])
+        else:
+            self.assert_xml_elt_is_none_or_empty(target_elt, "numberoptions")
         # Non-forced options
         for option in ["winsserver", "dnsserver", "ntpserver"]:
             self.check_param_equal(obj, target_elt, option)
@@ -202,3 +221,153 @@ class TestPFSenseDHCPStaticModule(TestPFSenseModule):
             self.assertEqual(self.changed(False)["commands"], [])
         with set_module_args(dict(params, hostname="newhostname")):
             self.assertEqual(self.changed(True)["commands"], ["update dhcp_static 'dhcphostid' set hostname='newhostname'"])
+
+    ##############
+    # options added in 0.8.0
+    #
+    def load_fixtures_with(self, edit):
+        """load the fixtures, changed by edit(root)"""
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        edit(tree.getroot())
+        tree.write(self.tmp_file, encoding="utf-8")
+
+    def run_module(self, params, changed):
+        self.phpshell.reset_mock()
+        with set_module_args(params):
+            return self.changed(changed)
+
+    def mapping(self):
+        return ET.parse(self.tmp_file).find("dhcpd/opt1/staticmap[cid='dhcphostid']")
+
+    @staticmethod
+    def set_fields(elt, **fields):
+        for name, value in fields.items():
+            child = elt.find(name)
+            if child is None:
+                child = ET.SubElement(elt, name)
+            child.text = value
+
+    def test_earlydnsregpolicy(self):
+        """the early DNS registration policy of a mapping"""
+        self.load_fixtures()
+        self.assertEqual(self.run_module(dict(MAPPING, earlydnsregpolicy="default"), False)["commands"], [])
+        self.assertIsNone(self.mapping().find("earlydnsregpolicy"))
+
+        result = self.run_module(dict(MAPPING, earlydnsregpolicy="enable"), True)
+        self.assertEqual(result["commands"], ["update dhcp_static 'dhcphostid' set earlydnsregpolicy='enable'"])
+        self.assertEqual(self.mapping().findtext("earlydnsregpolicy"), "enable")
+        self.assertEqual(self.run_module(dict(MAPPING, earlydnsregpolicy="enable"), False)["commands"], [])
+        self.assertEqual(self.run_module(MAPPING, False)["commands"], [])
+        result = self.run_module(dict(MAPPING, earlydnsregpolicy="default"), True)
+        self.assertEqual(result["commands"], ["update dhcp_static 'dhcphostid' set earlydnsregpolicy='default'"])
+
+        for stored in ("default", ""):
+            self.load_fixtures_with(lambda root, stored=stored: self.set_fields(root.find("dhcpd/opt1/staticmap"), earlydnsregpolicy=stored))
+            self.assertEqual(self.run_module(dict(MAPPING, earlydnsregpolicy="default"), False)["commands"], [])
+
+    def test_earlydnsregpolicy_on_create(self):
+        """a new mapping gets the policy given, and none when it is not set"""
+        params = dict(name="printer", macaddr="ab:ab:ab:ab:ab:ac", ipaddr="10.0.0.101", hostname="printer", netif="opt1")
+        self.load_fixtures()
+        result = self.run_module(dict(params, earlydnsregpolicy="enable", custom_kea_config=KEA_CONFIG), True)
+        self.assertEqual(
+            result["commands"],
+            [
+                "create dhcp_static 'printer', macaddr='ab:ab:ab:ab:ab:ac', ipaddr='10.0.0.101', hostname='printer', earlydnsregpolicy='enable', "
+                """custom_kea_config='{"option-data": [{"data": "tftp.example.org", "name": "tftp-server-name"}]}'"""
+            ],
+        )
+        created = ET.parse(self.tmp_file).find("dhcpd/opt1/staticmap[cid='printer']")
+        self.assertEqual(created.findtext("earlydnsregpolicy"), "enable")
+        self.assertEqual(json.loads(b64decode(created.findtext("custom_kea_config"))), KEA_CONFIG)
+
+        self.load_fixtures()
+        self.run_module(params, True)
+        created = ET.parse(self.tmp_file).find("dhcpd/opt1/staticmap[cid='printer']")
+        self.assertIsNone(created.find("earlydnsregpolicy"))
+        self.assertIsNone(created.find("custom_kea_config"))
+
+    def test_custom_kea_config(self):
+        """the custom Kea configuration of a mapping is stored base64 encoded, and compared as a JSON object"""
+        self.load_fixtures()
+        self.assertEqual(self.run_module(dict(MAPPING, custom_kea_config={}), False)["commands"], [])
+        result = self.run_module(dict(MAPPING, custom_kea_config=KEA_CONFIG), True)
+        self.assertEqual(
+            result["commands"],
+            ["""update dhcp_static 'dhcphostid' set custom_kea_config='{"option-data": [{"data": "tftp.example.org", "name": "tftp-server-name"}]}'"""],
+        )
+        self.assertEqual(self.mapping().findtext("custom_kea_config"), b64(json.dumps(KEA_CONFIG, indent=4)))
+        self.assertEqual(self.run_module(dict(MAPPING, custom_kea_config=KEA_CONFIG), False)["commands"], [])
+        self.assertEqual(self.run_module(MAPPING, False)["commands"], [])
+
+        typed = '{ "option-data" : [ { "data" : "tftp.example.org", "name" : "tftp-server-name" } ] }'
+        self.load_fixtures_with(lambda root: self.set_fields(root.find("dhcpd/opt1/staticmap"), custom_kea_config=b64(typed)))
+        self.assertEqual(self.run_module(dict(MAPPING, custom_kea_config=KEA_CONFIG), False)["commands"], [])
+        result = self.run_module(dict(MAPPING, custom_kea_config={}), True)
+        self.assertEqual(result["commands"], ["update dhcp_static 'dhcphostid' set custom_kea_config='{}'"])
+        self.assertIsNone(self.mapping().find("custom_kea_config").text)
+
+    def test_numberoptions(self):
+        """the custom DHCP options of a mapping"""
+        options = [dict(number=66, type="text", value="tftp.example.org"), dict(number=3, type="ip-address", value="10.0.0.1")]
+        self.load_fixtures()
+        self.run_module(dict(MAPPING, numberoptions=options), True)
+        self.assertEqual(numberoptions_of(self.mapping()), options)
+        self.assertEqual(self.run_module(dict(MAPPING, numberoptions=options), False)["commands"], [])
+        self.run_module(MAPPING, True)
+        self.assertEqual(numberoptions_of(self.mapping()), [])
+        self.assertIsNotNone(self.mapping().find("numberoptions"))
+
+        with set_module_args(dict(MAPPING, numberoptions=[dict(number=66, type="boolean", value="maybe")])):
+            self.assertEqual(self.failed()["msg"], "Boolean type must be true, false, on, or off.")
+
+    def load_kea_fixtures(self, backend="kea", earlydnsreg=True, server_policy=None):
+        """the Kea backend, with the early DNS registration enabled globally"""
+
+        def edit(root):
+            if backend:
+                ET.SubElement(root, "dhcpbackend").text = backend
+            kea = ET.SubElement(root, "kea")
+            if earlydnsreg:
+                ET.SubElement(kea, "earlydnsreg")
+            if server_policy is not None:
+                self.set_fields(root.find("dhcpd/opt1"), earlydnsregpolicy=server_policy)
+
+        self.load_fixtures_with(edit)
+
+    def assert_applied(self, dns):
+        command = self.phpshell.call_args[0][0]
+        self.assertIn("services_dhcpd_configure();", command)
+        self.assertEqual(command == DHCP_DNS_APPLY_PHP, dns, command)
+
+    def test_dns_apply(self):
+        """with Kea, the DNS Resolver is reconfigured when the host entry of a mapping changes"""
+        new = dict(name="printer", macaddr="ab:ab:ab:ab:ab:ac", ipaddr="10.0.0.101", netif="opt1")
+        for kwargs, params, dns in (
+            (dict(), dict(MAPPING, hostname="newhostname"), True),
+            (dict(), dict(MAPPING, descr="printer"), False),
+            (dict(), dict(MAPPING, domain="example.org"), True),
+            (dict(), dict(MAPPING, earlydnsregpolicy="disable"), True),
+            (dict(), dict(MAPPING, earlydnsregpolicy="enable"), False),
+            (dict(), dict(new, hostname="printer"), True),
+            (dict(), new, False),
+            (dict(earlydnsreg=False), dict(MAPPING, hostname="newhostname"), False),
+            (dict(earlydnsreg=False), dict(MAPPING, earlydnsregpolicy="enable"), True),
+            (dict(earlydnsreg=False, server_policy="enable"), dict(MAPPING, hostname="newhostname"), True),
+            (dict(server_policy="disable"), dict(MAPPING, hostname="newhostname"), False),
+            (dict(backend="isc"), dict(MAPPING, hostname="newhostname"), False),
+            (dict(backend=None), dict(MAPPING, earlydnsregpolicy="enable"), False),
+        ):
+            with self.subTest(fixture=kwargs, params=params):
+                self.load_kea_fixtures(**kwargs)
+                self.run_module(params, True)
+                self.assert_applied(dns)
+
+    def test_dns_apply_on_delete(self):
+        """deleting a mapping registered early reconfigures the DNS Resolver"""
+        for earlydnsreg in (True, False):
+            with self.subTest(earlydnsreg=earlydnsreg):
+                self.load_kea_fixtures(earlydnsreg=earlydnsreg)
+                self.run_module(dict(name="dhcphostid", netif="opt1", state="absent"), True)
+                self.assert_applied(earlydnsreg)

@@ -19,6 +19,9 @@ short_description: Manage pfSense DHCP static mapping
 description:
   - Manage pfSense DHCP static mapping
 notes:
+  - With the Kea backend, when a change alters the host entry the DNS Resolver gets for the mapping before its first lease
+    (O(earlydnsregpolicy)), the module reconfigures the DNS Resolver (or the DNS Forwarder), which also reconfigures the
+    DHCP server, as the Apply button of the web GUI does. Otherwise, it reconfigures the DHCP server only.
 options:
   name:
     description: The client name identifier.  At least one of I(name) or I(macaddr) is required.
@@ -43,6 +46,15 @@ options:
   descr:
     description: The description
     type: str
+  earlydnsregpolicy:
+    description:
+      - Early registration of this mapping in the DNS Resolver, with the Kea backend ("Early DNS Registration" in the web
+        GUI). The DNS Resolver then gets the mapping, when it has a hostname and an IP address, before its first lease.
+      - V(default) follows the policy of the DHCP server. V(enable) and V(disable) override it.
+      - When not set, the current setting is left unchanged. pfSense reads a missing setting as V(default).
+    type: str
+    choices: [ 'default', 'enable', 'disable' ]
+    version_added: 0.8.0
   filename:
     description: The filename
     type: str
@@ -121,8 +133,42 @@ options:
     type: str
     version_added: "0.5.2"
   numberoptions:
-    description: The number options
-    type: str
+    description:
+      - Additional BOOTP/DHCP options, with the ISC backend ("Custom DHCP Options" in the web GUI). With the Kea backend,
+        use O(custom_kea_config) instead. pfSense does not give these options to the clients, and saving the mapping in the
+        web GUI removes them.
+      - Each value is checked for its type as the web GUI does, and stored base64 encoded.
+      - When not set, or with an empty list, the options are removed.
+      - Before 0.8.0, this option took a string, which pfSense could not read.
+    type: list
+    elements: dict
+    suboptions:
+      number:
+        description: Option number, from 1 to 254.
+        type: int
+        required: true
+      type:
+        description: Type of the value.
+        type: str
+        default: text
+        choices: [ 'text', 'string', 'boolean', 'unsigned integer 8', 'unsigned integer 16', 'unsigned integer 32',
+                   'signed integer 8', 'signed integer 16', 'signed integer 32', 'ip-address' ]
+      value:
+        description:
+          - Value of the option. A V(string) is quoted, or octets in hexadecimal separated by colons. A V(boolean) is
+            V(true), V(false), V(on) or V(off). An V(ip-address) is an IPv4 address or a host name.
+        type: str
+        default: ''
+  custom_kea_config:
+    description:
+      - JSON object whose keys pfSense merges into the reservation of this mapping in the Kea DHCPv4 configuration
+        ("Custom Configuration" in the web GUI), with the Kea backend.
+      - The module stores it as the web GUI does, base64 encoded, and keeps the stored text when it holds the same object.
+      - An empty dictionary clears it. When not set, the current setting is left unchanged.
+      - pfSense checks the resulting configuration with Kea. If Kea refuses it, pfSense starts Kea without any custom
+        configuration and raises a notice.
+    type: dict
+    version_added: 0.8.0
   arp_table_static_entry:
     description: Create an ARP Table Static Entry for this MAC & IP Address pair
     type: bool
@@ -142,6 +188,18 @@ EXAMPLES = """
     macaddr: "aa:aa:aa:aa:aa:aa"
     ipaddr: "192.168.1.10"
     state: present
+
+- name: Register a printer in the DNS Resolver before its first lease, with Kea
+  pfsense_dhcp_static:
+    name: printer
+    macaddr: "aa:aa:aa:aa:aa:ab"
+    ipaddr: "192.168.1.11"
+    hostname: printer
+    earlydnsregpolicy: enable
+    custom_kea_config:
+      option-data:
+        - name: tftp-server-name
+          data: tftp.example.org
 
 - name: Remove DHCP static mapping
   pfsense_dhcp_static:

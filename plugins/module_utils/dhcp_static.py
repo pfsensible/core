@@ -11,6 +11,17 @@ from ipaddress import ip_address, ip_network
 import re
 
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
+from ansible_collections.pfsensible.core.plugins.module_utils.dhcp_common import (
+    DHCP_DNS_APPLY_PHP,
+    DNSREG_POLICIES,
+    NUMBEROPTION_SPEC,
+    early_dns_entry,
+    encode_custom_kea_config,
+    fvalue_custom_kea_config,
+    kea_dns_context,
+    numberoptions_to_obj,
+    validate_numberoptions,
+)
 
 DHCP_STATIC_ARGUMENT_SPEC = dict(
     name=dict(type="str", aliases=["cid"]),
@@ -19,6 +30,7 @@ DHCP_STATIC_ARGUMENT_SPEC = dict(
     ipaddr=dict(type="str"),
     hostname=dict(type="str"),
     descr=dict(type="str"),
+    earlydnsregpolicy=dict(type="str", choices=DNSREG_POLICIES),
     filename=dict(type="str"),
     rootpath=dict(type="str"),
     defaultleasetime=dict(type="str"),
@@ -43,7 +55,8 @@ DHCP_STATIC_ARGUMENT_SPEC = dict(
     filename32arm=dict(type="str"),
     filename64arm=dict(type="str"),
     uefihttpboot=dict(type="str"),
-    numberoptions=dict(type="str"),
+    numberoptions=dict(type="list", elements="dict", options=NUMBEROPTION_SPEC),
+    custom_kea_config=dict(type="dict"),
     arp_table_static_entry=dict(default=False, type="bool"),
     state=dict(type="str", default="present", choices=["present", "absent"]),
 )
@@ -108,9 +121,12 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
             pfsense,
             key=None,
             bool_style="absent/present",
-            non_xml_params=("netif",),
+            non_xml_params=("netif", "custom_kea_config"),
             map_param=[("name", "cid"), ("macaddr", "mac")],
-            arg_route={"macaddr": {"parse": PFSenseDHCPStaticModule._parse_mac}},
+            arg_route={
+                "macaddr": {"parse": PFSenseDHCPStaticModule._parse_mac},
+                "numberoptions": {"parse": PFSenseDHCPStaticModule._parse_numberoptions},
+            },
             param_force=DHCP_STATIC_FORCE,
         )
         self.name = "pfsense_dhcp_static"
@@ -119,6 +135,8 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
         self.dhcpd = self.pfsense.get_element("dhcpd")
         self.root_elt = None
         self.staticmaps = None
+        # Whether a mapping the DNS Resolver registers early changed, for any of the mappings processed
+        self.dns_changed = False
 
     ##############################
     # params processing
@@ -147,8 +165,32 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
             if addr not in self.network:
                 self.module.fail_json(msg="The IP address must lie in the {0} subnet.".format(self.netif))
 
+        error = validate_numberoptions(params.get("numberoptions") or [])
+        if error:
+            self.module.fail_json(msg=error)
+
     def _parse_mac(self, name, params, obj):
         obj[name] = params[name].lower()
+
+    def _parse_numberoptions(self, name, params, obj):
+        obj[name] = numberoptions_to_obj(params[name])
+
+    def _params_to_obj(self, obj=None):
+        """return a dict from module params"""
+        obj = super(PFSenseDHCPStaticModule, self)._params_to_obj(obj)
+        if self.params.get("state", "present") != "present":
+            return obj
+
+        # The options added in 0.8.0: when one is not set, the stored value is kept. A missing policy reads as default,
+        # a missing custom configuration as empty: nothing is written for them.
+        target_elt = self._find_target()
+        stored = self.pfsense.element_to_dict(target_elt) if target_elt is not None else {}
+        if obj.get("earlydnsregpolicy") == "default" and (stored.get("earlydnsregpolicy") or "default") == "default":
+            del obj["earlydnsregpolicy"]
+        wanted = self.params.get("custom_kea_config")
+        if wanted is not None and (wanted or stored.get("custom_kea_config")):
+            obj["custom_kea_config"] = encode_custom_kea_config(wanted, stored.get("custom_kea_config"))
+        return obj
 
     ##############################
     # XML processing
@@ -228,6 +270,8 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
 
     def _copy_and_add_target(self):
         """populate the XML target_elt"""
+        # pfsense_aggregate runs many mappings with the same diff: a new mapping has no previous state
+        self.diff["before"] = {}
         super(PFSenseDHCPStaticModule, self)._copy_and_add_target()
         # Reset static map list
         self.staticmaps = self.root_elt.findall("staticmap")
@@ -254,13 +298,19 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
             values += self.format_cli_field(self.params, "ipaddr")
             values += self.format_cli_field(self.params, "hostname")
             values += self.format_cli_field(self.params, "descr")
+            values += self.format_cli_field(self.obj, "earlydnsregpolicy")
             values += self.format_cli_field(self.params, "arp_table_static_entry", fvalue=self.fvalue_bool, default=False)
+            values += self.format_cli_field(self.obj, "custom_kea_config", fvalue=fvalue_custom_kea_config)
         else:
+            # The options added in 0.8.0 may be left out of obj: compare the stored values
+            after = self.diff["after"]
             values += self.format_updated_cli_field(self.obj, before, "mac", fname="macaddr", add_comma=(values))
             values += self.format_updated_cli_field(self.obj, before, "ipaddr", add_comma=(values))
             values += self.format_updated_cli_field(self.obj, before, "hostname", add_comma=(values))
             values += self.format_updated_cli_field(self.obj, before, "descr", add_comma=(values))
+            values += self.format_updated_cli_field(after, before, "earlydnsregpolicy", add_comma=(values))
             values += self.format_updated_cli_field(self.obj, before, "arp_table_static_entry", fvalue=self.fvalue_bool, add_comma=(values))
+            values += self.format_updated_cli_field(after, before, "custom_kea_config", fvalue=fvalue_custom_kea_config, add_comma=(values))
         return values
 
     def _log_fields_delete(self):
@@ -270,9 +320,11 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
     ##############################
     # run
     #
-    @staticmethod
-    def get_update_cmds():
-        """build and return php commands to reload the DHCP server"""
+    def get_update_cmds(self):
+        """build and return php commands to reload the DHCP server, and the DNS Resolver when the static mappings it
+        registers early changed, as the Apply button of the web GUI does"""
+        if self.dns_changed:
+            return DHCP_DNS_APPLY_PHP
         return """
             require_once("util.inc");
             require_once("services.inc");
@@ -285,11 +337,25 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
         """make the target pfsense reload"""
         return self.pfsense.phpshell(self.get_update_cmds())
 
+    def _note_dns_change(self, before, after):
+        """with Kea, the DNS Resolver gets the static mappings to register early as host entries"""
+        is_kea, kea, domain = kea_dns_context(self.pfsense)
+        if not is_kea:
+            return
+        server = dict((field, self.root_elt.findtext(field)) for field in ("domain", "earlydnsregpolicy"))
+        if early_dns_entry(kea, server, before, domain) != early_dns_entry(kea, server, after, domain):
+            self.dns_changed = True
+
     def _pre_remove_target_elt(self):
         self.diff["after"] = {}
         if self.target_elt is not None:
             self.diff["before"] = self.pfsense.element_to_dict(self.target_elt)
+            self._note_dns_change(self.diff["before"], None)
 
             self.staticmaps.remove(self.target_elt)
         else:
             self.diff["before"] = {}
+
+    def _run_post(self):
+        if self.params.get("state", "present") == "present" and self.result["changed"]:
+            self._note_dns_change(self.diff["before"], self.diff["after"])
