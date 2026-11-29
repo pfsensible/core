@@ -156,11 +156,19 @@ CRON_JOBS = dict(
 )
 UPLOAD_SCRIPT = "/usr/local/sbin/acbupload.php"
 SCHEDULE_FIELDS = ("minute", "hour", "mday", "month", "wday")
+NUMBER = re.compile(r"[0-9]+")
 
 
 def is_secret(field):
     """the stored passwords (including the gold_* ones of the former package) and the device key"""
     return "password" in field or field == "device_key"
+
+
+def php_equal(stored, wanted):
+    """compare two values of a cron job as PHP's == does: two numbers are compared as numbers ("05" equals "5")"""
+    if isinstance(stored, str) and isinstance(wanted, str) and NUMBER.fullmatch(stored) and NUMBER.fullmatch(wanted):
+        return int(stored) == int(wanted)
+    return stored == wanted
 
 
 class PFSenseAutoConfigBackupModule(PFSenseModuleConfigBase):
@@ -261,7 +269,7 @@ class PFSenseAutoConfigBackupModule(PFSenseModuleConfigBase):
         def number(field):
             # is_numeric() in the PHP: the options only take digits or *
             value = acb.get(field) or ""
-            return value if re.fullmatch(r"[0-9]+", value) else "*"
+            return value if NUMBER.fullmatch(value) else "*"
 
         jobs = dict(backup_job=None)
         if acb.get("frequency") == "cron":
@@ -280,13 +288,20 @@ class PFSenseAutoConfigBackupModule(PFSenseModuleConfigBase):
                 return self.pfsense.element_to_dict(item)
         return None
 
+    @staticmethod
+    def _same_cron_job(stored, wanted):
+        """install_cron_job() keeps a job that is == to the wanted one: the same fields, with values compared as PHP does"""
+        if stored is None or wanted is None:
+            return stored is wanted
+        return set(stored) == set(wanted) and all(php_equal(stored[field], wanted[field]) for field in wanted)
+
     def _copy_and_update_target(self):
         """update the settings, and count a cron job that does not match them as a change: the PHP installs, updates or removes
         it, as the web GUI does on each save"""
         (before, changed) = super(PFSenseAutoConfigBackupModule, self)._copy_and_update_target()
         for name, wanted in self._wanted_cron_jobs(self.diff["after"]).items():
             stored = self._stored_cron_job(CRON_JOBS[name])
-            if stored != wanted:
+            if not self._same_cron_job(stored, wanted):
                 self.cron_jobs[name] = (stored, wanted)
         return (before, changed or bool(self.cron_jobs))
 
