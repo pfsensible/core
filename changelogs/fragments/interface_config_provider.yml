@@ -1,0 +1,5 @@
+bugfixes:
+  - pfsense_interface - on pfSense Plus with the Netgate Nexus controller enabled, pfSense serves its configuration from the
+    controller and leaves ``$config`` unset. The module then found no VLAN, LAGG, bridge, GIF, GRE, QinQ, PPP or OpenVPN port,
+    and failed with "can't be assigned" for an interface on one of them. The ports are now read with ``config_get_path()`` when
+    pfSense has it.
