@@ -1,0 +1,21 @@
+minor_changes:
+  - >-
+    pfsense_dhcp_server - add the ``dnsregpolicy``, ``earlydnsregpolicy`` and ``custom_kea_config`` options of the Kea backend,
+    the ``ddnsdomainprimaryport``, ``ddnsdomainsecondary`` and ``ddnsdomainsecondaryport`` options, and the ``filename32arm``,
+    ``filename64arm`` and ``uefihttpboot`` network boot options. When one is not set, the current setting is left unchanged
+    (https://github.com/pfsensible/core/issues/278).
+  - >-
+    pfsense_dhcp_static - add the ``earlydnsregpolicy`` and ``custom_kea_config`` options of the Kea backend. When one is not
+    set, the current setting is left unchanged (https://github.com/pfsensible/core/issues/278).
+  - >-
+    pfsense_dhcp_server and pfsense_dhcp_static - with the Kea backend, reconfigure the DNS Resolver or Forwarder, as the web
+    GUI does, when a change alters the leases or static mappings it registers.
+breaking_changes:
+  - >-
+    pfsense_dhcp_server and pfsense_dhcp_static - ``numberoptions`` is now a list of options with a ``number``, a ``type`` and a
+    ``value``, stored as the web GUI stores them. It was a string, written as is, which pfSense could not read.
+bugfixes:
+  - >-
+    pfsense_dhcp_server - the ``dhcpinlocaltime`` option wrote a field that pfSense does not read. It is now named
+    ``dhcpleaseinlocaltime``, with ``dhcpinlocaltime`` as an alias, and is set on every DHCP server or removed from all of
+    them, as the web GUI does. The field written by older versions is removed.
