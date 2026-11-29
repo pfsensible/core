@@ -88,6 +88,83 @@ options:
     required: false
     type: int
     version_added: 0.8.0
+  webguiproto:
+    description: >
+      Protocol of the webConfigurator (System > Advanced > Admin Access). With V(https), the webConfigurator uses the certificate set by O(webguicert),
+      and pfSense creates a self-signed one if that certificate is missing or not usable. When the protocol changes, the module restarts the
+      webConfigurator and reloads the filter, as the page does on save, so the anti-lockout rule follows the default port of the new protocol.
+    required: false
+    type: str
+    choices: ['http', 'https']
+    version_added: 0.8.0
+  max_procs:
+    description: >
+      Max Processes (System > Advanced > Admin Access): the number of webConfigurator processes to run, from 1 to 500. More processes allow more users
+      or browsers to use the webConfigurator at the same time. pfSense runs 2 when this setting has never been saved. When it changes, the module
+      restarts the webConfigurator, as the page does on save.
+    required: false
+    type: int
+    version_added: 0.8.0
+  disablehttpredirect:
+    description: >
+      Disable the webConfigurator redirect rule (System > Advanced > Admin Access). When this is not set and the webConfigurator uses HTTPS, it also
+      listens on port 80 to redirect to HTTPS, and the anti-lockout rule includes port 80. When it changes, the module restarts the webConfigurator and
+      reloads the filter, as the page does on save.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  disablehsts:
+    description: >
+      Disable HTTP Strict Transport Security (System > Advanced > Admin Access). When this is not set, the webConfigurator sends the
+      Strict-Transport-Security header over HTTPS, and browsers then use only HTTPS for the firewall name. When it changes, the module restarts the
+      webConfigurator, as the page does on save.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  ocsp_staple:
+    description: >
+      OCSP Must-Staple (System > Advanced > Admin Access): force OCSP stapling in nginx. The certificate must be uploaded as a full chain, or nginx
+      ignores this option. When it changes, the module restarts the webConfigurator, as the page does on save.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  loginautocomplete:
+    description: >
+      WebGUI Login Autocomplete (System > Advanced > Admin Access). When set, browsers may save the webConfigurator login credentials. Some security
+      standards require this to be disabled.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  quietlogin:
+    description: >
+      GUI login messages (System > Advanced > Admin Access). When set, successful logins to the webConfigurator are logged at a lower, non-emergency
+      level. O(consolebell) controls the console bell on its own.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  roaming:
+    description: >
+      Roaming (System > Advanced > Admin Access). When set, a webConfigurator login session stays valid when the IP address of the client changes.
+      pfSense allows roaming when this setting has never been saved.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  noantilockout:
+    description: >
+      Disable the webConfigurator anti-lockout rule (System > Advanced > Admin Access). When this is not set, access to the webConfigurator and to SSH on
+      the LAN interface (the WAN interface on a firewall with a single interface) is always allowed, whatever the firewall rules say. Make sure a
+      firewall rule allows this access before setting it, to avoid a lockout. The module reloads the filter, as the page does on save. The console menu
+      option "Set interface(s) IP address" removes this setting.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  pagenamefirst:
+    description: >
+      Browser tab text (System > Advanced > Admin Access). When set, the browser tab shows the page name first, followed by the host name. Each user can
+      change it in their own settings.
+    required: false
+    type: bool
+    version_added: 0.8.0
   webguicss:
     description: >
         Choose an alternative CSS file (if installed) to change the appearance of the webConfigurator. Custom themes are also supported.
@@ -117,6 +194,22 @@ options:
   shellauth:
     description: Use Authentication Server for Shell Authentication. Default is false.
     type: bool
+  pwhash:
+    description: >
+      Password Hash Algorithm (System > User Manager > Settings): the algorithm pfSense uses for the hashes of the passwords it sets for local users
+      from now on. The existing hashes are kept. pfSense uses V(bcrypt) when this setting has never been saved.
+    required: false
+    type: str
+    choices: ['bcrypt', 'sha512']
+    version_added: 0.8.0
+  auth_refresh_time:
+    description: >
+      Auth Refresh Time (System > User Manager > Settings): the time, in seconds from 0 to 3600, for which the webConfigurator keeps the groups an LDAP
+      or RADIUS server returned for a user. Shorter times mean more queries to the authentication servers. pfSense uses 30 when this setting has never
+      been saved.
+    required: false
+    type: int
+    version_added: 0.8.0
   dashboardcolumns:
     description: Dashboard columns
     required: false
@@ -224,6 +317,41 @@ options:
     description: >
       Console Bell (System > Advanced > Notifications). When set, emergency console messages, such as from a GUI login, trigger a bell in connected consoles
       including serial terminals. pfSense rings the bell when this setting has never been saved.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  enableserial:
+    description: >
+      Serial Terminal (System > Advanced > Admin Access). When set, the first serial port is a console too, at the speed of O(serialspeed), and the
+      console output and messages also go to it. On hardware that forces the serial console, pfSense uses it whatever this setting says.
+      When it changes, the module runs console_configure(), as the page does on save. It writes the boot loader settings, which take effect at the
+      next boot, and the terminal settings in C(/etc/ttys). init reloads these at once and restarts the console logins whose settings changed, which
+      ends an open session on them.
+    required: false
+    type: bool
+    version_added: 0.8.0
+  serialspeed:
+    description: >
+      Serial Speed of the serial console (System > Advanced > Admin Access). pfSense uses 115200 when this setting has never been saved. When it
+      changes, the module runs console_configure(), as the page does on save. The new speed takes effect at the next boot.
+    required: false
+    type: int
+    choices: [115200, 57600, 38400, 19200, 14400, 9600]
+    version_added: 0.8.0
+  primaryconsole:
+    description: >
+      Primary Console (System > Advanced > Admin Access), used when O(enableserial) is set: the console that shows the boot script output. All
+      consoles show the boot messages, the console messages and the console menu. When this setting has never been saved, the web page shows the
+      console the system booted with, but the boot loader settings that pfSense writes make the serial console the primary one. When it changes, the
+      module runs console_configure(), as the page does on save. The change takes effect at the next boot.
+    required: false
+    type: str
+    choices: ['serial', 'video']
+    version_added: 0.8.0
+  disableconsolemenu:
+    description: >
+      Console menu (System > Advanced > Admin Access). When set, the console menu asks for a password. When it changes, the module runs
+      console_configure(), as the page does on save. init then restarts the console logins at once, which ends an open console session.
     required: false
     type: bool
     version_added: 0.8.0
@@ -454,6 +582,22 @@ SETUP_ARGUMENT_SPEC = dict(
     maximumfrags=dict(required=False, type="int"),
     aliasesresolveinterval=dict(required=False, type="int"),
     reflectiontimeout=dict(required=False, type="int"),
+    webguiproto=dict(required=False, type="str", choices=["http", "https"]),
+    max_procs=dict(required=False, type="int"),
+    disablehttpredirect=dict(required=False, type="bool"),
+    disablehsts=dict(required=False, type="bool"),
+    ocsp_staple=dict(required=False, type="bool"),
+    loginautocomplete=dict(required=False, type="bool"),
+    quietlogin=dict(required=False, type="bool"),
+    roaming=dict(required=False, type="bool"),
+    noantilockout=dict(required=False, type="bool"),
+    pagenamefirst=dict(required=False, type="bool"),
+    enableserial=dict(required=False, type="bool"),
+    serialspeed=dict(required=False, type="int", choices=[115200, 57600, 38400, 19200, 14400, 9600]),
+    primaryconsole=dict(required=False, type="str", choices=["serial", "video"]),
+    disableconsolemenu=dict(required=False, type="bool"),
+    pwhash=dict(required=False, type="str", choices=["bcrypt", "sha512"]),
+    auth_refresh_time=dict(required=False, type="int"),
 )
 
 
@@ -566,6 +710,7 @@ SETUP_ARG_ROUTE = dict(
 # Booleans that map to different values
 SETUP_BOOL_VALUES = dict(
     consolebell=("disabled", "enabled"),
+    roaming=("disabled", "enabled"),
     webguifixedmenu=(None, "fixed"),
 )
 
@@ -614,20 +759,37 @@ GENERAL_SETUP_PARAMS = (
 
 # The options of the pages that do not reload the filter on save: System > Advanced > Notifications and
 # System > User Manager > Settings. The other pages do.
-NO_FILTER_RELOAD_PARAMS = ("consolebell", "session_timeout", "authmode", "shellauth")
+NO_FILTER_RELOAD_PARAMS = ("consolebell", "session_timeout", "authmode", "shellauth", "pwhash", "auth_refresh_time")
+
+# The Admin Access options for which the page restarts the webConfigurator on save, besides the certificate and the port
+WEBGUI_RESTART_PARAMS = ("webguiproto", "max_procs", "disablehttpredirect", "disablehsts", "ocsp_staple")
+
+# The Admin Access options that console_configure() reads
+CONSOLE_PARAMS = ("enableserial", "serialspeed", "primaryconsole", "disableconsolemenu")
 
 SETUP_MAP_PARAM = [
     ("althostnames", "webgui/althostnames"),
+    ("auth_refresh_time", "webgui/auth_refresh_time"),
     ("authmode", "webgui/authmode"),
     ("dashboardavailablewidgetspanel", "webgui/dashboardavailablewidgetspanel"),
     ("dashboardcolumns", "webgui/dashboardcolumns"),
     ("disablealiaspopupdetail", "webgui/disablealiaspopupdetail"),
+    ("disablehsts", "webgui/disablehsts"),
+    ("disablehttpredirect", "webgui/disablehttpredirect"),
     ("interfacessort", "webgui/interfacessort"),
+    ("loginautocomplete", "webgui/loginautocomplete"),
     ("logincss", "webgui/logincss"),
     ("loginshowhost", "webgui/loginshowhost"),
+    ("max_procs", "webgui/max_procs"),
+    ("noantilockout", "webgui/noantilockout"),
     ("nodnsrebindcheck", "webgui/nodnsrebindcheck"),
     ("nohttpreferercheck", "webgui/nohttpreferercheck"),
+    ("ocsp_staple", "webgui/ocsp-staple"),
+    ("pagenamefirst", "webgui/pagenamefirst"),
+    ("pwhash", "webgui/pwhash"),
+    ("quietlogin", "webgui/quietlogin"),
     ("requirestatefilter", "webgui/requirestatefilter"),
+    ("roaming", "webgui/roaming"),
     ("roworderdragging", "webgui/roworderdragging"),
     ("session_timeout", "webgui/session_timeout"),
     ("shellauth", "webgui/shellauth"),
@@ -640,6 +802,7 @@ SETUP_MAP_PARAM = [
     ("webguihostnamemenu", "webgui/webguihostnamemenu"),
     ("webguileftcolumnhyper", "webgui/webguileftcolumnhyper"),
     ("webguiport", "webgui/port"),
+    ("webguiproto", "webgui/protocol"),
 ]
 
 
@@ -727,9 +890,10 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
         """return a dict from module params"""
         obj = super(PFSenseSetupModule, self)._params_to_obj()
         webgui = obj.get("webgui") or {}
-        # Mapped WebGUI flags are stored by presence. Drop disabled flags from the copied configuration.
+        # Mapped WebGUI flags are stored by presence. Drop disabled flags from the copied configuration, but keep the ones
+        # stored with a value for false, such as roaming.
         for param, path in SETUP_MAP_PARAM:
-            if self.params.get(param) is False:
+            if self.params.get(param) is False and SETUP_BOOL_VALUES.get(param, (None,))[0] is None:
                 webgui.pop(path.rsplit("/", 1)[-1], None)
         # As the web GUI does, no value removes the setting
         if self.params.get("althostnames") == []:
@@ -771,6 +935,12 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
         # The web form takes a number from 1 to 65535 (min 1, max 65535)
         if params.get("webguiport") is not None and not 0 <= params["webguiport"] <= 65535:
             self.module.fail_json(msg="webguiport must be 0 (pfSense's default port) or a port number from 1 to 65535.")
+
+        # The ranges the pages accept
+        if params.get("max_procs") is not None and not 1 <= params["max_procs"] <= 500:
+            self.module.fail_json(msg="max_procs must be a number from 1 to 500.")
+        if params.get("auth_refresh_time") is not None and not 0 <= params["auth_refresh_time"] <= 3600:
+            self.module.fail_json(msg="auth_refresh_time must be a number of seconds from 0 to 3600.")
 
         # The web form takes a multiple of 10, 10 or more (min 10, step 10)
         for param in SSHGUARD_VALUES:
@@ -971,6 +1141,9 @@ $retval |= system_ntp_configure();
         # What System > Advanced > Admin Access does when a login protection setting changes
         if changed.intersection(SSHGUARD_PARAMS):
             cmd += "system_sshguard_stop();$retval |= system_syslogd_start(true);\n"
+        # Admin Access writes the boot loader settings and /etc/ttys, then makes init reload them
+        if changed.intersection(CONSOLE_PARAMS):
+            cmd += "console_configure();\n"
         # Admin Access restarts the DNS server for the DNS rebinding check. The General Setup steps above restart it already.
         if "nodnsrebindcheck" in changed and not general_setup:
             cmd += "if (config_path_enabled('dnsmasq')) {\n    services_dnsmasq_configure();\n} elseif (config_path_enabled('unbound')) {\n"
@@ -989,9 +1162,14 @@ $retval |= system_ntp_configure();
 
         webgui = self.obj.get("webgui") or {}
         before_webgui = self.diff["before"].get("webgui") or {}
-        # What System > Advanced > Admin Access does when the certificate or the port changes. pfSense reads an empty port
-        # as the default one. The filter reload above moves the anti-lockout rule to the new port.
-        if webgui.get("ssl-certref") != before_webgui.get("ssl-certref") or (webgui.get("port") or None) != (before_webgui.get("port") or None):
+        # What System > Advanced > Admin Access does when the certificate, the port, the protocol, the number of processes,
+        # the HTTP redirect, HSTS or OCSP stapling changes. pfSense reads an empty port as the default one. The filter reload
+        # above moves the anti-lockout rule to the new port.
+        if (
+            webgui.get("ssl-certref") != before_webgui.get("ssl-certref")
+            or (webgui.get("port") or None) != (before_webgui.get("port") or None)
+            or changed.intersection(WEBGUI_RESTART_PARAMS)
+        ):
             cmd += "restart_GUI();\n"
 
         # Nothing to apply, as for a session timeout: the web GUI reads it on each request
@@ -1070,6 +1248,23 @@ $retval |= system_ntp_configure();
         values += self.format_updated_cli_field(self.obj, self.diff["before"], "aliasesresolveinterval", add_comma=(values), log_none=True)
         values += self.format_updated_cli_field(self.obj, self.diff["before"], "reflectiontimeout", add_comma=(values), log_none=True)
         values += self.format_updated_cli_field(self.obj, self.diff["before"], "ipsec_mb", fvalue=self.fvalue_bool, add_comma=(values), log_none=False)
+
+        values += self.format_updated_cli_field(webgui, bwebgui, "protocol", fname="webguiproto", add_comma=(values), log_none=False)
+        values += self.format_updated_cli_field(webgui, bwebgui, "max_procs", add_comma=(values), log_none=False)
+        for field in ("disablehttpredirect", "disablehsts", "ocsp-staple", "loginautocomplete", "quietlogin"):
+            fname = field.replace("-", "_")
+            values += self.format_updated_cli_field(webgui, bwebgui, field, fname=fname, fvalue=self.fvalue_bool, add_comma=(values), log_none=False)
+        values += self.format_updated_cli_field(webgui, bwebgui, "roaming", add_comma=(values), log_none=False)
+        for field in ("noantilockout", "pagenamefirst"):
+            values += self.format_updated_cli_field(webgui, bwebgui, field, fvalue=self.fvalue_bool, add_comma=(values), log_none=False)
+        values += self.format_updated_cli_field(self.obj, self.diff["before"], "enableserial", fvalue=self.fvalue_bool, add_comma=(values), log_none=False)
+        values += self.format_updated_cli_field(self.obj, self.diff["before"], "serialspeed", add_comma=(values), log_none=False)
+        values += self.format_updated_cli_field(self.obj, self.diff["before"], "primaryconsole", add_comma=(values), log_none=False)
+        values += self.format_updated_cli_field(
+            self.obj, self.diff["before"], "disableconsolemenu", fvalue=self.fvalue_bool, add_comma=(values), log_none=False
+        )
+        values += self.format_updated_cli_field(webgui, bwebgui, "pwhash", add_comma=(values), log_none=False)
+        values += self.format_updated_cli_field(webgui, bwebgui, "auth_refresh_time", add_comma=(values), log_none=False)
 
         return values
 
