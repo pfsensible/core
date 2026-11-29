@@ -26,7 +26,9 @@ options:
     required: true
     type: str
   method:
-    description: The type of Certificate Authority to create
+    description:
+      - The type of Certificate Authority to create.
+      - Use the pfSense web GUI to create an intermediate CA with a signing CA.
     default: existing
     choices: [ "internal", "existing", "intermediate" ]
     type: str
@@ -82,18 +84,8 @@ options:
     choices: [ "RSA", "ECDSA" ]
     type: str
   ecname:
-    description: The Elliptic Curve Name to use when generating a new ECDSA key.
+    description: The elliptic curve name for a new ECDSA key. Use a curve supported by the target pfSense installation.
     default: 'prime256v1'
-    choices: ['secp112r1', 'secp112r2', 'secp128r1', 'secp128r2', 'secp160k1', 'secp160r1', 'secp160r2', 'secp192k1', 'secp224k1', 'secp224r1',
-        'secp256k1', 'secp384r1', 'secp521r1', 'prime192v1', 'prime192v2', 'prime192v3', 'prime239v1', 'prime239v2', 'prime239v3', 'prime256v1',
-        'sect113r1', 'sect113r2', 'sect131r1', 'sect131r2', 'sect163k1', 'sect163r1', 'sect163r2', 'sect193r1', 'sect193r2', 'sect233k1', 'sect233r1',
-        'sect239k1', 'sect283k1', 'sect283r1', 'sect409k1', 'sect409r1', 'sect571k1', 'sect571r1', 'c2pnb163v1', 'c2pnb163v2', 'c2pnb163v3', 'c2pnb176v1',
-        'c2tnb191v1', 'c2tnb191v2', 'c2tnb191v3', 'c2pnb208w1', 'c2tnb239v1', 'c2tnb239v2', 'c2tnb239v3', 'c2pnb272w1', 'c2pnb304w1', 'c2tnb359v1',
-        'c2pnb368w1', 'c2tnb431r1', 'wap-wsg-idm-ecid-wtls1', 'wap-wsg-idm-ecid-wtls3', 'wap-wsg-idm-ecid-wtls4', 'wap-wsg-idm-ecid-wtls5',
-        'wap-wsg-idm-ecid-wtls6', 'wap-wsg-idm-ecid-wtls7', 'wap-wsg-idm-ecid-wtls8', 'wap-wsg-idm-ecid-wtls9', 'wap-wsg-idm-ecid-wtls10',
-        'wap-wsg-idm-ecid-wtls11', 'wap-wsg-idm-ecid-wtls12', 'Oakley-EC2N-3', 'Oakley-EC2N-4', 'brainpoolP160r1', 'brainpoolP160t1', 'brainpoolP192r1',
-        'brainpoolP192t1', 'brainpoolP224r1', 'brainpoolP224t1', 'brainpoolP256r1', 'brainpoolP256t1', 'brainpoolP320r1', 'brainpoolP320t1',
-        'brainpoolP384r1', 'brainpoolP384t1', 'brainpoolP512r1', 'brainpoolP512t1', 'SM2']
     type: str
   keylen:
     description: The length to use when generating a new RSA key, in bits
@@ -106,7 +98,7 @@ options:
     choices: [ "sha1", "sha224", "sha256", "sha384", "sha512" ]
     type: str
   lifetime:
-    description: The lifetime in days for the internal Certificate Authority certificate.  Between 1 and 12000.
+    description: The lifetime in days for the internal CA certificate. Use at least one day and stay within the target pfSense limit.
     default: 3650
     type: int
   dn_commonname:
@@ -134,7 +126,9 @@ options:
     default: ''
     type: str
   serial:
-    description: Number to be used as a sequential serial number for the next certificate to be signed by this CA.
+    description:
+      - Number to be used as a sequential serial number for the next certificate to be signed by this CA.
+      - Zero selects the initial serial value used by pfSense for an imported CA.
     type: int
     version_added: 0.5.0
 """
@@ -163,6 +157,7 @@ RETURN = """
 """
 
 import base64
+import json
 import re
 
 from ansible.module_utils.basic import AnsibleModule
@@ -180,94 +175,7 @@ PFSENSE_CA_ARGUMENT_SPEC = dict(
     crlrefid=dict(default=None, type="str"),
     key=dict(type="str", no_log=True),
     keytype=dict(type="str", default="RSA", choices=["RSA", "ECDSA"]),
-    ecname=dict(
-        type="str",
-        default="prime256v1",
-        choices=[
-            "secp112r1",
-            "secp112r2",
-            "secp128r1",
-            "secp128r2",
-            "secp160k1",
-            "secp160r1",
-            "secp160r2",
-            "secp192k1",
-            "secp224k1",
-            "secp224r1",
-            "secp256k1",
-            "secp384r1",
-            "secp521r1",
-            "prime192v1",
-            "prime192v2",
-            "prime192v3",
-            "prime239v1",
-            "prime239v2",
-            "prime239v3",
-            "prime256v1",
-            "sect113r1",
-            "sect113r2",
-            "sect131r1",
-            "sect131r2",
-            "sect163k1",
-            "sect163r1",
-            "sect163r2",
-            "sect193r1",
-            "sect193r2",
-            "sect233k1",
-            "sect233r1",
-            "sect239k1",
-            "sect283k1",
-            "sect283r1",
-            "sect409k1",
-            "sect409r1",
-            "sect571k1",
-            "sect571r1",
-            "c2pnb163v1",
-            "c2pnb163v2",
-            "c2pnb163v3",
-            "c2pnb176v1",
-            "c2tnb191v1",
-            "c2tnb191v2",
-            "c2tnb191v3",
-            "c2pnb208w1",
-            "c2tnb239v1",
-            "c2tnb239v2",
-            "c2tnb239v3",
-            "c2pnb272w1",
-            "c2pnb304w1",
-            "c2tnb359v1",
-            "c2pnb368w1",
-            "c2tnb431r1",
-            "wap-wsg-idm-ecid-wtls1",
-            "wap-wsg-idm-ecid-wtls3",
-            "wap-wsg-idm-ecid-wtls4",
-            "wap-wsg-idm-ecid-wtls5",
-            "wap-wsg-idm-ecid-wtls6",
-            "wap-wsg-idm-ecid-wtls7",
-            "wap-wsg-idm-ecid-wtls8",
-            "wap-wsg-idm-ecid-wtls9",
-            "wap-wsg-idm-ecid-wtls10",
-            "wap-wsg-idm-ecid-wtls11",
-            "wap-wsg-idm-ecid-wtls12",
-            "Oakley-EC2N-3",
-            "Oakley-EC2N-4",
-            "brainpoolP160r1",
-            "brainpoolP160t1",
-            "brainpoolP192r1",
-            "brainpoolP192t1",
-            "brainpoolP224r1",
-            "brainpoolP224t1",
-            "brainpoolP256r1",
-            "brainpoolP256t1",
-            "brainpoolP320r1",
-            "brainpoolP320t1",
-            "brainpoolP384r1",
-            "brainpoolP384t1",
-            "brainpoolP512r1",
-            "brainpoolP512t1",
-            "SM2",
-        ],
-    ),
+    ecname=dict(type="str", default="prime256v1"),
     keylen=dict(type="str", default="2048", choices=["1024", "2048", "3072", "4096", "6144", "7680", "8192", "15360", "16384"]),
     digest_alg=dict(type="str", default="sha256", choices=["sha1", "sha224", "sha256", "sha384", "sha512"]),
     lifetime=dict(default=3650, type="int"),
@@ -293,6 +201,30 @@ CA_BOOL_VALUES = dict(
     trust=("disabled", "enabled"),
 )
 
+CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+DN_CHARACTERS = re.compile(r"[^a-zA-Z0-9 '/~`!@#$%\^&*()_\-+={}[\]|;:\"<>,.?\\]")
+CA_IMPORT_VALIDATION_PHP = """
+require_once("certs.inc");
+$input = json_decode(stream_get_contents(STDIN), true);
+$certificate = base64_decode($input['certificate'], true);
+if (@openssl_x509_read($certificate) === false) {
+    exit(10);
+}
+if ($input['key'] !== null) {
+    $key = @openssl_pkey_get_private(base64_decode($input['key'], true), '');
+    if ($key === false) {
+        exit(11);
+    }
+    if (!@openssl_x509_check_private_key($certificate, $key)) {
+        exit(12);
+    }
+}
+$purpose = @cert_get_purpose($certificate, false);
+if ($purpose['ca'] !== 'Yes') {
+    exit(13);
+}
+"""
+
 
 class PFSenseCAModule(PFSenseModuleBase):
     """module managing pfsense certificate authorities"""
@@ -310,66 +242,95 @@ class PFSenseCAModule(PFSenseModuleBase):
         self.refresh_crls = False
         self.crl = None
 
-        cmd = 'require_once("certs.inc");$max_lifetime = cert_get_max_lifetime();echo json_encode($max_lifetime);'
-        self.max_lifetime = int(self.pfsense.php(cmd))
-
     ##############################
     # params processing
     #
     def _validate_params(self):
-        """do some extra checks on input parameters"""
         params = self.params
-
         if params["state"] == "absent":
             return
 
-        if re.search(r"[\?\>\<\&\/\\\"\']", params["name"]):
-            self.module.fail_json(msg="name contains invalid characters")
-        pattern = re.compile(r"[^a-zA-Z0-9 '/~`!@#$%\^&*()_\-+={}[\]|;:\"<>,.?\\]")
-        for param in ["dn_commonname", "dn_state", "dn_city", "dn_organization", "dn_organizationalunit"]:
-            if re.search(pattern, self.params[param]):
+        for param, value in params.items():
+            if isinstance(value, str) and CONTROL_CHARACTERS.search(value):
                 self.module.fail_json(msg=f"{param} contains invalid characters")
+        if not params["name"]:
+            self.module.fail_json(msg="name is required")
+        if re.search(r"""[?><&/\\"']""", params["name"]):
+            self.module.fail_json(msg="name contains invalid characters")
 
-        if params["lifetime"] > self.max_lifetime:
-            self.module.fail_json(msg=f"Lifetime is longer than the maximum allowed value ({self.max_lifetime})")
+        if params["method"] == "intermediate":
+            self.module.fail_json(msg="Use the pfSense web GUI to create an intermediate CA with a signing CA.")
+
+        serial = params["serial"]
+        if serial is not None:
+            if serial < 0:
+                self.module.fail_json(msg="serial must be non-negative")
+            if serial and not self.pfsense.php(f'require_once("certs.inc");echo json_encode(cert_validate_serial("{serial}"));'):
+                self.module.fail_json(msg="serial must be a valid pfSense certificate serial number")
 
         if params["method"] == "existing":
-            if params["certificate"] is None:
-                self.module.fail_json(msg='Missing required argument "certificate"')
+            self._validate_import()
+        else:
+            self._validate_internal_ca()
 
-            # TODO - Make sure certificate purpose includes CA
-            cert = params["certificate"]
-            if re.match("LS0", cert):
-                cert = base64.b64decode(cert.encode()).decode()
-            lines = cert.splitlines()
-            if lines[0] == "-----BEGIN CERTIFICATE-----" and lines[-1] == "-----END CERTIFICATE-----":
-                params["certificate"] = base64.b64encode(cert.encode()).decode()
-            else:
-                self.module.fail_json(msg="Could not recognize certificate format: %s" % (cert))
+    def _validate_internal_ca(self):
+        params = self.params
+        if not params["dn_commonname"]:
+            self.module.fail_json(msg="dn_commonname is required for an internal CA")
+        for param in ("dn_commonname", "dn_state", "dn_city", "dn_organization", "dn_organizationalunit"):
+            if DN_CHARACTERS.search(params[param]):
+                self.module.fail_json(msg=f"{param} contains invalid characters")
 
-            if params["crl"] is not None:
-                crl = params["crl"]
-                if re.match("LS0", crl):
-                    crl = base64.b64decode(crl.encode()).decode()
-                lines = crl.splitlines()
-                if lines[0] == "-----BEGIN X509 CRL-----" and lines[-1] == "-----END X509 CRL-----":
-                    params["crl"] = base64.b64encode(crl.encode()).decode()
-                else:
-                    self.module.fail_json(msg="Could not recognize CRL format: %s" % (crl))
+        if params["lifetime"] < 1:
+            self.module.fail_json(msg="lifetime must be at least 1 day")
+        generation_options = self.pfsense.php(
+            'require_once("certs.inc");echo json_encode(array(cert_get_max_lifetime(), array_keys(cert_build_curve_list())));'
+        )
+        max_lifetime, curves = generation_options
+        if params["lifetime"] > max_lifetime:
+            self.module.fail_json(msg=f"Lifetime is longer than the maximum allowed value ({max_lifetime})")
+        if params["ecname"] not in curves:
+            self.module.fail_json(msg=f"{params['ecname']} is not an elliptic curve supported by pfSense")
 
-            if params["key"] is not None:
-                ca_key = params["key"]
-                if re.match("LS0", ca_key):
-                    ca_key = base64.b64decode(ca_key.encode()).decode()
-                lines = ca_key.splitlines()
-                if lines[0] == "-----BEGIN PRIVATE KEY-----" and lines[-1] == "-----END PRIVATE KEY-----":
-                    params["key"] = base64.b64encode(ca_key.encode()).decode()
-                else:
-                    self.module.fail_json(msg="Could not recognize CA key format: %s" % (ca_key))
+    def _normalize_pem(self, param, labels):
+        pem = self.params[param]
+        invalid_format = f"Could not recognize {param} format. Supply PEM or base64-encoded PEM."
+        if not pem.lstrip().startswith("-----BEGIN "):
+            try:
+                pem = base64.b64decode("".join(pem.split()), validate=True).decode("utf-8")
+            except ValueError:
+                self.module.fail_json(msg=invalid_format)
+        if CONTROL_CHARACTERS.search(pem):
+            self.module.fail_json(msg=f"{param} contains invalid characters")
+        if param == "key" and "ENCRYPTED" in pem:
+            self.module.fail_json(msg="Encrypted private keys are not yet supported.")
+        lines = pem.strip().splitlines()
+        if len(lines) < 3 or not any(lines[0] == f"-----BEGIN {label}-----" and lines[-1] == f"-----END {label}-----" for label in labels):
+            self.module.fail_json(msg=invalid_format)
+        self.params[param] = base64.b64encode(pem.encode("utf-8")).decode("ascii")
 
-        if params["serial"] is not None:
-            if int(params["serial"]) < 1:
-                self.module.fail_json(msg="serial must be greater than 0")
+    def _validate_import(self):
+        params = self.params
+        if not params["certificate"]:
+            self.module.fail_json(msg='Missing required argument "certificate"')
+        self._normalize_pem("certificate", ("CERTIFICATE",))
+        if params["crl"] is not None:
+            self._normalize_pem("crl", ("X509 CRL",))
+        if params["key"]:
+            self._normalize_pem("key", ("PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY", "DSA PRIVATE KEY"))
+        else:
+            params["key"] = None
+
+        material = json.dumps({"certificate": params["certificate"], "key": params["key"]})
+        rc, unused_stdout, unused_stderr = self.module.run_command(["/usr/local/bin/php", "-r", CA_IMPORT_VALIDATION_PHP], data=material)
+        if rc:
+            message = {
+                10: "This certificate does not appear to be valid.",
+                11: "The submitted private key does not appear to be valid.",
+                12: "The submitted private key does not match the submitted certificate data.",
+                13: "The submitted certificate does not appear to be a Certificate Authority.",
+            }.get(rc, "Unable to validate CA import data with pfSense.")
+            self.module.fail_json(msg=message)
 
     def _params_to_obj(self):
         """return a dict from module params"""
@@ -489,24 +450,27 @@ class PFSenseCAModule(PFSenseModuleBase):
     ##############################
     # run
     #
+    def _run_post(self):
+        for snapshot in self.diff.values():
+            if snapshot.get("prv"):
+                snapshot["prv"] = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+
     def _update(self):
         (dummy, stdout, stderr) = ("", "", "")
         if self.params["state"] == "present":
             if self.params["method"] == "existing":
                 # ca_import will base64 encode the cert + key and will fix 'caref' for CAs that reference each other
                 # $ca needs to be an existing reference (particularly 'refid' must be set) before calling ca_import
-                # key and serial are optional arguments. TODO - handle key and serial
                 (dummy, stdout, stderr) = self.pfsense.phpshell(
                     """
+                    require_once("certs.inc");
                     $caent =& lookup_ca('{refid}');
                     $ca =& $caent['item'];
-                    ca_import($ca, '{cert}');
+                    ca_import($ca, base64_decode($ca['crt']), base64_decode($ca['prv'] ?? ''), $ca['serial'] ?? '');
                     config_set_path("ca/{{$caent['idx']}}", $ca);
                     write_config('Update CA reference');
                     ca_setup_trust_store();
-                    cert_restart_services(ca_get_all_services('{refid}'));""".format(
-                        refid=self.target_elt.find("refid").text, cert=base64.b64decode(self.target_elt.find("crt").text.encode()).decode()
-                    )
+                    cert_restart_services(ca_get_all_services('{refid}'));""".format(refid=self.target_elt.find("refid").text)
                 )
                 if self.refresh_crls:
                     (dummy, crl_stdout, crl_stderr) = self.pfsense.phpshell("""
@@ -518,35 +482,27 @@ class PFSenseCAModule(PFSenseModuleBase):
                     stderr += crl_stderr
 
             if self.params["method"] == "internal":
-                # Create an internal CA
+                dn = {"commonName": self.params["dn_commonname"]}
+                for param, field in (
+                    ("dn_country", "countryName"),
+                    ("dn_state", "stateOrProvinceName"),
+                    ("dn_city", "localityName"),
+                    ("dn_organization", "organizationName"),
+                    ("dn_organizationalunit", "organizationalUnitName"),
+                ):
+                    if self.params[param]:
+                        dn[field] = self.params[param]
+                options = {param: self.params[param] for param in ("keylen", "lifetime", "digest_alg", "keytype", "ecname")}
+                options["dn"] = dn
+                encoded = base64.b64encode(json.dumps(options).encode("utf-8")).decode("ascii")
                 (dummy, stdout, stderr) = self.pfsense.phpshell(
                     """
                     $caent =& lookup_ca('{refid}');
                     $ca =& $caent['item'];
 
-                    $dn = array('commonName' => '{dn_commonname}');
-                    $pconfig = array( 'dn_country'            => '{dn_country}',
-                                      'dn_state'              => '{dn_state}',
-                                      'dn_city'               => '{dn_city}',
-                                      'dn_organization'       => '{dn_organization}',
-                                      'dn_organizationalunit' => '{dn_organizationalunit}' );
-                    if (!empty($pconfig['dn_country'])) {{
-                        $dn['countryName'] = $pconfig['dn_country'];
-                    }}
-                    if (!empty($pconfig['dn_state'])) {{
-                        $dn['stateOrProvinceName'] = $pconfig['dn_state'];
-                    }}
-                    if (!empty($pconfig['dn_city'])) {{
-                        $dn['localityName'] = $pconfig['dn_city'];
-                    }}
-                    if (!empty($pconfig['dn_organization'])) {{
-                        $dn['organizationName'] = $pconfig['dn_organization'];
-                    }}
-                    if (!empty($pconfig['dn_organizationalunit'])) {{
-                        $dn['organizationalUnitName'] = $pconfig['dn_organizationalunit'];
-                    }}
-                    print_r($dn);
-                    if (!ca_create($ca, '{keylen}', '{lifetime}', $dn, '{digest_alg}', '{keytype}', '{ecname}')) {{
+                    $options = json_decode(base64_decode('{encoded}'), true);
+                    if (!ca_create($ca, $options['keylen'], $options['lifetime'], $options['dn'],
+                                   $options['digest_alg'], $options['keytype'], $options['ecname'])) {{
                         print("ca_create failed");
                         $input_errors = array();
                         while ($ssl_err = openssl_error_string()) {{
@@ -561,17 +517,7 @@ class PFSenseCAModule(PFSenseModuleBase):
                     write_config($savemsg);
                     ca_setup_trust_store();""".format(
                         refid=self.target_elt.find("refid").text,
-                        dn_commonname=self.params["dn_commonname"],
-                        dn_country=self.params["dn_country"],
-                        dn_state=self.params["dn_state"],
-                        dn_city=self.params["dn_city"],
-                        dn_organization=self.params["dn_organization"],
-                        dn_organizationalunit=self.params["dn_organizationalunit"],
-                        keylen=self.params["keylen"],
-                        lifetime=self.params["lifetime"],
-                        keytype=self.params["keytype"],
-                        digest_alg=self.params["digest_alg"],
-                        ecname=self.params["ecname"],
+                        encoded=encoded,
                     )
                 )
 
