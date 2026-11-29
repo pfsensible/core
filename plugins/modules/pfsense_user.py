@@ -39,6 +39,8 @@ options:
     description:
     - UID of the user.
     - Will use next available UID if not specified.
+    - When the UID given is equal to or above the next available UID, the next available UID moves to the UID given plus one, so that
+      System > User Manager does not give the same UID to the next user it creates.
     type: str
   groups:
     description: Groups of the user.
@@ -214,6 +216,12 @@ class PFSenseUserModule(PFSenseModuleBase):
         nextuid_elt.text = str(int(nextuid) + 1)
         return nextuid
 
+    def _keep_nextuid_above(self, uid):
+        """keep nextuid above a uid given to the module, as System > User Manager gives nextuid to the next user it creates"""
+        nextuid_elt = self.root_elt.find("nextuid")
+        if nextuid_elt is not None and uid.isdigit() and str(nextuid_elt.text).isdigit() and int(uid) >= int(nextuid_elt.text):
+            nextuid_elt.text = str(int(uid) + 1)
+
     def _format_diff_priv(self, priv):
         if isinstance(priv, str):
             return [priv]
@@ -227,6 +235,8 @@ class PFSenseUserModule(PFSenseModuleBase):
             self.module.fail_json(msg="Password is required when adding a user")
         if "uid" not in obj:
             obj["uid"] = self._nextuid()
+        else:
+            self._keep_nextuid_above(obj["uid"])
 
         self.diff["after"] = obj
         self.pfsense.copy_dict_to_element(self.obj, self.target_elt)
@@ -249,6 +259,8 @@ class PFSenseUserModule(PFSenseModuleBase):
             changed = True
         if self._update_groups():
             changed = True
+        if "uid" in self.obj and self.obj["uid"] != before.get("uid"):
+            self._keep_nextuid_above(self.obj["uid"])
 
         return (before, changed)
 

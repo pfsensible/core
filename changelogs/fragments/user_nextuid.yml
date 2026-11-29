@@ -1,0 +1,5 @@
+bugfixes:
+  - pfsense_user - a user created with a given uid, or given a new uid, left the next available uid unchanged. When the uid was equal to or
+    above it, System > User Manager later gave the same uid to a user it created, and that user shared the groups and privileges of the
+    first one. The next available uid now moves to the given uid plus one when needed, as it does when pfSense creates a user. It is never
+    lowered.
