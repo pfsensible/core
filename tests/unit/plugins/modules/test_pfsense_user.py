@@ -367,3 +367,50 @@ class TestPFSenseUserModule(TestPFSenseModule):
         """test deletion of an inexistent user"""
         obj = dict(name="nouser")
         self.do_module_test(obj, state="absent", changed=False)
+
+    ##############
+    # nextuid
+    #
+    def assert_nextuid(self, nextuid):
+        """check system/nextuid in the written config"""
+        self.assert_xml_elt_equal(self.xml_result, "system/nextuid", nextuid)
+
+    def test_user_create_uid_above_nextuid(self):
+        """test that creating a user with a uid above nextuid moves nextuid past it"""
+        obj = dict(name="user1", descr="User One", uid="2005", password=TESTDEL_HASH)
+        self.do_module_test(obj, command="create user 'user1', descr='User One', uid='2005'")
+        self.assert_nextuid("2006")
+
+    def test_user_create_uid_equal_to_nextuid(self):
+        """test that creating a user with a uid equal to nextuid moves nextuid past it"""
+        obj = dict(name="user1", descr="User One", uid="2001", password=TESTDEL_HASH)
+        self.do_module_test(obj, command="create user 'user1', descr='User One', uid='2001'")
+        self.assert_nextuid("2002")
+
+    def test_user_create_uid_below_nextuid(self):
+        """test that creating a user with a uid below nextuid leaves nextuid unchanged"""
+        obj = dict(name="user1", descr="User One", uid="1500", password=TESTDEL_HASH)
+        self.do_module_test(obj, command="create user 'user1', descr='User One', uid='1500'")
+        self.assert_nextuid("2001")
+
+    def test_user_create_without_uid_takes_nextuid(self):
+        """test that creating a user without uid still takes nextuid and increments it"""
+        obj = dict(name="user1", descr="User One", password=TESTDEL_HASH)
+        self.do_module_test(obj, command="create user 'user1', descr='User One', uid='2001'")
+        self.assert_nextuid("2002")
+
+    def test_user_update_uid_above_nextuid(self):
+        """test that changing the uid of a user to a value above nextuid moves nextuid past it"""
+        obj = dict(name="testdel", descr="Delete Me", uid="2010", password=TESTDEL_HASH, priv=["page-dashboard-all"])
+        self.do_module_test(obj, command="update user 'testdel' set uid='2010'")
+        self.assert_nextuid("2011")
+
+    def test_user_create_uid_above_nextuid_check_mode(self):
+        """test that check mode reports the creation and writes neither the user nor nextuid"""
+        with set_module_args(dict(name="user1", descr="User One", uid="2005", password=TESTDEL_HASH, _ansible_check_mode=True)):
+            result = self.execute_module(changed=True, commands=["create user 'user1', descr='User One', uid='2005'"])
+        self.assertEqual(result["diff"]["after"]["uid"], "2005")
+        self.assertFalse(self.load_xml_result())
+        config = ET.parse(self.tmp_file)
+        self.assertIsNone(config.find("system/user[name='user1']"))
+        self.assertEqual(config.findtext("system/nextuid"), "2001")
