@@ -363,6 +363,20 @@ class TestPFSenseDNSResolverModule(TestPFSenseModule):
             result = self.execute_module(changed=True)
         self.assertEqual(result["diff"]["after"]["sslcertref"], "6a1b2c3d4e5f4")
 
+    def test_dns_resolver_ports_and_certificate_logged(self):
+        """the commands show the values of port, tlsport and sslcertref"""
+        self.config_file = "pfsense_dns_resolver_config.xml"
+        self.certs = CERTS
+        obj = dict(port=5353, tlsport=8853, sslcert="DNS over TLS single")
+        command = "update dns_resolver pfsense_dns_resolver set port='5353', tlsport='8853', sslcertref='6a1b2c3d4e5f3'"
+        with set_module_args(self.args_from_var(obj)):
+            self.execute_module(changed=True, commands=[command])
+
+        self.config_file = "pfsense_dns_resolver_config_init.xml"
+        with set_module_args(self.args_from_var(obj)):
+            result = self.execute_module(changed=True)
+        self.assertIn(", port='5353', tlsport='8853', sslcertref='6a1b2c3d4e5f3', ", result["commands"][0])
+
     def test_dns_resolver_sslcert_not_found(self):
         """sslcert must be the description or the refid of a certificate"""
         self.certs = CERTS
