@@ -39,8 +39,9 @@ options:
     description:
     - UID of the user.
     - Will use next available UID if not specified.
-    - When the UID given is equal to or above the next available UID, the next available UID moves to the UID given plus one, so that
-      System > User Manager does not give the same UID to the next user it creates.
+    - When the module creates the user with a UID, or changes the UID of the user, and that UID is equal to or above the next available
+      UID, the next available UID moves to that UID plus one, so that System > User Manager does not give the same UID to the next user
+      it creates. The next available UID is never lowered, and an existing user whose UID does not change is left as it is.
     type: str
   groups:
     description: Groups of the user.
@@ -299,7 +300,7 @@ class PFSenseUserModule(PFSenseModuleBase):
     def _keep_nextuid_above(self, uid):
         """keep nextuid above a uid given to the module, as System > User Manager gives nextuid to the next user it creates"""
         nextuid_elt = self.root_elt.find("nextuid")
-        if nextuid_elt is not None and uid.isdigit() and str(nextuid_elt.text).isdigit() and int(uid) >= int(nextuid_elt.text):
+        if nextuid_elt is not None and uid.isdecimal() and str(nextuid_elt.text).isdecimal() and int(uid) >= int(nextuid_elt.text):
             nextuid_elt.text = str(int(uid) + 1)
 
     def _format_diff_priv(self, priv):
