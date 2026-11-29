@@ -1,0 +1,6 @@
+bugfixes:
+  - >-
+    Modules that look up an element by description, for example ``pfsense_dns_resolver``
+    with ``sslcert``, now fail with a message that shows the search when several elements match,
+    instead of crashing with ``'PFSenseModule' object has no attribute 'obj'``.
+    (https://github.com/pfsensible/core/issues/269)

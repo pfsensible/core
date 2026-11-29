@@ -789,7 +789,7 @@ try {
             if len(result) == 1:
                 return result[0]
             elif len(result) > 1:
-                self.module.fail_json(msg="Found multiple elements for name {0}.".format(self.obj["name"]))
+                self.module.fail_json(msg="Found multiple elements matching {0}.".format(search_xpath))
         return None
 
     @staticmethod
