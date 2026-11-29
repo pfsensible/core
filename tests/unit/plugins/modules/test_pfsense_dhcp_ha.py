@@ -110,6 +110,16 @@ class TestPFSenseDHCPHAModule(TestPFSenseModule):
         self.assertEqual(self.stored()["scertref"], "6a1b2c3d4e5fa")
         self.run_module(scert="6a1b2c3d4e5fa")
 
+    def test_certificate_description_with_quote(self):
+        """a stored certificate whose description has a quote still shows by its description in the commands"""
+        # the user manager page of pfSense takes any description for the certificate of a new user
+        self.write_config(kea=SYNCED_TLS, certs=CERTS.replace("<descr>DHCP HA</descr>", "<descr>Bob's DHCP HA</descr>"))
+        result = self.run_module(changed=True, remotename="fw3")
+        self.assertEqual(result["commands"], ["update dhcp_ha kea set remotename='fw3'"])
+        result = self.run_module(changed=True, scert="6a1b2c3d4e5f7", ccert="6a1b2c3d4e5f6")
+        self.assertEqual(result["commands"], ["update dhcp_ha kea set scert='DHCP HA client', ccert='Bob\\'s DHCP HA'"])
+        self.run_module(scert="6a1b2c3d4e5f7", ccert="6a1b2c3d4e5f6")
+
     def test_disable_removes_role(self):
         self.write_config(kea=SYNCED)
         result = self.run_module(changed=True, enable=False)

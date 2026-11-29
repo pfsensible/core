@@ -363,7 +363,8 @@ class PFSenseDHCPHAModule(PFSenseModuleConfigBase):
         """the description of the certificate, or its refid when another certificate has the same description"""
         cert = self.pfsense.find_cert_elt(refid, search_field="refid") if refid else None
         descr = cert.findtext("descr") if cert is not None else None
-        if not descr or len(self.pfsense.find_elt("cert", descr, multiple_ok=True)) > 1:
+        # compared here, as an XPath fails on a description with a quote
+        if not descr or [elt.findtext("descr") for elt in self.pfsense.get_elements("cert")].count(descr) > 1:
             return refid
         return descr
 
