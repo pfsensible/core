@@ -1,0 +1,5 @@
+bugfixes:
+  - pfsense_group - a group created with a given gid, or given a new gid, left the next available gid unchanged. When the gid was equal to
+    or above it, System > Group Manager later gave the same gid to a group it created, and saving that group renamed the system group of
+    the first one. The next available gid now moves to the given gid plus one when needed, as it does when pfSense creates a group. It is
+    never lowered.

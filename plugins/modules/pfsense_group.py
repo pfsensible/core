@@ -42,6 +42,9 @@ options:
     description:
     - GID of the group.
     - Will use next available GID if not specified.
+    - When the module creates the group with a GID, or changes the GID of the group, and that GID is equal to or above the next available
+      GID, the next available GID moves to that GID plus one, so that System > Group Manager does not give the same GID to the next group
+      it creates. The next available GID is never lowered, and an existing group whose GID does not change is left as it is.
     type: str
   priv:
     description:
@@ -117,6 +120,12 @@ class PFSenseGroupModule(PFSenseModuleBase):
         nextgid_elt.text = str(int(nextgid) + 1)
         return nextgid
 
+    def _keep_nextgid_above(self, gid):
+        """keep nextgid above a gid given to the module, as System > Group Manager gives nextgid to the next group it creates"""
+        nextgid_elt = self.root_elt.find("nextgid")
+        if nextgid_elt is not None and gid.isdecimal() and str(nextgid_elt.text).isdecimal() and int(gid) >= int(nextgid_elt.text):
+            nextgid_elt.text = str(int(gid) + 1)
+
     ##############################
     # XML processing
     #
@@ -131,6 +140,7 @@ class PFSenseGroupModule(PFSenseModuleBase):
         else:
             if self._find_group_by_gid(self.obj["gid"]) is not None:
                 self.module.fail_json(msg="A different group already exists with gid {0}.".format(self.obj["gid"]))
+            self._keep_nextgid_above(self.obj["gid"])
         self.pfsense.copy_dict_to_element(self.obj, self.target_elt)
         self.diff["after"] = self.pfsense.element_to_dict(self.target_elt)
         self.root_elt.insert(self._find_last_group_index(), self.target_elt)
@@ -143,6 +153,8 @@ class PFSenseGroupModule(PFSenseModuleBase):
         self.diff["before"] = before
         changed = self.pfsense.copy_dict_to_element(self.obj, self.target_elt)
         self.diff["after"].update(self.pfsense.element_to_dict(self.target_elt))
+        if "gid" in self.obj and self.obj["gid"] != before.get("gid"):
+            self._keep_nextgid_above(self.obj["gid"])
 
         return (before, changed)
 
