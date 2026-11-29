@@ -64,14 +64,25 @@ class TestPFSenseAutoConfigBackupModule(TestPFSenseModule):
                 if item is not None:
                     cron.remove(item)
                 continue
+            values = dict(zip(CRON_FIELDS, schedule + ("root", command)))
             if item is None:
                 item = ET.SubElement(cron, "item")
+            elif self.php_equal_job(dict((child.tag, child.text or "") for child in item), values):
+                # install_cron_job() keeps a job that is == to the wanted one
+                continue
             for child in list(item):
                 item.remove(child)
-            for field, value in zip(CRON_FIELDS, schedule + ("root", command)):
-                ET.SubElement(item, field).text = value
+            for field in CRON_FIELDS:
+                ET.SubElement(item, field).text = values[field]
         config.write(self.tmp_file)
         return (0, "", "")
+
+    @staticmethod
+    def php_equal_job(stored, wanted):
+        """PHP's == on two jobs: the same fields, and values equal as strings, or as numbers for digits ("05" == "5")"""
+        if set(stored) != set(wanted):
+            return False
+        return all(stored[f] == wanted[f] or (stored[f].isdigit() and wanted[f].isdigit() and int(stored[f]) == int(wanted[f])) for f in wanted)
 
     def run_module(self, changed=False, **params):
         with set_module_args(params):
@@ -234,6 +245,26 @@ class TestPFSenseAutoConfigBackupModule(TestPFSenseModule):
         self.assertEqual(result["commands"], ["update autoconfigbackup acb set backup_job=updated"])
         self.assertEqual((result["diff"]["before"]["backup_job"], result["diff"]["after"]["backup_job"]), ("10 0 * * *", "44 0 * * *"))
         self.assertEqual(self.cron_jobs(), {BACKUP_JOB: "44 0 * * *"})
+
+    def test_job_equal_for_php(self):
+        """install_cron_job() keeps a job whose numbers PHP finds equal ("00" == "0"): it is no change, now and on the next run"""
+        acb = "<acb><enable>yes</enable>{0}<encryption_password>{1}</encryption_password></acb>".format(STORED_SCHEDULE, PASSWORD)
+        self.write_config(acb, cron_item(BACKUP_JOB, "44 0 * * *"))
+        result = self.run_module(changed=True, hour="00")
+        self.assertEqual(result["commands"], ["update autoconfigbackup acb set hour='00'"])
+        self.assertEqual(self.cron_jobs(), {BACKUP_JOB: "44 0 * * *"})
+        self.assertEqual(self.run_module(hour="00")["commands"], [])
+
+    def test_job_with_other_fields(self):
+        """a job without the fields install_cron_job() stores, or for another user, is updated"""
+        acb = "<acb><enable>yes</enable>{0}<encryption_password>{1}</encryption_password></acb>".format(STORED_SCHEDULE, PASSWORD)
+        job = cron_item(BACKUP_JOB, "44 0 * * *")
+        for stored in (job.replace("<who>root</who>", ""), job.replace("<who>root</who>", "<who>nobody</who>")):
+            with self.subTest(stored=stored):
+                self.write_config(acb, stored)
+                result = self.run_module(changed=True, hour="0")
+                self.assertEqual(result["commands"], ["update autoconfigbackup acb set backup_job=updated"])
+                self.assertEqual(self.run_module(hour="0")["commands"], [])
 
     def test_left_over_jobs(self):
         """jobs the settings do not need are removed: the backup job without the cron frequency, the upload job when disabled"""
