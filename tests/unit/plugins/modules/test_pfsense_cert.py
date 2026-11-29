@@ -5,8 +5,17 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import base64
+import xml.etree.ElementTree as ET
+
+from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_cert
-from .pfsense_module import TestPFSenseModule
+from .pfsense_module import TestPFSenseModule, load_fixture
+
+WEB_CERT = "webConfigurator default (62083679cd3d4)"
+NEW_KEY = "-----BEGIN PRIVATE KEY-----\nNew-cert-key-body\n-----END PRIVATE KEY-----\n"
+NEW_KEY_BASE64 = base64.b64encode(NEW_KEY.encode()).decode()
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 
 TESTDEL_CRT = (
     "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVDRENDQXZDZ0F3SUJBZ0lJRmpGT2hzMW5NelF3RFFZSktvWklodmNOQVFFTEJRQXdYREVUTUJFR0ExVUUKQXhNS2IzQmxiblp3YmkxallURUxN"
@@ -111,6 +120,18 @@ class TestPFSenseCertModule(TestPFSenseModule):
         if "key" in obj:
             self.check_param_equal_or_present(obj, target_elt, "prv")
 
+    def stored_key(self):
+        """the key of the webConfigurator certificate, as config.xml holds it"""
+        return ET.fromstring(load_fixture(self.config_file)).find("cert[descr='{0}']".format(WEB_CERT)).findtext("prv")
+
+    def assert_keys_hidden(self, result, *keys):
+        """the result shows none of the keys, base64 encoded or in PEM form"""
+        shown = repr(result)
+        for key in keys:
+            self.assertNotIn(key, shown)
+            for line in base64.b64decode(key).decode().splitlines()[1:-1]:
+                self.assertNotIn(line, shown)
+
     ##############
     # tests
     #
@@ -134,6 +155,47 @@ class TestPFSenseCertModule(TestPFSenseModule):
         obj = dict(name="webConfigurator default (62083679cd3d4)", method="import", certificate=WEB_CRT)
         self.do_module_test(obj, changed=False)
 
+    def test_cert_import_diff_hides_key(self):
+        """the diff of an import hides the key, given in PEM form or base64 encoded"""
+        for key in (NEW_KEY, NEW_KEY_BASE64):
+            with set_module_args(dict(name="cert1", method="import", certificate=WEB_CRT, key=key, _ansible_diff=True)):
+                result = self.execute_module(changed=True, commands=["create cert 'cert1'"])
+            self.assert_keys_hidden(result, NEW_KEY_BASE64)
+            self.assertEqual(result["diff"]["after"]["prv"], REDACTED)
+            self.assertEqual(result["diff"]["after"]["descr"], "cert1")
+
+    def test_cert_update_diff_shows_key_change(self):
+        """the diff of an update hides both keys, and shows that the key changes"""
+        with set_module_args(dict(name=WEB_CERT, method="import", certificate=WEB_CRT, key=NEW_KEY, _ansible_diff=True)):
+            result = self.execute_module(changed=True)
+        self.assert_keys_hidden(result, self.stored_key(), NEW_KEY_BASE64)
+        self.assertEqual(result["diff"]["before"]["prv"], "(previous value)")
+        self.assertEqual(result["diff"]["after"]["prv"], REDACTED)
+
+    def test_cert_update_diff_hides_unchanged_key(self):
+        """the diff hides a key that does not change, given in PEM form or not given"""
+        stored = self.stored_key()
+        with set_module_args(dict(name=WEB_CERT, method="import", certificate=TESTDEL_CRT, key=base64.b64decode(stored).decode(), _ansible_diff=True)):
+            result = self.execute_module(changed=True)
+        self.assert_keys_hidden(result, stored)
+        self.assertEqual(result["diff"]["before"]["prv"], REDACTED)
+        self.assertEqual(result["diff"]["after"]["prv"], REDACTED)
+        self.assertEqual(result["diff"]["after"]["crt"], TESTDEL_CRT)
+
+        with set_module_args(dict(name=WEB_CERT, method="import", certificate=WEB_CRT, _ansible_diff=True)):
+            result = self.execute_module(changed=False)
+        self.assert_keys_hidden(result, stored)
+        self.assertEqual(result["diff"]["before"]["prv"], REDACTED)
+        self.assertEqual(result["diff"]["after"]["prv"], REDACTED)
+
+    def test_cert_delete_diff_hides_key(self):
+        """the diff of a deletion hides the key"""
+        with set_module_args(dict(name=WEB_CERT, state="absent", _ansible_diff=True)):
+            result = self.execute_module(changed=True, commands=["delete cert '{0}'".format(WEB_CERT)])
+        self.assert_keys_hidden(result, self.stored_key())
+        self.assertEqual(result["diff"]["before"]["prv"], REDACTED)
+        self.assertEqual(result["diff"]["after"], {})
+
     ##############
     # misc
     #
@@ -141,5 +203,13 @@ class TestPFSenseCertModule(TestPFSenseModule):
         """test adding an invalid key"""
         key = "blah"
         obj = dict(name="invalid", method="import", certificate=WEB_CRT, key=key)
-        msg = "Could not recognize key format: %s" % (key)
+        msg = "Could not recognize key format"
         self.do_module_test(obj, failed=True, msg=msg)
+
+    def test_add_invalid_key_message_hides_key(self):
+        """the message for a key that is not recognized does not show the key, given in PEM form or base64 encoded"""
+        key = "-----BEGIN PRIVATE KEY-----\nTruncated-key-body\n"
+        for given in (key, base64.b64encode(key.encode()).decode()):
+            with set_module_args(dict(name="invalid", method="import", certificate=WEB_CRT, key=given)):
+                result = self.execute_module(failed=True, msg="Could not recognize key format")
+            self.assertNotIn("Truncated-key-body", repr(result))

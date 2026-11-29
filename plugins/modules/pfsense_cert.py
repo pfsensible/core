@@ -266,6 +266,9 @@ CERT_PHP_COMMAND_PREFIX = """
 require_once('certs.inc');
 """
 
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+REDACTED_PREVIOUS = "(previous value)"
+
 
 class PFSenseCertModule(PFSenseModuleBase):
     """module managing pfsense certificates"""
@@ -346,7 +349,7 @@ class PFSenseCertModule(PFSenseModuleBase):
             if re.match("^-----BEGIN ((EC|RSA) )?PRIVATE KEY-----$", lines[0]) and re.match("^-----END ((EC|RSA) )?PRIVATE KEY-----$", lines[-1]):
                 params["key"] = base64.b64encode(key.encode()).decode()
             else:
-                self.module.fail_json(msg="Could not recognize key format: %s" % (key))
+                self.module.fail_json(msg="Could not recognize key format")
 
     def _parse_ca(self, name, params, obj):
         ca = self._find_ca(params[name])
@@ -411,6 +414,17 @@ class PFSenseCertModule(PFSenseModuleBase):
     ##############################
     # run
     #
+    def _run_post(self):
+        # The diff holds the stored certificate, and config.xml holds its key base64 encoded. Ansible only hides the key given
+        # to this task, as given: hide the stored keys too, and give the previous key another placeholder so that the diff still
+        # shows a change
+        before, after = dict(self.diff["before"]), dict(self.diff["after"])
+        if before.get("prv"):
+            before["prv"] = REDACTED_PREVIOUS if after.get("prv") and after["prv"] != before["prv"] else REDACTED
+        if after.get("prv"):
+            after["prv"] = REDACTED
+        self.diff["before"], self.diff["after"] = before, after
+
     def _update(self):
         if self.params["state"] == "present":
             if self.params["method"] == "import":
