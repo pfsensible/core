@@ -71,6 +71,21 @@ class TestPFSense(TestPFSenseModule):
         self.assertIs(pfmodule.root_elt, packages.find("example/settings"))
         self.assertIsNone(root.find("example"))
 
+    def test_find_elt_multiple_matches_fails_cleanly(self):
+        """several matches give a module failure that shows the search, not an AttributeError"""
+        self.pfsense.module = Mock()
+        self.pfsense.module.fail_json.side_effect = RuntimeError
+        for refid in ("6a1b2c3d4e5f1", "6a1b2c3d4e5f2"):
+            cert = ET.SubElement(self.pfsense.root, "cert")
+            ET.SubElement(cert, "refid").text = refid
+            ET.SubElement(cert, "descr").text = "dup-cert"
+
+        self.assertEqual(len(self.pfsense.find_elt("cert", "dup-cert", multiple_ok=True)), 2)
+        self.assertEqual(self.pfsense.find_cert_elt("6a1b2c3d4e5f2", search_field="refid").findtext("refid"), "6a1b2c3d4e5f2")
+        with self.assertRaises(RuntimeError):
+            self.pfsense.find_cert_elt("dup-cert")
+        self.pfsense.module.fail_json.assert_called_once_with(msg="Found multiple elements matching cert[descr='dup-cert'].")
+
     @patch("ansible_collections.pfsensible.core.plugins.module_utils.pfsense.subprocess.check_output")
     def test_get_version(self, check_output):
         check_output.return_value = "2.8.0_1\n"
