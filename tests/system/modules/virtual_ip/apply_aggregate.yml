@@ -1,0 +1,5 @@
+---
+- name: Apply the CARP VIP and IP aliases in one aggregate call
+  pfsensible.core.pfsense_aggregate: "{{ system_case.args }}"
+  check_mode: "{{ system_case.check_mode | default(false) }}"
+  register: system_change_result

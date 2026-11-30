@@ -1,6 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 
+# Copyright: (c) 2026, Orion Poplawski <orion@nwra.com>
 # Copyright: (c) 2018, Frederic Bor <frederic.bor@wanadoo.fr>
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
@@ -15,9 +16,9 @@ DOCUMENTATION = """
 module: pfsense_aggregate
 version_added: 0.1.0
 author: Frederic Bor (@f-bor)
-short_description: Manage multiple pfSense firewall aliases, rules, and rule separators, plus interfaces, VLANs and DHCP static mappings
+short_description: Manage multiple pfSense configuration entries in one task
 description:
-  - Manage multiple pfSense firewall aliases, rules, and rule separators, plus interfaces, VLANs and DHCP static mappings
+  - Manage pfSense firewall aliases, rules, rule separators, NAT rules, interfaces, VLANs, DHCP static mappings and virtual IPs in one task.
 notes:
   - aggregated_* use the same options definitions than pfsense corresponding module
 attributes:
@@ -675,6 +676,67 @@ options:
         choices: [ "present", "absent" ]
         default: present
         type: str
+  aggregated_virtual_ip_aliases:
+    description:
+      - IP Alias virtual IPs to configure.
+      - Aliases can reference a CARP VIP declared in the same task. Delete stacked aliases and their CARP VIP in the same task by marking both absent.
+    type: list
+    elements: dict
+    version_added: 0.8.0
+    suboptions:
+      address:
+        description: IPv4 or IPv6 address with prefix length. The prefix is optional for deletion.
+        type: str
+        required: true
+      interface:
+        description:
+          - Assigned interface name or description, C(lo0) for localhost, or the address or description of a CARP VIP of the same address family.
+          - Required when the alias is present.
+        type: str
+      descr:
+        description: Description of the VIP.
+        type: str
+      state:
+        description: Whether the VIP should exist.
+        type: str
+        choices: [present, absent]
+        default: present
+  aggregated_virtual_ip_carps:
+    description:
+      - CARP virtual IPs to configure before IP Alias VIPs are activated.
+    type: list
+    elements: dict
+    version_added: 0.8.0
+    suboptions:
+      address:
+        description: IPv4 or IPv6 address with prefix length. The prefix is optional for deletion.
+        type: str
+        required: true
+      interface:
+        description: Assigned interface name or description. Required when the CARP VIP is present.
+        type: str
+      vhid:
+        description: Virtual host ID from 1 to 255. Required when the CARP VIP is present.
+        type: int
+      password:
+        description: Shared CARP password. Required for creation. Omit it to keep the stored password.
+        type: str
+      advbase:
+        description: Advertisement base interval in seconds, from 1 to 254.
+        type: int
+        default: 1
+      advskew:
+        description: Advertisement skew in units of 1/256 second, from 0 to 254.
+        type: int
+        default: 0
+      descr:
+        description: Description of the VIP.
+        type: str
+      state:
+        description: Whether the VIP should exist.
+        type: str
+        choices: [present, absent]
+        default: present
   order_rules:
     description: rules will be generated following the playbook order
     required: False
@@ -718,6 +780,14 @@ options:
     required: False
     default: False
     type: bool
+  purge_virtual_ips:
+    description:
+      - Delete undeclared CARP and IP Alias virtual IPs on the selected interfaces.
+      - Applies when either VIP list is supplied. Pass an empty list to purge all managed VIPs in scope.
+      - A CARP VIP is kept while another VIP still uses it.
+    default: false
+    type: bool
+    version_added: 0.8.0
   purge_vlans:
     description: delete all the VLANs that are not defined into aggregated_vlans
     required: False
@@ -725,9 +795,11 @@ options:
     type: bool
   interface_filter:
     description:
-      - Only manage rules and rule separators on the specified interfaces (separated by spaces).
+      - Only manage rules, rule separators, NAT rules and virtual IPs on the specified interfaces (separated by spaces).
       - Use C(floating) for the entire floating tab, or C(floating:INTERFACE) for floating rules assigned only to INTERFACE.
       - A scoped floating selector applies listed floating separators and leaves floating separator purging disabled.
+      - For virtual IPs, use assigned interface names or descriptions, or C(lo0) for loopback. A stacked alias uses its CARP parent's interface.
+      - VIP deletions use the saved interface. To move a VIP, include both the saved and requested interfaces.
     required: False
     type: str
   ignored_aliases:
@@ -778,6 +850,20 @@ EXAMPLES = """
       - { name: nas, netif: lan, macaddr: "aa:bb:cc:dd:ee:02", ipaddr: 192.168.1.11, hostname: nas }
       - { name: camera, netif: opt1, macaddr: "aa:bb:cc:dd:ee:03", ipaddr: 10.0.0.20 }
       - { name: old_laptop, netif: lan, state: absent }
+
+- name: Activate a CARP VIP together with its stacked aliases
+  pfsense_aggregate:
+    aggregated_virtual_ip_carps:
+      - address: 192.0.2.11/24
+        interface: lan
+        vhid: 11
+        password: "{{ vault_carp_password }}"
+        descr: LAN gateway
+    aggregated_virtual_ip_aliases:
+      - address: 192.0.2.12/24
+        interface: LAN gateway
+      - address: 192.0.2.13/24
+        interface: 192.0.2.11
 """
 
 RETURN = """
@@ -824,6 +910,18 @@ result_vlans:
     returned: success
     type: list
     sample: ["create vlan 'mvneta.100', descr='voice', priority='5'", "update vlan 'mvneta.100', set priority='6'", "delete vlan 'mvneta.100'"]
+result_virtual_ip_aliases:
+    description: Summary of changes made to IP Alias virtual IPs.
+    returned: success
+    type: list
+    elements: str
+    version_added: 0.8.0
+result_virtual_ip_carps:
+    description: Summary of changes made to CARP virtual IPs.
+    returned: success
+    type: list
+    elements: str
+    version_added: 0.8.0
 diff:
     description:
       - Before and after snapshots of the aggregate configuration sections that changed.
@@ -831,6 +929,8 @@ diff:
     returned: when diff mode is enabled and there are configuration differences
     type: dict
 """
+
+from ipaddress import ip_address, ip_interface
 
 from ansible_collections.pfsensible.core.plugins.module_utils.pfsense import PFSenseModule
 from ansible_collections.pfsensible.core.plugins.module_utils.alias import PFSenseAliasModule, ALIAS_ARGUMENT_SPEC, ALIAS_MUTUALLY_EXCLUSIVE, ALIAS_REQUIRED_IF
@@ -860,12 +960,20 @@ from ansible_collections.pfsensible.core.plugins.module_utils.rule_separator imp
     RULE_SEPARATOR_MUTUALLY_EXCLUSIVE,
 )
 from ansible_collections.pfsensible.core.plugins.module_utils.vlan import PFSenseVlanModule, VLAN_ARGUMENT_SPEC
+from ansible_collections.pfsensible.core.plugins.module_utils.virtual_ip import (
+    MODE_ARGUMENT_SPEC,
+    MODE_REQUIRED_IF,
+    VIP_ARGUMENT_SPEC,
+    PFSenseVirtualIPModule,
+    resolve_vip_interface,
+    vip_apply_cmds,
+)
 
 from ansible.module_utils.basic import AnsibleModule
 
 
 class PFSenseModuleAggregate(object):
-    """module managing pfsense aggregated aliases, rules, rule separators, interfaces, VLANs and DHCP static mappings"""
+    """Manage a group of pfSense configuration entries."""
 
     def __init__(self, module):
         self.module = module
@@ -878,6 +986,8 @@ class PFSenseModuleAggregate(object):
         self.pfsense_rules = PFSenseRuleModule(module, self.pfsense)
         self.pfsense_rule_separators = PFSenseRuleSeparatorModule(module, self.pfsense)
         self.pfsense_vlans = PFSenseVlanModule(module, self.pfsense)
+        self.vip_commands = {"ipalias": [], "carp": []}
+        self.vip_changes = []
         self.defined_rules = dict()
         self.before = self._snapshot() if module._diff else None
 
@@ -889,6 +999,7 @@ class PFSenseModuleAggregate(object):
             "nat_outbounds": "nat/outbound/rule",
             "nat_port_forwards": "nat/rule",
             "rules": "filter/rule",
+            "virtual_ips": "virtualip/vip",
             "vlans": "vlans/vlan",
         }
         to_dict = self.pfsense.element_to_dict
@@ -942,6 +1053,10 @@ class PFSenseModuleAggregate(object):
             run = True
             cmd += self.pfsense_dhcp_statics.get_update_cmds()
 
+        if self.vip_changes:
+            run = True
+            cmd += vip_apply_cmds(self.vip_changes)
+
         cmd += "if (filter_configure() == 0) { \n"
         if self.pfsense_aliases.result["changed"]:
             run = True
@@ -960,6 +1075,11 @@ class PFSenseModuleAggregate(object):
             run = True
             cmd += "clear_subsystem_dirty('filter');\n"
         cmd += "}"
+        if self.vip_changes:
+            cmd += " else { exit(1); }"
+            # Native CARP debug output can contain credentials from the saved config.
+            rc, _stdout, stderr = self.pfsense.phpshell(cmd, debug=False)
+            return rc, "", stderr
         if run:
             return self.pfsense.phpshell(cmd)
 
@@ -1415,6 +1535,102 @@ class PFSenseModuleAggregate(object):
             for params in todel:
                 self.pfsense_vlans.run(params)
 
+    def _vip_in_scope(self, interface, selected):
+        if selected is None:
+            return True
+        if interface and interface.startswith("_vip"):
+            parent = self.pfsense.find_virtual_ip(interface[4:], fields=("uniqid",), modes=("carp",))
+            interface = parent.findtext("interface") if parent is not None else None
+        return interface in selected
+
+    def _run_virtual_ip(self, vip, params):
+        vip.run(params)
+        self.vip_commands[vip.mode].extend(vip.result["commands"])
+        if vip.apply_change is not None:
+            self.vip_changes.append(vip.apply_change)
+
+    def _saved_virtual_ips(self, mode):
+        """Yield the canonical address and XML element for each valid saved VIP of this type."""
+        for entry in self.pfsense.get_elements("virtualip/vip"):
+            if entry.findtext("mode") == mode:
+                try:
+                    address = ip_address(entry.findtext("subnet"))
+                except ValueError:
+                    continue
+                yield address, entry
+
+    def _run_virtual_ip_entries(self, mode, entries, state, selected):
+        saved = dict(self._saved_virtual_ips(mode)) if selected is not None else {}
+        for address, params in entries.items():
+            if params["state"] != state:
+                continue
+            existing = saved.get(address)
+            if existing is not None and not self._vip_in_scope(existing.findtext("interface"), selected):
+                continue
+            if state == "absent" and selected is not None and existing is None:
+                continue
+            if state == "present" and selected is not None:
+                interface, parent = resolve_vip_interface(self.pfsense, mode, params["interface"])
+                if parent is not None:
+                    interface = parent.findtext("interface")
+                if interface not in selected:
+                    continue
+            vip = PFSenseVirtualIPModule(self.module, mode, self.pfsense)
+            self._run_virtual_ip(vip, params)
+
+    def _purge_virtual_ips(self, mode, entries, selected, requested_bindings=()):
+        bindings = set(requested_bindings)
+        if mode == "carp":
+            bindings.update(entry.findtext("interface") for entry in self.pfsense.get_elements("virtualip/vip"))
+        for address, entry in self._saved_virtual_ips(mode):
+            if address in entries or not self._vip_in_scope(entry.findtext("interface"), selected):
+                continue
+            if mode == "carp" and "_vip" + (entry.findtext("uniqid") or "") in bindings:
+                continue
+            vip = PFSenseVirtualIPModule(self.module, mode, self.pfsense)
+            self._run_virtual_ip(vip, {"address": str(address), "state": "absent"})
+
+    def run_virtual_ips(self):
+        params = self.module.params
+        if params["aggregated_virtual_ip_aliases"] is None and params["aggregated_virtual_ip_carps"] is None:
+            return
+        entries = {"ipalias": {}, "carp": {}}
+        for mode, option in (("ipalias", "aggregated_virtual_ip_aliases"), ("carp", "aggregated_virtual_ip_carps")):
+            for entry in params[option] or []:
+                try:
+                    address = ip_interface(entry["address"]).ip
+                except ValueError:
+                    self.module.fail_json(msg="address must be an IPv4 or IPv6 address with an optional prefix length")
+                if address in entries[mode]:
+                    self.module.fail_json(msg=f"Duplicate {mode} virtual IP address {address}")
+                entries[mode][address] = entry
+
+        selected = None
+        if params["interface_filter"] is not None:
+            selected = set()
+            for name in params["interface_filter"].lower().split():
+                interface = "lo0" if name in ("lo0", "localhost") else self.pfsense.parse_interface(name, fail=False, with_virtual=False)
+                if interface is not None:
+                    selected.add(interface)
+
+        aliases, carps = entries["ipalias"], entries["carp"]
+        purge = params["purge_virtual_ips"]
+        self._run_virtual_ip_entries("ipalias", aliases, "absent", selected)
+        if purge:
+            self._purge_virtual_ips("ipalias", aliases, selected)
+        self._run_virtual_ip_entries("carp", carps, "absent", selected)
+        if purge and self.pfsense.virtualip is not None:
+            # Free VHIDs before updates, retaining parents needed by saved or requested aliases.
+            requested_bindings = (
+                resolve_vip_interface(self.pfsense, "ipalias", entry["interface"])[0] for entry in aliases.values() if entry["state"] == "present"
+            )
+            self._purge_virtual_ips("carp", carps, selected, requested_bindings)
+        self._run_virtual_ip_entries("carp", carps, "present", selected)
+        self._run_virtual_ip_entries("ipalias", aliases, "present", selected)
+        if purge:
+            # A requested alias may have moved to a different CARP VIP or an assigned interface.
+            self._purge_virtual_ips("carp", carps, selected)
+
     def commit_changes(self):
         """apply changes and exit module"""
         self.pfsense_aliases.validate_removals()
@@ -1429,12 +1645,13 @@ class PFSenseModuleAggregate(object):
             or self.pfsense_rules.result["changed"]
             or self.pfsense_rule_separators.result["changed"]
             or self.pfsense_vlans.result["changed"]
+            or any(self.vip_commands.values())
         )
 
         if changed and not self.module.check_mode:
             self.pfsense.write_config(descr="aggregated change")
             (rc, stdout, stderr) = self._update()
-            if rc and self.pfsense_vlans.result["changed"]:
+            if rc and (self.pfsense_vlans.result["changed"] or self.vip_changes):
                 self.module.fail_json(msg="Aggregate configuration was saved, but pfSense could not apply it", changed=True, rc=rc, stderr=stderr)
 
         result = {}
@@ -1446,6 +1663,8 @@ class PFSenseModuleAggregate(object):
         result["result_rules"] = self.pfsense_rules.result["commands"]
         result["result_rule_separators"] = self.pfsense_rule_separators.result["commands"]
         result["result_vlans"] = self.pfsense_vlans.result["commands"]
+        result["result_virtual_ip_aliases"] = self.vip_commands["ipalias"]
+        result["result_virtual_ip_carps"] = self.vip_commands["carp"]
         result["changed"] = changed
         result["stdout"] = stdout
         result["stderr"] = stderr
@@ -1478,6 +1697,12 @@ def main():
             mutually_exclusive=RULE_SEPARATOR_MUTUALLY_EXCLUSIVE,
         ),
         aggregated_vlans=dict(type="list", elements="dict", options=VLAN_ARGUMENT_SPEC),
+        aggregated_virtual_ip_aliases=dict(
+            type="list", elements="dict", options=dict(VIP_ARGUMENT_SPEC, **MODE_ARGUMENT_SPEC["ipalias"]), required_if=MODE_REQUIRED_IF["ipalias"]
+        ),
+        aggregated_virtual_ip_carps=dict(
+            type="list", elements="dict", options=dict(VIP_ARGUMENT_SPEC, **MODE_ARGUMENT_SPEC["carp"]), required_if=MODE_REQUIRED_IF["carp"]
+        ),
         order_rules=dict(default=False, type="bool"),
         purge_aliases=dict(default=False, type="bool"),
         purge_dhcp_statics=dict(default=False, type="bool"),
@@ -1486,6 +1711,7 @@ def main():
         purge_nat_port_forwards=dict(default=False, type="bool"),
         purge_rules=dict(default=False, type="bool"),
         purge_rule_separators=dict(default=False, type="bool"),
+        purge_virtual_ips=dict(default=False, type="bool"),
         purge_vlans=dict(default=False, type="bool"),
         interface_filter=dict(required=False, type="str"),
         ignored_aliases=dict(type="list", elements="str", default=[]),
@@ -1501,6 +1727,8 @@ def main():
             "aggregated_nat_port_forwards",
             "aggregated_rules",
             "aggregated_rule_separators",
+            "aggregated_virtual_ip_aliases",
+            "aggregated_virtual_ip_carps",
             "aggregated_vlans",
         ]
     ]
@@ -1512,6 +1740,7 @@ def main():
     pfmodule.run_vlans()
     pfmodule.run_interfaces()
     pfmodule.run_dhcp_statics()
+    pfmodule.run_virtual_ips()
 
     pfmodule.run_aliases()
     pfmodule.run_nat_outbounds_rules()

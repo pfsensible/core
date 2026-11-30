@@ -61,7 +61,7 @@ class TestVirtualIP(TestPFSenseModule):
         if call is None:
             call = self.phpshell.call_args
         encoded = re.search(r'base64_decode\("([^"]+)"\)', call[0][0]).group(1)
-        return json.loads(base64.b64decode(encoded))
+        return json.loads(base64.b64decode(encoded))[0]
 
     def assert_carp_password(self, password):
         self.assert_xml_elt_value("virtualip", dict(subnet="192.0.2.10"), "password", password)
@@ -167,7 +167,7 @@ class TestVirtualIP(TestPFSenseModule):
         """Return the PHP code the module ran to apply the VIP, and the change it passed."""
         command = self.phpshell.call_args[0][0]
         encoded = re.search(r'base64_decode\("([^"]+)"\)', command).group(1)
-        return command, json.loads(base64.b64decode(encoded))
+        return command, json.loads(base64.b64decode(encoded))[0]
 
     def test_carp_change_enables_carp_without_resetting_pfsync(self):
         with set_module_args(dict(address="192.0.2.10/24", interface="lan", vhid=12, password="previous-carp-password", descr="Backup WAN IP")):

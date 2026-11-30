@@ -3,6 +3,7 @@
   vars:
     system_apply_tasks: "{{ playbook_dir }}/modules/virtual_ip/apply_{{ vip_case.module }}.yml"
     system_verify_tasks: "{{ playbook_dir }}/modules/virtual_ip/verify.yml"
+    vip_expected_state: "{{ system_case.args.state | default('present') }}"
     vip_cases:
       - module: alias
         mode: ipalias
@@ -25,6 +26,7 @@
         mode: ipalias
         device: vtnet1
         vhid: "71"
+        parent: 192.168.100.71
         args:
           address: 192.168.100.72/24
           interface: 192.168.100.71
@@ -81,3 +83,6 @@
             address: "{{ vip_case.args.address }}"
             state: absent
           changed: true
+
+- name: Exercise CARP and stacked aliases in one aggregate
+  ansible.builtin.include_tasks: aggregate.yml

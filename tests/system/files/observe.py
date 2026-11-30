@@ -158,9 +158,21 @@ def observe_vip(address):
             proxy_interfaces.append(fields[fields.index("auto") - 1])
 
     fields = ("mode", "type", "subnet_bits", "interface", "descr", "vhid")
+    entries = root.findall("virtualip/vip")
+    parents = {}
+    for entry in entries:
+        uid = entry.findtext("uniqid")
+        if uid and entry.findtext("mode") == "carp":
+            parents["_vip" + uid] = entry.findtext("subnet")
+    vips = []
+    for entry in entries:
+        if entry.findtext("subnet") == str(vip.ip):
+            saved = {field: entry.findtext(field) for field in fields}
+            saved["carp_parent"] = parents.get(saved["interface"])
+            vips.append(saved)
     return {
         "config_sha256": hashlib.sha256(config).hexdigest(),
-        "vips": [{field: entry.findtext(field) for field in fields} for entry in root.findall("virtualip/vip") if entry.findtext("subnet") == str(vip.ip)],
+        "vips": vips,
         "devices": devices,
         "proxy_interfaces": sorted(proxy_interfaces),
     }

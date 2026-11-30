@@ -1,0 +1,3 @@
+minor_changes:
+  - pfsense_aggregate - add `aggregated_virtual_ip_carps` and `aggregated_virtual_ip_aliases` to apply CARP VIPs and their stacked IP aliases in one task.
+  - pfsense_aggregate - add `purge_virtual_ips` and support `interface_filter` for CARP VIPs and IP aliases.

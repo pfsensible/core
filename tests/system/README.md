@@ -41,6 +41,11 @@ appear on the expected interface, with the expected VHID where applicable.
 It also verifies that Proxy ARP is registered on the selected interface and
 that Proxy ARP and Other addresses are absent from interface assignments.
 It verifies saved configuration, idempotence, and deletion for each case.
+The aggregate case creates one CARP VIP and two stacked IP aliases in one task,
+checks that all three share the live CARP VHID and that both aliases reference
+the saved CARP entry, and verifies check mode, idempotence, and joint deletion.
+It also checks that a LAN-scoped purge removes the CARP VIP and its aliases
+while preserving a saved and active loopback alias.
 
 The OpenVPN scenario connects an appliance client to a certificate-authenticated
 server on loopback. It connects with two certificate identities in turn and

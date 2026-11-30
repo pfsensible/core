@@ -1,0 +1,9 @@
+---
+- name: Verify the CARP VIP and each stacked alias
+  ansible.builtin.include_tasks: verify.yml
+  loop: "{{ aggregate_vip_cases }}"
+  loop_control:
+    loop_var: vip_case
+    label: "{{ vip_case.args.descr }}"
+  vars:
+    vip_expected_state: "{{ system_case.expected_loopback | default('absent') if vip_case.device == 'lo0' else system_case.expected_state }}"

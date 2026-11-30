@@ -282,7 +282,7 @@ class AliasTests(unittest.TestCase):
         method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "_update")
         namespace = {}
         exec(compile(ast.Module(body=[method], type_ignores=[]), "<aggregate update>", "exec"), namespace)
-        aggregate = SimpleNamespace(pfsense=self.helper, pfsense_aliases=self.alias)
+        aggregate = SimpleNamespace(pfsense=self.helper, pfsense_aliases=self.alias, vip_changes=[])
         for name in ("vlans", "interfaces", "dhcp_statics", "rules", "rule_separators", "nat_port_forwards", "nat_outbounds"):
             setattr(aggregate, "pfsense_" + name, SimpleNamespace(result={"changed": False}))
         aggregate.pfsense_vlans.vlan_changes = []
