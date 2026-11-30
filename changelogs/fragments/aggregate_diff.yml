@@ -1,0 +1,2 @@
+minor_changes:
+  - pfsense_aggregate - support Ansible diff mode for changes to managed configuration, including in check mode.

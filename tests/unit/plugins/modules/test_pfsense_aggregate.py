@@ -159,6 +159,7 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
             result_aliases.append("delete alias 'port_dns'")
 
             self.assertEqual(result["result_aliases"], result_aliases)
+            self.assertNotIn("diff", result)
             self.assert_find_alias("one_host")
             self.assert_find_alias("another_host")
             self.assert_find_alias("one_server")
@@ -178,6 +179,8 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
                 dict(name="port_dns", state="absent"),
             ],
             _ansible_check_mode=True,
+            _ansible_diff=True,
+            aggregated_vlans=[dict(vlan_id=100, interface="vmx0", descr="voice")],
         )
         with set_module_args(args):
             result = self.execute_module(changed=True)
@@ -188,11 +191,22 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
             result_aliases.append("delete alias 'port_dns'")
 
             self.assertEqual(result["result_aliases"], result_aliases)
+            before, after = result["diff"]["before"], result["diff"]["after"]
+            self.assertEqual(set(before), {"aliases", "vlans"})
+            self.assertEqual(set(after), set(before))
+            before_aliases = {alias["name"]: alias["address"] for alias in before["aliases"]}
+            after_aliases = {alias["name"]: alias["address"] for alias in after["aliases"]}
+            self.assertEqual(before_aliases, dict(port_ssh="22", port_http="80", one_server="192.168.1.165", port_dns="51"))
+            self.assertEqual(after_aliases, dict(port_ssh="2222", port_http="80", one_server="192.168.1.165", one_host="10.9.8.7", another_host="10.9.8.6"))
+            self.assertEqual(before["vlans"][0]["descr"], "")
+            self.assertEqual(after["vlans"][0]["descr"], "voice")
             self.assertFalse(self.load_xml_result())
+            self.phpshell.assert_not_called()
 
     def test_aggregate_interface_gateway(self):
         self.php.return_value = {"vmx0": {}}
         args = dict(
+            _ansible_diff=True,
             aggregated_interfaces=[
                 dict(
                     descr="WAN",
@@ -208,6 +222,9 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
         with set_module_args(args):
             result = self.execute_module(changed=True)
         self.assertIn("create gateway 'UPSTREAM_GW', interface='WAN', gateway='192.0.2.1'", result["result_interfaces"])
+        self.assertNotIn("UPSTREAM_GW", [gateway["name"] for gateway in result["diff"]["before"]["gateways"]])
+        self.assertIn("UPSTREAM_GW", [gateway["name"] for gateway in result["diff"]["after"]["gateways"]])
+        self.assertEqual(result["diff"]["after"]["interfaces"]["wan"]["gateway"], "UPSTREAM_GW")
         self.assert_xml_elt_dict("gateways", {"name": "UPSTREAM_GW"}, {"interface": "wan", "gateway": "192.0.2.1"})
         self.assertEqual(self.xml_result.findtext("interfaces/wan/gateway"), "UPSTREAM_GW")
 
@@ -363,6 +380,7 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
     def test_aggregate_scoped_floating_order(self):
         self.load_floating_rules([("wan", "anchor"), ("wan", "target"), ("lan", "target"), ("lan", "anchor")])
         args = dict(
+            _ansible_diff=True,
             interface_filter="floating:lan",
             aggregated_rules=[
                 dict(name="target", floating=True, interface="lan", action="block", after="anchor"),
@@ -370,14 +388,19 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
             ],
         )
         with set_module_args(args):
-            self.changed(True)
+            result = self.changed(True)
+        before, after = result["diff"]["before"]["rules"], result["diff"]["after"]["rules"]
+        self.assertEqual([rule["descr"] for rule in before if "floating" in rule], ["anchor", "target", "target", "anchor"])
+        self.assertEqual([rule["descr"] for rule in after if "floating" in rule], ["anchor", "target", "new rule", "anchor", "target"])
         self.assertTrue(self.load_xml_result())
         self.assertEqual(
             [(rule.findtext("interface"), rule.findtext("descr"), rule.findtext("type")) for rule in self.xml_result.findall("filter/rule[floating]")],
             [("wan", "anchor", "pass"), ("wan", "target", "pass"), ("lan", "new rule", "pass"), ("lan", "anchor", "pass"), ("lan", "target", "block")],
         )
         with set_module_args(args):
-            self.assertEqual(self.changed(False)["result_rules"], [])
+            result = self.changed(False)
+        self.assertEqual(result["result_rules"], [])
+        self.assertNotIn("diff", result)
 
     def test_aggregate_scoped_floating_delete(self):
         self.load_floating_rules([("wan", "obsolete"), ("lan", "obsolete")])
@@ -684,7 +707,14 @@ class TestPFSenseAggregateDHCPStaticModule(TestPFSenseModule):
 
     def test_aggregate_dhcp_statics_purge(self):
         """test that purge deletes the static maps not declared"""
+        stored_key = "stored-ddns-key"
+
+        def edit(root):
+            root.find("dhcpd/opt1/staticmap/ddnsdomainkey").text = stored_key
+
+        self.edit_fixture = edit
         args = dict(
+            _ansible_diff=True,
             purge_dhcp_statics=True,
             aggregated_dhcp_statics=[dict(name="other_entry", macaddr="ab:ab:ab:ab:ab:ad", ipaddr="10.10.0.101", netif="opt2")],
         )
@@ -697,6 +727,13 @@ class TestPFSenseAggregateDHCPStaticModule(TestPFSenseModule):
                     "delete dhcp_static 'dhcphostid' on 'opt1'",
                 ],
             )
+            before = result["diff"]["before"]["dhcp_statics"]
+            after = result["diff"]["after"]["dhcp_statics"]
+            self.assertEqual(before["opt1"][0]["cid"], "dhcphostid")
+            self.assertEqual(before["opt1"][0]["ddnsdomainkey"], "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER (1)")
+            self.assertNotIn(stored_key, json.dumps(result["diff"]))
+            self.assertNotIn("opt1", after)
+            self.assertEqual(after["opt2"][0]["cid"], "other_entry")
             self.assertIsNone(self.find_staticmap("opt1", "dhcphostid"))
             self.assertIsNotNone(self.find_staticmap("opt2", "other_entry"))
 

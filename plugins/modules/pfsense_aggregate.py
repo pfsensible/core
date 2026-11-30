@@ -20,6 +20,13 @@ description:
   - Manage multiple pfSense firewall aliases, rules, and rule separators, plus interfaces, VLANs and DHCP static mappings
 notes:
   - aggregated_* use the same options definitions than pfsense corresponding module
+attributes:
+  check_mode:
+    description: Predict changes without saving or applying the configuration.
+    support: full
+  diff_mode:
+    description: Show the managed configuration before and after the task.
+    support: full
 options:
   aggregated_aliases:
     description: Dict of aliases to apply on the target
@@ -817,6 +824,12 @@ result_vlans:
     returned: success
     type: list
     sample: ["create vlan 'mvneta.100', descr='voice', priority='5'", "update vlan 'mvneta.100', set priority='6'", "delete vlan 'mvneta.100'"]
+diff:
+    description:
+      - Before and after snapshots of the aggregate configuration sections that changed.
+      - Stored DDNS keys, NAT source hash keys and password fields are masked.
+    returned: when diff mode is enabled and there are configuration differences
+    type: dict
 """
 
 from ansible_collections.pfsensible.core.plugins.module_utils.pfsense import PFSenseModule
@@ -866,6 +879,48 @@ class PFSenseModuleAggregate(object):
         self.pfsense_rule_separators = PFSenseRuleSeparatorModule(module, self.pfsense)
         self.pfsense_vlans = PFSenseVlanModule(module, self.pfsense)
         self.defined_rules = dict()
+        self.before = self._snapshot() if module._diff else None
+
+    def _snapshot(self):
+        """Capture managed entries in configuration order, including related gateways."""
+        paths = {
+            "aliases": "aliases/alias",
+            "gateways": "gateways/gateway_item",
+            "nat_outbounds": "nat/outbound/rule",
+            "nat_port_forwards": "nat/rule",
+            "rules": "filter/rule",
+            "vlans": "vlans/vlan",
+        }
+        to_dict = self.pfsense.element_to_dict
+        snapshot = {key: [to_dict(elt) for elt in self.pfsense.get_elements(path)] for key, path in paths.items()}
+        snapshot["interfaces"] = {elt.tag: to_dict(elt) for elt in self.pfsense.get_elements("interfaces/*")}
+        snapshot["rule_separators"] = {elt.tag: to_dict(elt) for elt in self.pfsense.get_elements("filter/separator/*")}
+        snapshot["dhcp_statics"] = {
+            elt.tag: [to_dict(mapping) for mapping in elt.findall("staticmap")]
+            for elt in self.pfsense.get_elements("dhcpd/*")
+            if elt.find("staticmap") is not None
+        }
+        return snapshot
+
+    @staticmethod
+    def _redact_diff(value, replacements, field=""):
+        if isinstance(value, dict):
+            return {key: PFSenseModuleAggregate._redact_diff(item, replacements, key) for key, item in value.items()}
+        if isinstance(value, list):
+            return [PFSenseModuleAggregate._redact_diff(item, replacements, field) for item in value]
+        if value and (field in ("ddnsdomainkey", "source_hash_key") or "password" in field or "passwd" in field):
+            # Use the same placeholder for an unchanged value while showing secret-only changes.
+            return replacements.setdefault(value, "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER ({0})".format(len(replacements) + 1))
+        return value
+
+    def _configuration_diff(self):
+        after = self._snapshot()
+        sections = [section for section in after if self.before[section] != after[section]]
+        replacements = {}
+        return {
+            "before": self._redact_diff({section: self.before[section] for section in sections}, replacements),
+            "after": self._redact_diff({section: after[section] for section in sections}, replacements),
+        }
 
     def _update(self):
         # URL tables must exist and contain usable entries before any interface
@@ -1394,6 +1449,10 @@ class PFSenseModuleAggregate(object):
         result["changed"] = changed
         result["stdout"] = stdout
         result["stderr"] = stderr
+        if changed and self.before is not None:
+            diff = self._configuration_diff()
+            if diff["after"]:
+                result["diff"] = diff
         self.module.exit_json(**result)
 
 
