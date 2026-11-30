@@ -1,0 +1,126 @@
+---
+- name: Test the lifecycle of a CARP VIP and its stacked aliases
+  vars:
+    system_apply_tasks: "{{ playbook_dir }}/modules/virtual_ip/apply_aggregate.yml"
+    system_verify_tasks: "{{ playbook_dir }}/modules/virtual_ip/verify_aggregate.yml"
+    aggregate_vip_parent: 192.168.100.74
+    aggregate_vip_descr: CI Aggregate CARP VIP
+    aggregate_vip_create:
+      aggregated_virtual_ip_carps:
+        - address: "{{ aggregate_vip_parent }}/24"
+          interface: lan
+          descr: "{{ aggregate_vip_descr }}"
+          vhid: 74
+          password: appliance-fixture-aggregate-carp-key
+      aggregated_virtual_ip_aliases:
+        - address: 192.168.100.75/24
+          interface: "{{ aggregate_vip_parent }}"
+          descr: CI Aggregate IP Alias by address
+        - address: 198.51.100.76/32
+          interface: "{{ aggregate_vip_descr }}"
+          descr: CI Aggregate IP Alias by description
+    aggregate_vip_loopback:
+      address: 198.51.100.77/32
+      interface: lo0
+      descr: CI Aggregate Loopback Alias
+    aggregate_vip_create_with_loopback: >-
+      {{ aggregate_vip_create | combine({
+           'aggregated_virtual_ip_aliases': aggregate_vip_create.aggregated_virtual_ip_aliases + [aggregate_vip_loopback]
+         }) }}
+    aggregate_vip_purge_lan:
+      aggregated_virtual_ip_aliases: []
+      purge_virtual_ips: true
+      interface_filter: LAN
+    aggregate_vip_delete:
+      aggregated_virtual_ip_carps:
+        - address: "{{ aggregate_vip_create.aggregated_virtual_ip_carps[0].address }}"
+          state: absent
+      aggregated_virtual_ip_aliases:
+        - address: "{{ aggregate_vip_create.aggregated_virtual_ip_aliases[0].address }}"
+          state: absent
+        - address: "{{ aggregate_vip_create.aggregated_virtual_ip_aliases[1].address }}"
+          state: absent
+    aggregate_vip_cases:
+      - mode: carp
+        device: vtnet1
+        vhid: "74"
+        args: "{{ aggregate_vip_create.aggregated_virtual_ip_carps[0] }}"
+      - mode: ipalias
+        device: vtnet1
+        vhid: "74"
+        parent: "{{ aggregate_vip_parent }}"
+        args: "{{ aggregate_vip_create.aggregated_virtual_ip_aliases[0] }}"
+      - mode: ipalias
+        device: vtnet1
+        vhid: "74"
+        parent: "{{ aggregate_vip_parent }}"
+        args: "{{ aggregate_vip_create.aggregated_virtual_ip_aliases[1] }}"
+      - mode: ipalias
+        device: lo0
+        args: "{{ aggregate_vip_loopback }}"
+  block:
+    - name: Run the aggregate VIP cases
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/common/change_apply_verify.yml"
+      loop:
+        - name: Preview creation of all three VIPs
+          args: "{{ aggregate_vip_create }}"
+          check_mode: true
+          changed: true
+          expected_state: absent
+        - name: Activate the three LAN VIPs with a LAN filter
+          args: "{{ aggregate_vip_create_with_loopback | combine({'interface_filter': 'LAN'}) }}"
+          changed: true
+          expected_state: present
+        - name: Reapply all three VIPs
+          args: "{{ aggregate_vip_create_with_loopback | combine({'interface_filter': 'LAN'}) }}"
+          changed: false
+          unchanged_config: true
+          expected_state: present
+        - name: Leave the LAN VIPs in place when scoped to loopback
+          args: "{{ aggregate_vip_delete | combine({'interface_filter': 'lo0'}) }}"
+          changed: false
+          unchanged_config: true
+          expected_state: present
+        - name: Preview deletion of all three VIPs
+          args: "{{ aggregate_vip_delete }}"
+          check_mode: true
+          changed: true
+          expected_state: present
+        - name: Delete all three VIPs
+          args: "{{ aggregate_vip_delete }}"
+          changed: true
+          expected_state: absent
+        - name: Repeat deletion of all three VIPs
+          args: "{{ aggregate_vip_delete }}"
+          changed: false
+          unchanged_config: true
+          expected_state: absent
+        - name: Restore the LAN VIPs and create a loopback alias
+          args: "{{ aggregate_vip_create_with_loopback }}"
+          changed: true
+          expected_state: present
+          expected_loopback: present
+        - name: Preview purging the LAN VIPs
+          args: "{{ aggregate_vip_purge_lan }}"
+          check_mode: true
+          changed: true
+          expected_state: present
+          expected_loopback: present
+        - name: Purge the LAN VIPs and preserve the loopback alias
+          args: "{{ aggregate_vip_purge_lan }}"
+          changed: true
+          expected_state: absent
+          expected_loopback: present
+        - name: Repeat the LAN purge
+          args: "{{ aggregate_vip_purge_lan }}"
+          changed: false
+          unchanged_config: true
+          expected_state: absent
+          expected_loopback: present
+        - name: Purge the loopback alias
+          args: "{{ aggregate_vip_purge_lan | combine({'interface_filter': 'lo0'}) }}"
+          changed: true
+          expected_state: absent
+      loop_control:
+        loop_var: system_case
+        label: "{{ system_case.name }}"

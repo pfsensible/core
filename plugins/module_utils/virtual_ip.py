@@ -30,18 +30,33 @@ MODE_ARGUMENT_SPEC = {
     "proxyarp": dict(interface=dict(type="str"), noexpand=dict(type="bool")),
     "other": dict(noexpand=dict(type="bool")),
 }
+MODE_REQUIRED_IF = {
+    "ipalias": [["state", "present", ["interface"]]],
+    "carp": [["state", "present", ["interface", "vhid"]]],
+    "proxyarp": [["state", "present", ["interface"]]],
+    "other": [],
+}
 MODE_SUFFIX = {"ipalias": "alias", "carp": "carp", "proxyarp": "proxy_arp", "other": "other"}
 BOUND_MODES = ("ipalias", "carp")
 RUNTIME_FIELDS = ("uniqid", "interface", "subnet", "subnet_bits", "vhid", "password", "advbase", "advskew")
 
-APPLY_PHP = """
+APPLY_VIPS_PHP = """
 require_once("interfaces.inc");
 require_once("pfsense-utils.inc");
-require_once("filter.inc");
-$change = json_decode(base64_decode("%s"), true);
 $vips = function_exists("config_get_path") ? config_get_path("virtualip/vip", []) : ($config["virtualip"]["vip"] ?? []);
-$vip = null;
-if ($change["current"] !== null) {
+foreach (["ipalias", "carp"] as $mode) {
+    foreach ($vip_changes as $change) {
+        if (($change["remove"]["mode"] ?? null) === $mode) {
+            interface_vip_bring_down($change["remove"]);
+        }
+    }
+}
+$enable_vip_carp = false;
+foreach ($vip_changes as $change) {
+    if ($change["current"] === null || !$change["configure"]) {
+        continue;
+    }
+    $vip = null;
     foreach ($vips as $entry) {
         if (($entry["uniqid"] ?? null) === $change["current"]) {
             $vip = $entry;
@@ -51,33 +66,53 @@ if ($change["current"] !== null) {
     if ($vip === null) {
         exit(1);
     }
-}
-if ($change["remove"] !== null) {
-    interface_vip_bring_down($change["remove"]);
-}
-if ($vip !== null && $change["configure"]) {
     if ($vip["mode"] === "ipalias") {
         interface_ipalias_configure($vip);
     } elseif ($vip["mode"] === "carp") {
         /* As applyVIP() does: reload the IP Aliases after a VHID change and only enable CARP, without resetting pfsync. */
         $ipalias_reload = isset($change["remove"]["vhid"]) && $change["remove"]["vhid"] !== $vip["vhid"] && does_vip_exist($vip);
         interface_carp_configure($vip, false, $ipalias_reload);
-        enable_carp();
+        $enable_vip_carp = true;
     }
 }
-foreach ($change["proxy_interfaces"] as $interface) {
-    interface_proxyarp_configure($interface);
+if ($enable_vip_carp) {
+    enable_carp();
 }
-exit(filter_configure() == 0 ? 0 : 1);
+foreach ($vip_changes as $change) {
+    foreach ($change["proxy_interfaces"] as $interface) {
+        interface_proxyarp_configure($interface);
+    }
+}
 """
+
+
+def vip_apply_cmds(changes):
+    encoded = b64encode(json.dumps(changes).encode()).decode()
+    return f'$vip_changes = json_decode(base64_decode("{encoded}"), true);\n' + APPLY_VIPS_PHP
+
+
+def resolve_vip_interface(pfsense, mode, name):
+    """Return the stored interface ID and its CARP parent, if stacked."""
+    interface = pfsense.parse_interface(name, fail=False, with_virtual=False)
+    if mode == "ipalias":
+        if name.lower() in ("lo0", "localhost"):
+            return "lo0", None
+        parent = None
+        if name.startswith("_vip"):
+            parent = pfsense.find_virtual_ip(name[4:], fields=("uniqid",), modes=("carp",))
+        if parent is None:
+            fields = ("subnet", "descr") if interface is None else ("subnet",)
+            parent = pfsense.find_virtual_ip(name, fields=fields, modes=("carp",))
+        if parent is not None and parent.findtext("uniqid"):
+            return "_vip" + parent.findtext("uniqid"), parent
+    return interface, None
 
 
 def run_virtual_ip(mode):
     """Run the requested VIP module with its mode-specific options."""
-    required = {"ipalias": ["interface"], "carp": ["interface", "vhid"], "proxyarp": ["interface"], "other": []}
     module = AnsibleModule(
         argument_spec=dict(VIP_ARGUMENT_SPEC, **MODE_ARGUMENT_SPEC[mode]),
-        required_if=[["state", "present", required[mode]]] if required[mode] else [],
+        required_if=MODE_REQUIRED_IF[mode],
         supports_check_mode=True,
     )
     vip = PFSenseVirtualIPModule(module, mode)
@@ -88,9 +123,10 @@ def run_virtual_ip(mode):
 class PFSenseVirtualIPModule(PFSenseModuleBase):
     """Manage one mode in the shared pfSense VIP list."""
 
-    def __init__(self, module, mode):
+    def __init__(self, module, mode, pfsense=None):
         super(PFSenseVirtualIPModule, self).__init__(
             module,
+            pfsense=pfsense,
             name="pfsense_virtual_ip_" + MODE_SUFFIX[mode],
             root="virtualip",
             create_root=True,
@@ -98,6 +134,7 @@ class PFSenseVirtualIPModule(PFSenseModuleBase):
             key="subnet",
         )
         self.mode = mode
+        self.pfsense.virtualip = self.root_elt
 
     def _params_to_obj(self):
         raw_address = self.params["address"]
@@ -153,23 +190,15 @@ class PFSenseVirtualIPModule(PFSenseModuleBase):
         return obj
 
     def _interface(self, name, address):
-        interface = self.pfsense.parse_interface(name, fail=False, with_virtual=False)
-        if self.mode == "ipalias":
-            if name.lower() in ("lo0", "localhost"):
-                if str(address) in ("127.0.0.1", "::1"):
-                    self.module.fail_json(msg="address is already assigned as a primary loopback address")
-                return "lo0"
-            entry = None
-            if name.startswith("_vip"):
-                entry = self.pfsense.find_virtual_ip(name[4:], fields=("uniqid",), modes=("carp",))
-            if entry is None:
-                fields = ("subnet", "descr") if interface is None else ("subnet",)
-                entry = self.pfsense.find_virtual_ip(name, fields=fields, modes=("carp",))
-            if entry is not None and entry.findtext("uniqid"):
-                parent = ip_address(entry.findtext("subnet"))
-                if address.version != parent.version:
-                    self.module.fail_json(msg="A stacked IP Alias must use the same IP address family as its CARP VIP")
-                return "_vip" + entry.findtext("uniqid")
+        interface, parent = resolve_vip_interface(self.pfsense, self.mode, name)
+        if parent is not None:
+            if address.version != ip_address(parent.findtext("subnet")).version:
+                self.module.fail_json(msg="A stacked IP Alias must use the same IP address family as its CARP VIP")
+            return interface
+        if self.mode == "ipalias" and interface == "lo0":
+            if str(address) in ("127.0.0.1", "::1"):
+                self.module.fail_json(msg="address is already assigned as a primary loopback address")
+            return interface
         if interface is None:
             self.module.fail_json(msg=f"{name} is not a valid interface")
         if not self.pfsense.is_interface_port(interface):
@@ -250,30 +279,43 @@ class PFSenseVirtualIPModule(PFSenseModuleBase):
         return ""
 
     def _run_post(self):
-        self.runtime_changed = any(self.diff["before"].get(field) != self.diff["after"].get(field) for field in RUNTIME_FIELDS)
+        self.apply_change = self._apply_change()
         for side in ("before", "after"):
             self.diff[side] = {key: value for key, value in self.diff[side].items() if key != "password"}
 
-    def _update(self):
+    def _apply_change(self):
         before, after = self.diff["before"], self.diff["after"]
-        remove = (
+        runtime_changed = any(before.get(field) != after.get(field) for field in RUNTIME_FIELDS)
+        remove = None
+        if (
             self.mode in BOUND_MODES
             and before
             and (not after or any(before.get(field) != after.get(field) for field in ("interface", "subnet", "subnet_bits", "vhid")))
-        )
-        if not remove and not self.runtime_changed and self.mode != "proxyarp":
+        ):
+            remove = {key: before[key] for key in ("mode", "interface", "subnet", "vhid") if key in before}
+            interface = remove.get("interface", "")
+            if self.mode == "ipalias" and interface.startswith("_vip"):
+                # Resolve through the old CARP entry before an aggregate removes it.
+                parent = self.pfsense.find_virtual_ip(interface[4:], fields=("uniqid",), modes=("carp",))
+                if parent is not None:
+                    remove["interface"] = parent.findtext("interface")
+        if not self.result["changed"] or (not remove and not runtime_changed and self.mode != "proxyarp"):
             # Only fields that pfSense does not apply changed, such as the description.
-            return 0, "", ""
+            return None
         proxy_interfaces = {vip.get("interface") or "wan" for vip in (before, after) if vip} if self.mode == "proxyarp" else set()
-        data = {
+        return {
             "current": after.get("uniqid"),
-            "remove": {key: before[key] for key in ("mode", "interface", "subnet", "vhid") if key in before} if remove else None,
-            "configure": self.runtime_changed,
+            "remove": remove,
+            "configure": runtime_changed,
             "proxy_interfaces": sorted(proxy_interfaces),
         }
-        encoded = b64encode(json.dumps(data).encode()).decode()
+
+    def _update(self):
+        if self.apply_change is None:
+            return 0, "", ""
+        cmd = 'require_once("filter.inc");\n' + vip_apply_cmds([self.apply_change]) + "exit(filter_configure() == 0 ? 0 : 1);"
         # Leave stdout out: with pfSense debugging enabled, it echoes the CARP commands with the VIP password.
-        code, _stdout, stderr = self.pfsense.phpshell(APPLY_PHP % encoded, debug=False)
+        code, _stdout, stderr = self.pfsense.phpshell(cmd, debug=False)
         if code != 0:
             self.module.fail_json(msg="VIP configuration was saved, but pfSense could not apply it", changed=True, rc=code, stderr=stderr)
         return code, "", stderr

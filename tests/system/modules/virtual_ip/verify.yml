@@ -15,7 +15,7 @@
   retries: "{{ pf_wait_retries | default(60) }}"
   delay: "{{ pf_wait_delay | default(1) }}"
   vars:
-    vip_absent: "{{ system_case.args.state | default('present') == 'absent' }}"
+    vip_absent: "{{ vip_expected_state == 'absent' }}"
     vip_expected_devices: >-
       {{ [{'interface': vip_case.device, 'vhid': vip_case.vhid | default(none)}]
          if not vip_absent | bool and vip_case.device is defined else [] }}
@@ -37,10 +37,11 @@
       - appliance.vips[0].mode == vip_case.mode
       - appliance.vips[0].type == vip_case.address_type | default('single')
       - appliance.vips[0].descr == vip_case.args.descr
-  when: system_case.args.state | default('present') == 'present'
+      - appliance.vips[0].carp_parent == vip_case.parent | default(none)
+  when: vip_expected_state == 'present'
 
 - name: Verify deletion from saved configuration
   ansible.builtin.assert:
     that:
       - not appliance.vips
-  when: system_case.args.state | default('present') == 'absent'
+  when: vip_expected_state == 'absent'

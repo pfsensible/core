@@ -203,6 +203,72 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
             self.assertFalse(self.load_xml_result())
             self.phpshell.assert_not_called()
 
+    def test_aggregate_virtual_ips_redact_carp_password(self):
+        password = "fixture-carp-password"
+        self.phpshell.return_value = (0, f"ifconfig vhid 11 pass {password}", "")
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        tree.getroot().remove(tree.find("virtualip"))
+        tree.write(self.tmp_file, encoding="utf-8", short_empty_elements=False)
+
+        with set_module_args(
+            dict(
+                _ansible_diff=True,
+                aggregated_virtual_ip_carps=[dict(address="192.0.2.11/24", interface="lan", vhid=11, password=password)],
+                aggregated_virtual_ip_aliases=[dict(address="192.0.2.12/24", interface="192.0.2.11")],
+            )
+        ):
+            result = self.changed(True)
+
+        carp, alias = result["diff"]["after"]["virtual_ips"]
+        self.assertEqual(carp["password"], "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER (1)")
+        self.assertEqual(alias["interface"], "_vip" + carp["uniqid"])
+        self.assertNotIn(password, json.dumps(result))
+        self.phpshell.assert_called_once()
+
+    def test_aggregate_virtual_ip_purge_keeps_referenced_parent_and_other_modes(self):
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        vips = tree.find("virtualip")
+        entries = [
+            dict(subnet="192.0.2.11", subnet_bits="24", mode="carp", type="single", interface="lan", descr="Test CARP", uniqid="testcarp", vhid="11"),
+            dict(subnet="192.0.2.12", subnet_bits="24", mode="ipalias", type="single", interface="_viptestcarp", uniqid="testalias"),
+            dict(subnet="192.0.2.13", subnet_bits="32", mode="proxyarp", type="single", interface="lan", uniqid="testproxy"),
+            dict(subnet="192.0.2.14", subnet_bits="32", mode="ipalias", type="single", interface="wan", uniqid="testwan"),
+        ]
+        for fields in entries:
+            entry = ET.SubElement(vips, "vip")
+            for name, value in fields.items():
+                ET.SubElement(entry, name).text = value
+        tree.write(self.tmp_file, encoding="utf-8", short_empty_elements=False)
+
+        with set_module_args(
+            dict(
+                interface_filter="LAN",
+                purge_virtual_ips=True,
+                aggregated_virtual_ip_aliases=[
+                    dict(address="192.0.2.12/24", interface="Test CARP"),
+                    dict(address="192.0.2.14/32", interface="lan"),
+                ],
+            )
+        ):
+            self.changed(True)
+
+        saved = ET.parse(self.tmp_file).findall("virtualip/vip")
+        self.assertEqual([(entry.findtext("subnet"), entry.findtext("interface")) for entry in saved], [(e["subnet"], e["interface"]) for e in entries])
+
+        with set_module_args(
+            dict(
+                interface_filter="LAN",
+                purge_virtual_ips=True,
+                aggregated_virtual_ip_aliases=[dict(address="192.0.2.15/24", interface="Test CARP")],
+            )
+        ):
+            self.changed(True)
+
+        saved = {entry.findtext("subnet"): entry.findtext("interface") for entry in ET.parse(self.tmp_file).findall("virtualip/vip")}
+        self.assertEqual(saved, {"192.0.2.11": "lan", "192.0.2.13": "lan", "192.0.2.14": "wan", "192.0.2.15": "_viptestcarp"})
+
     def test_aggregate_interface_gateway(self):
         self.php.return_value = {"vmx0": {}}
         args = dict(
