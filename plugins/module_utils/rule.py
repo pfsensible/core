@@ -89,6 +89,7 @@ class PFSenseRuleModule(PFSenseModuleBase):
         self._floating_interfaces = None  # rule's interfaces before change
         self._after = None  # insert/move after
         self._before = None  # insert/move before
+        self._match_floating_interface = False
 
         self._position_changed = False
         self.trackers = set()
@@ -404,28 +405,40 @@ class PFSenseRuleModule(PFSenseModuleBase):
         """create the XML target_elt"""
         return self.pfsense.new_element("rule")
 
-    def _find_rule(self, value, field="descr"):
+    def _find_rule(self, value, field="descr", interface=None):
         """return rule element and index on interface/floating that matches criteria"""
         i = 0
         for rule_elt in self.root_elt:
             field_elt = rule_elt.find(field)
-            if self._match_interface(rule_elt) and field_elt is not None and field_elt.text == value:
-                return (rule_elt, i)
+            if self._match_interface(rule_elt) and (interface is None or rule_elt.findtext("interface") == interface):
+                if field_elt is not None and field_elt.text == value:
+                    return (rule_elt, i)
+                if field == "descr" and rule_elt.tag == "rule" and field_elt is None and value is None:
+                    return (rule_elt, i)
             i += 1
         return (None, -1)
 
     def _find_target(self):
         """find the XML target_elt"""
         rule_elt = None
+        interface = self.obj["interface"] if self._floating and self._match_floating_interface else None
         if "associated-rule-id" in self.obj:
-            rule_elt, dummy = self._find_rule(self.obj["associated-rule-id"], "associated-rule-id")
+            rule_elt, dummy = self._find_rule(self.obj["associated-rule-id"], "associated-rule-id", interface)
         if rule_elt is None:
-            rule_elt, dummy = self._find_rule(self.obj["descr"])
+            rule_elt, dummy = self._find_rule(self.obj["descr"], interface=interface)
         if rule_elt is not None and self._floating:
             ifs_elt = rule_elt.find("interface")
             self._floating_interfaces = ",".join([self.pfsense.get_interface_display_name(interface) for interface in ifs_elt.text.split(",")])
 
         return rule_elt
+
+    def _find_anchor(self, name):
+        """Prefer an anchor on the selected interface when floating names are shared."""
+        if self._floating and self._match_floating_interface:
+            rule_elt, index = self._find_rule(name, interface=self.obj["interface"])
+            if rule_elt is not None:
+                return rule_elt, index
+        return self._find_rule(name)
 
     def _get_expected_rule_position(self):
         """get expected rule position in interface/floating"""
@@ -454,13 +467,13 @@ class PFSenseRuleModule(PFSenseModuleBase):
         elif self._after == "top":
             return self._get_first_rule_xml_index()
         elif self._after is not None:
-            found, i = self._find_rule(self._after)
+            found, i = self._find_anchor(self._after)
             if found is not None:
                 return i + 1
             else:
                 self.module.fail_json(msg="Failed to insert after rule=%s interface=%s" % (self._after, self._interface_name()))
         elif self._before is not None:
-            found, i = self._find_rule(self._before)
+            found, i = self._find_anchor(self._before)
             if found is not None:
                 return i
             else:
@@ -518,10 +531,14 @@ class PFSenseRuleModule(PFSenseModuleBase):
 
     def _get_rule_position(self, descr=None, fail=True, first=True):
         """get rule position in interface/floating"""
+        target = None
         if descr is None:
             descr = self.obj["descr"]
+            target = self.target_elt
+        elif self._floating and self._match_floating_interface:
+            target, unused_i = self._find_anchor(descr)
 
-        res = self.pfsense.get_rule_position(descr, self.obj["interface"], self._floating, first=first)
+        res = self.pfsense.get_rule_position(descr, self.obj["interface"], self._floating, first=first, target=target)
         if fail and res is None:
             self.module.fail_json(msg="Failed to find rule=%s interface=%s" % (descr, self._interface_name()))
         return res
@@ -557,6 +574,10 @@ class PFSenseRuleModule(PFSenseModuleBase):
     ##############################
     # run
     #
+    def run(self, params, match_floating_interface=False):
+        self._match_floating_interface = match_floating_interface
+        super(PFSenseRuleModule, self).run(params)
+
     def _add(self):
         self._configure_rule()
         super(PFSenseRuleModule, self)._add()

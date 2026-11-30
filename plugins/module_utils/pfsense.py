@@ -858,7 +858,7 @@ try {
 
         return count
 
-    def get_rule_position(self, descr, interface, floating, first=True):
+    def get_rule_position(self, descr, interface, floating, first=True, target=None):
         """get rule position in interface/floating"""
         i = 0
         found = None
@@ -866,7 +866,7 @@ try {
             if not self.rule_match_interface(rule_elt, interface, floating):
                 continue
             descr_elt = rule_elt.find("descr")
-            if descr_elt is not None and descr_elt.text == descr:
+            if rule_elt is target or (target is None and descr_elt is not None and descr_elt.text == descr):
                 if first:
                     return i
                 else:

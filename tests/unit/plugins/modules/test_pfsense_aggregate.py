@@ -303,6 +303,116 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
             self.assert_find_rule("any2any_http", "opt1")
             self.assert_not_find_rule("any2any_https", "opt1")
 
+    def load_floating_rules(self, rules):
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        filter_elt = tree.find("filter")
+        for interface, name in rules:
+            rule = ET.SubElement(filter_elt, "rule")
+            ET.SubElement(rule, "interface").text = interface
+            ET.SubElement(rule, "floating").text = "yes"
+            ET.SubElement(rule, "type").text = "pass"
+            for field in ("source", "destination"):
+                ET.SubElement(ET.SubElement(rule, field), "any")
+            if name is not None:
+                ET.SubElement(rule, "descr").text = name
+        tree.write(self.tmp_file, encoding="utf-8", short_empty_elements=False)
+
+    def test_aggregate_scoped_floating_purge(self):
+        self.load_floating_rules(
+            [
+                ("wan", "obsolete"),
+                ("opt1", "keep"),
+                ("lan", "keep"),
+                ("lan", "obsolete"),
+                ("lan", None),
+                ("lan", "ignored"),
+                ("lan,opt1", "shared"),
+                ("lan,missing", "partially unavailable"),
+            ]
+        )
+        args = dict(
+            interface_filter="FLOATING:LAN floating:vpn",
+            purge_rules=True,
+            ignored_rules=["ignored"],
+            aggregated_rules=[
+                dict(name="keep", floating=True, interface="lan"),
+                dict(name="obsolete", floating=True, interface="wan", state="absent"),
+                dict(name="shared", floating=True, interface="lan,vpn", state="absent"),
+            ],
+        )
+        with set_module_args(dict(args, _ansible_check_mode=True)):
+            preview = self.changed(True)
+            self.assertFalse(self.load_xml_result())
+            self.phpshell.assert_not_called()
+
+        with set_module_args(args):
+            result = self.changed(True)
+        self.assertEqual(result["result_rules"], preview["result_rules"])
+        self.assertTrue(self.load_xml_result())
+        self.assertEqual(
+            [(rule.findtext("interface"), rule.findtext("descr")) for rule in self.xml_result.findall("filter/rule[floating]")],
+            [("wan", "obsolete"), ("lan", "keep"), ("lan", "ignored"), ("lan,opt1", "shared"), ("lan,missing", "partially unavailable")],
+        )
+        self.assert_find_rule("any2any_ssh", "lan")
+        self.phpshell.reset_mock()
+        with set_module_args(args):
+            self.assertEqual(self.changed(False)["result_rules"], [])
+        self.phpshell.assert_not_called()
+
+    def test_aggregate_scoped_floating_order(self):
+        self.load_floating_rules([("wan", "anchor"), ("wan", "target"), ("lan", "target"), ("lan", "anchor")])
+        args = dict(
+            interface_filter="floating:lan",
+            aggregated_rules=[
+                dict(name="target", floating=True, interface="lan", action="block", after="anchor"),
+                dict(name="new rule", floating=True, interface="lan", source="any", destination="any", direction="any", before="anchor"),
+            ],
+        )
+        with set_module_args(args):
+            self.changed(True)
+        self.assertTrue(self.load_xml_result())
+        self.assertEqual(
+            [(rule.findtext("interface"), rule.findtext("descr"), rule.findtext("type")) for rule in self.xml_result.findall("filter/rule[floating]")],
+            [("wan", "anchor", "pass"), ("wan", "target", "pass"), ("lan", "new rule", "pass"), ("lan", "anchor", "pass"), ("lan", "target", "block")],
+        )
+        with set_module_args(args):
+            self.assertEqual(self.changed(False)["result_rules"], [])
+
+    def test_aggregate_scoped_floating_delete(self):
+        self.load_floating_rules([("wan", "obsolete"), ("lan", "obsolete")])
+        args = dict(
+            interface_filter="floating:lan",
+            aggregated_rules=[dict(name="obsolete", floating=True, interface="lan", state="absent")],
+        )
+        with set_module_args(args):
+            self.changed(True)
+        self.assert_find_rule("obsolete", "wan")
+        self.assert_not_find_rule("obsolete", "lan")
+
+    def test_aggregate_floating_filter_purge_scope(self):
+        for selector, purge_existing in (("floating:lan", False), ("floating:lan floating", True)):
+            with self.subTest(selector=selector):
+                self.xml_result = None
+                self.load_floating_rules([("lan,opt1", "shared")])
+                args = dict(
+                    interface_filter=selector,
+                    purge_rules=True,
+                    aggregated_rules=[],
+                    purge_rule_separators=True,
+                    aggregated_rule_separators=[dict(name="new separator", floating=True)],
+                )
+                with set_module_args(args):
+                    self.changed(True)
+                self.assert_find_rule_separator("new separator", "floatingrules")
+                self.assert_find_rule_separator("test_separator", "lan")
+                if purge_existing:
+                    self.assert_not_find_rule("shared", "lan,opt1")
+                    self.assert_not_find_rule_separator("test_sep_floating", "floatingrules")
+                else:
+                    self.assert_find_rule("shared", "lan,opt1")
+                    self.assert_find_rule_separator("test_sep_floating", "floatingrules")
+
     def test_aggregate_separators(self):
         """test creation of a some separators"""
         args = dict(
