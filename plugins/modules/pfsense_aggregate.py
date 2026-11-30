@@ -717,7 +717,10 @@ options:
     default: False
     type: bool
   interface_filter:
-    description: only apply rules and rules separators on those interfaces (separated by space)
+    description:
+      - Only manage rules and rule separators on the specified interfaces (separated by spaces).
+      - Use C(floating) for the entire floating tab, or C(floating:INTERFACE) for floating rules assigned only to INTERFACE.
+      - A scoped floating selector applies listed floating separators and leaves floating separator purging disabled.
     required: False
     type: str
   ignored_aliases:
@@ -916,17 +919,18 @@ class PFSenseModuleAggregate(object):
                 res.add(parsed)
         return res
 
-    def want_rule(self, rule_elt, rules, name_field="name"):
+    def want_rule(self, rule_elt, rules, name_field="name", scoped_floating=False):
         """return True if we want to keep rule_elt"""
         descr = rule_elt.find("descr")
         interface = rule_elt.find("interface")
         floating = rule_elt.find("floating") is not None
 
-        # probably not a rule
-        if descr is None or interface is None:
+        # Scoped firewall purges include unnamed rules.
+        if interface is None or (descr is None and (not scoped_floating or rule_elt.tag != "rule")):
             return True
 
-        if descr.text in self.module.params["ignored_rules"]:
+        name = descr.text if descr is not None else None
+        if name in self.module.params["ignored_rules"]:
             return True
 
         key = "{0}_{1}".format(interface.text, floating)
@@ -936,27 +940,28 @@ class PFSenseModuleAggregate(object):
         else:
             defined_rules = self.defined_rules[key]
             # a rule can only exists once on an interface
-            if descr.text in defined_rules:
+            if name in defined_rules:
                 return False
 
         for rule in rules:
             if rule["state"] == "absent":
                 continue
-            if rule[name_field] != descr.text:
+            if rule[name_field] != name:
                 continue
 
-            rule_floating = rule.get("floating") is not None and (
-                isinstance(rule["floating"], bool) and rule["floating"] or rule["floating"].lower() in ["yes", "true"]
-            )
+            rule_floating = rule.get("floating")
+            if isinstance(rule_floating, str):
+                rule_floating = rule_floating.lower() in ("yes", "true")
+            rule_floating = bool(rule_floating)
             if floating != rule_floating:
                 continue
 
-            if floating:
-                defined_rules.add(descr.text)
+            if floating and not scoped_floating:
+                defined_rules.add(name)
                 return True
             parsed = self.pfsense.parse_interface(rule["interface"], fail=False)
             if parsed is not None and parsed == interface.text:
-                defined_rules.add(descr.text)
+                defined_rules.add(name)
                 return True
         return False
 
@@ -1028,7 +1033,7 @@ class PFSenseModuleAggregate(object):
         return False
 
     @staticmethod
-    def is_filtered(interface_filter, params):
+    def is_filtered(interface_filter, params, allow_scoped_floating=False):
         if interface_filter is None:
             return False
 
@@ -1039,7 +1044,12 @@ class PFSenseModuleAggregate(object):
                 floating = "true" if params["floating"] else "false"
 
             if floating != "false" and floating != "no":
-                return "floating" not in interface_filter
+                if "floating" in interface_filter:
+                    return False
+                interface = params.get("interface")
+                if interface is None:
+                    return not (allow_scoped_floating and any(value.startswith("floating:") for value in interface_filter))
+                return "floating:" + interface.lower() not in interface_filter
 
         return params["interface"].lower() not in interface_filter
 
@@ -1048,6 +1058,9 @@ class PFSenseModuleAggregate(object):
 
         want = self.module.params["aggregated_rules"]
         interface_filter = self.module.params["interface_filter"].lower().split(" ") if self.module.params.get("interface_filter") is not None else None
+        scoped_floating = (
+            interface_filter is not None and "floating" not in interface_filter and any(value.startswith("floating:") for value in interface_filter)
+        )
 
         if want is None:
             return
@@ -1056,14 +1069,19 @@ class PFSenseModuleAggregate(object):
         if self.module.params["purge_rules"]:
             todel = []
             for rule_elt in self.pfsense_rules.root_elt:
-                if not self.want_rule(rule_elt, want):
+                if not self.want_rule(rule_elt, want, scoped_floating=scoped_floating):
                     params = {}
                     params["state"] = "absent"
-                    params["name"] = rule_elt.find("descr").text
+                    descr = rule_elt.find("descr")
+                    params["name"] = descr.text if descr is not None else None
 
                     if rule_elt.find("floating") is not None:
                         params["floating"] = True
-                        interfaces = rule_elt.find("interface").text.split(",")
+                        interfaces = (rule_elt.findtext("interface") or "").split(",")
+                        # Check before resolving display names so a shared rule stays shared
+                        # even if one of its interfaces is unavailable.
+                        if scoped_floating and len(interfaces) != 1:
+                            continue
                         params["interface"] = list()
                         for interface in interfaces:
                             target = self.pfsense.get_interface_display_name(interface, return_none=True)
@@ -1083,7 +1101,7 @@ class PFSenseModuleAggregate(object):
             for params in todel:
                 if self.is_filtered(interface_filter, params):
                     continue
-                self.pfsense_rules.run(params)
+                self.pfsense_rules.run(params, match_floating_interface=scoped_floating)
 
         # generating order if required
         if self.module.params.get("order_rules"):
@@ -1124,7 +1142,7 @@ class PFSenseModuleAggregate(object):
                 else:
                     if self.pfsense.parse_interface(params["interface"], fail=False) is None:
                         continue
-            self.pfsense_rules.run(params)
+            self.pfsense_rules.run(params, match_floating_interface=scoped_floating)
 
     def run_nat_outbounds_rules(self):
         """process input params to add/update/delete all nat_outbound rules"""
@@ -1287,7 +1305,7 @@ class PFSenseModuleAggregate(object):
 
         # processing aggregated parameter
         for params in want:
-            if self.is_filtered(interface_filter, params):
+            if self.is_filtered(interface_filter, params, allow_scoped_floating=True):
                 continue
             # Skip separators whose interface doesn't exist on this firewall
             if params.get("state", "present") != "absent" and params.get("interface") is not None and not params.get("floating"):
