@@ -118,9 +118,12 @@ class PFSenseAliasModule(PFSenseModuleBase):
             # the GUI does not allow to create 2 aliases with same name and differents types
             alias_elt = self.pfsense.find_alias(params["name"])
             if alias_elt is not None:
-                if params["type"] not in ["host", "network"] or alias_elt.find("type").text not in ["host", "network"]:
-                    if params["type"] != alias_elt.find("type").text:
-                        self.module.fail_json(msg="An alias with this name and a different type already exists: '{0}'".format(params["name"]))
+                existing_type = alias_elt.findtext("type")
+                if params["type"] not in ["host", "network"] or existing_type not in ["host", "network"]:
+                    if params["type"] != existing_type:
+                        self.module.fail_json(
+                            msg="Alias '{0}' already exists with type '{1}'; requested type is '{2}'".format(params["name"], existing_type, params["type"])
+                        )
 
             # Aliases cannot have the same name as an interface description
             if self.pfsense.get_interface_by_display_name(params["name"]) is not None:

@@ -268,7 +268,7 @@ class TestPFSenseAliasModule(TestPFSenseModule):
     def test_create_alias_duplicate(self):
         """test creation of a duplicate alias"""
         alias = dict(name="port_ssh", address="10.0.0.1 10.0.0.2", type="host")
-        self.do_alias_creation_test(alias, failed=True, msg="An alias with this name and a different type already exists: 'port_ssh'")
+        self.do_alias_creation_test(alias, failed=True, msg="Alias 'port_ssh' already exists with type 'port'; requested type is 'host'")
 
     def test_create_alias_invalid_name(self):
         """test creation of a new alias with invalid name"""
