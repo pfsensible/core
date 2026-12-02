@@ -4,6 +4,7 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import base64
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -14,8 +15,8 @@ from ansible_collections.pfsensible.core.plugins.modules import pfsense_rfc2136
 from .pfsense_module import TestPFSenseModule
 
 
-ENTRY = dict(descr="Office's DNS", host="office.example.com.", ttl=60, keyname="office-update.example.com.", keydata="dGVzdC1vbGQta2V5")
-NEW_KEY = "dGVzdC1uZXcta2V5"
+ENTRY = dict(descr="Office's DNS", host="office.example.com.", ttl=60, keyname="office-update.example.com.", keydata="test-old-key")
+NEW_KEY = "test new key"
 FORCED_UPDATE = """require_once("services.inc"); services_dnsupdate_process("", "office.example.com", true);"""
 
 
@@ -38,12 +39,22 @@ class TestPFSenseRfc2136Module(TestPFSenseModule):
     def entry(self):
         return ET.parse(self.config).find("dnsupdates/dnsupdate")
 
+    @staticmethod
+    def encoded_secret(secret):
+        return base64.b64encode(secret.encode("utf-8")).decode("ascii")
+
+    def assert_secrets_redacted(self, result, *secrets):
+        output = repr(result)
+        for secret in secrets:
+            self.assertNotIn(secret, output)
+            self.assertNotIn(self.encoded_secret(secret), output)
+
     def test_create_defaults_and_repeat(self):
         result = self.run_module(changed=True, **ENTRY)
         entry = self.entry()
         self.assertEqual(entry.findtext("host"), "office.example.com")
         self.assertEqual(entry.findtext("keyname"), ENTRY["keyname"])
-        self.assertEqual(entry.findtext("keydata"), ENTRY["keydata"])
+        self.assertEqual(entry.findtext("keydata"), self.encoded_secret(ENTRY["keydata"]))
         self.assertEqual(entry.findtext("ttl"), "60")
         self.assertEqual(entry.findtext("interface"), "wan")
         self.assertEqual(entry.findtext("keyalgorithm"), "hmac-md5")
@@ -53,7 +64,7 @@ class TestPFSenseRfc2136Module(TestPFSenseModule):
         for option in ("enable", "usetcp", "usepublicip"):
             self.assertIsNone(entry.find(option))
         self.assertTrue(result["commands"][0].startswith("create rfc2136 "))
-        self.assertNotIn(ENTRY["keydata"], repr(result))
+        self.assert_secrets_redacted(result, ENTRY["keydata"])
         after_create = self.config.read_bytes()
         self.run_module(**ENTRY)
         self.assertEqual(self.config.read_bytes(), after_create)
@@ -68,14 +79,13 @@ class TestPFSenseRfc2136Module(TestPFSenseModule):
         updated_entry.update(ttl=300, keydata=NEW_KEY)
         self.phpshell.reset_mock()
         result = self.run_module(changed=True, **updated_entry)
-        for key in (ENTRY["keydata"], NEW_KEY):
-            self.assertNotIn(key, repr(result))
+        self.assert_secrets_redacted(result, ENTRY["keydata"], NEW_KEY)
         self.phpshell.assert_called_once_with(FORCED_UPDATE, debug=False)
         entry = self.entry()
         self.assertEqual(entry.findtext("interface"), "Failover")
         self.assertEqual(entry.findtext("updatesource"), "lan")
         self.assertEqual(entry.findtext("ttl"), "300")
-        self.assertEqual(entry.findtext("keydata"), NEW_KEY)
+        self.assertEqual(entry.findtext("keydata"), self.encoded_secret(NEW_KEY))
         for field in ("enable", "usetcp", "usepublicip"):
             self.assertEqual(entry.findtext(field), "")
 
@@ -88,7 +98,8 @@ class TestPFSenseRfc2136Module(TestPFSenseModule):
 
     def test_check_mode_and_delete_by_description(self):
         before = self.config.read_bytes()
-        self.run_module(changed=True, **ENTRY, enable=True, _ansible_check_mode=True)
+        result = self.run_module(changed=True, **ENTRY, enable=True, _ansible_check_mode=True)
+        self.assert_secrets_redacted(result, ENTRY["keydata"])
         self.assertEqual(self.config.read_bytes(), before)
         self.phpshell.assert_not_called()
 
@@ -97,10 +108,10 @@ class TestPFSenseRfc2136Module(TestPFSenseModule):
         after_create = self.config.read_bytes()
         absent = dict(descr=ENTRY["descr"], state="absent")
         result = self.run_module(changed=True, **absent, _ansible_check_mode=True)
-        self.assertNotIn(ENTRY["keydata"], repr(result))
+        self.assert_secrets_redacted(result, ENTRY["keydata"])
         self.assertEqual(self.config.read_bytes(), after_create)
         result = self.run_module(changed=True, **absent)
-        self.assertNotIn(ENTRY["keydata"], repr(result))
+        self.assert_secrets_redacted(result, ENTRY["keydata"])
         self.assertIsNone(self.entry())
         self.run_module(**absent)
         self.phpshell.assert_not_called()
@@ -132,8 +143,6 @@ class TestPFSenseRfc2136Module(TestPFSenseModule):
             ("ttl", 2147483648),
             ("keyname", "invalid/key"),
             ("keydata", ""),
-            ("keydata", "raw secret"),
-            ("keydata", "dGVzdA==\n"),
             ("server", "192.0.2.999"),
             ("server", "ns.example.com 65536"),
             ("server", "ns.example.com\n"),
