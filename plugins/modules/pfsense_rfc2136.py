@@ -58,6 +58,7 @@ options:
   keyname:
     description:
       - TSIG key name configured on the DNS server.
+      - Underscores and an optional trailing dot are accepted.
       - Required when O(state=present).
     type: str
   keyalgorithm:
@@ -68,7 +69,7 @@ options:
     type: str
   keydata:
     description:
-      - Base64-encoded TSIG secret.
+      - Plain TSIG secret. The module uses UTF-8 for text and stores the resulting bytes as Base64 in pfSense.
       - Required when O(state=present).
     type: str
   server:
@@ -136,6 +137,7 @@ import base64
 import re
 
 from ansible.module_utils.basic import AnsibleModule
+from ansible.module_utils.common.text.converters import to_bytes
 from ansible_collections.pfsensible.core.plugins.module_utils.arg_route import p2o_interface_with_gwgroup
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
 
@@ -174,6 +176,14 @@ RFC2136_CREATE_DEFAULT = dict(
 )
 
 DNS_LABEL = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
+# The pfSense RFC 2136 form uses is_domain() with wildcards disabled.
+KEY_NAME = re.compile(
+    r"(?:(?:[a-z0-9_]|[a-z0-9_][a-z0-9_-]*[a-z0-9_])\.)*"
+    r"(?:[a-z0-9_]|[a-z0-9_][a-z0-9_-]*[a-z0-9_.])",
+    re.IGNORECASE | re.ASCII,
+)
+REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+REDACTED_PREVIOUS = "(previous value)"
 
 
 def valid_dns_name(value):
@@ -185,6 +195,11 @@ def valid_dns_name(value):
 def p2o_host(self, name, params, obj):
     # pfSense's nsupdate command builder adds the hostname's root dot.
     obj[name] = params[name].rstrip(".")
+
+
+def p2o_keydata(self, name, params, obj):
+    # Preserve binary secrets produced by Ansible's b64decode filter.
+    obj[name] = base64.b64encode(to_bytes(params[name], errors="surrogate_or_strict")).decode("ascii")
 
 
 def p2o_updatesource(self, name, params, obj):
@@ -209,7 +224,12 @@ class PFSenseRfc2136Module(PFSenseModuleBase):
             name="pfsense_rfc2136",
             root="dnsupdates",
             node="dnsupdate",
-            arg_route=dict(interface=dict(parse=p2o_interface_with_gwgroup), host=dict(parse=p2o_host), updatesource=dict(parse=p2o_updatesource)),
+            arg_route=dict(
+                interface=dict(parse=p2o_interface_with_gwgroup),
+                host=dict(parse=p2o_host),
+                keydata=dict(parse=p2o_keydata),
+                updatesource=dict(parse=p2o_updatesource),
+            ),
             create_default=RFC2136_CREATE_DEFAULT,
             create_root=True,
             bool_style="absent/present",
@@ -221,20 +241,20 @@ class PFSenseRfc2136Module(PFSenseModuleBase):
         if self.params["state"] == "absent":
             return
 
-        for field in ("host", "zone", "keyname"):
+        for field in ("host", "zone"):
             value = self.params[field]
             if (field != "zone" or value) and not valid_dns_name(value):
                 self.module.fail_json(msg=f"{field} must be a valid DNS name")
+
+        if not KEY_NAME.fullmatch(self.params["keyname"]):
+            self.module.fail_json(msg="keyname must be a valid DNS domain-like name")
 
         ttl = self.params["ttl"]
         if isinstance(ttl, bool) or not 0 <= ttl <= 2147483647:
             self.module.fail_json(msg="ttl must be an integer between 0 and 2147483647")
 
-        try:
-            if not base64.b64decode(self.params["keydata"], validate=True):
-                raise ValueError
-        except ValueError:
-            self.module.fail_json(msg="keydata must be a nonempty base64-encoded TSIG secret")
+        if not self.params["keydata"]:
+            self.module.fail_json(msg="keydata must be a nonempty TSIG secret")
 
         server = self.params["server"]
         if server:
@@ -257,14 +277,17 @@ class PFSenseRfc2136Module(PFSenseModuleBase):
 
     def format_cli_field(self, after, field, **kwargs):
         if field == "keydata" and field in after:
-            after = dict(after, keydata="VALUE_SPECIFIED_IN_NO_LOG_PARAMETER")
+            after = dict(after, keydata=REDACTED)
         return super(PFSenseRfc2136Module, self).format_cli_field(after, field, **kwargs)
 
     def _run_post(self):
-        # Ansible can only redact secrets supplied in the current task.
-        for side, snapshot in self.diff.items():
-            if "keydata" in snapshot:
-                self.diff[side] = dict(snapshot, keydata="VALUE_SPECIFIED_IN_NO_LOG_PARAMETER")
+        # The snapshots contain encoded secrets, including the previously stored value.
+        before, after = self.diff["before"], self.diff["after"]
+        if "keydata" in before:
+            rotated = "keydata" in after and before["keydata"] != after["keydata"]
+            self.diff["before"] = dict(before, keydata=REDACTED_PREVIOUS if rotated else REDACTED)
+        if "keydata" in after:
+            self.diff["after"] = dict(after, keydata=REDACTED)
 
     def _update(self):
         if self.params["state"] == "absent" or self.target_elt.find("enable") is None:
