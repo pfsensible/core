@@ -5,13 +5,14 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 import base64
+import json
 import xml.etree.ElementTree as ET
 
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_openvpn_aggregate
 from .pfsense_module import TestPFSenseModule
-from .test_pfsense_openvpn_server import TLSKEY
+from .test_pfsense_openvpn_server import OTHER_TLSKEY, REDACTED, TLSKEY
 
 # ovpns2 and delvpnuser as the fixture has them
 SERVER2 = dict(name="ovpns2", mode="p2p_tls", ca="OpenVPN CA", local_port=1195, tls=TLSKEY, tls_type="auth")
@@ -67,8 +68,9 @@ class TestPFSenseOpenVPNAggregateModule(TestPFSenseModule):
         return self.calls[0]
 
     def test_noop(self):
-        self.run_aggregate(changed=False, aggregated_openvpn_servers=[SERVER2], aggregated_openvpn_overrides=[OVERRIDE])
+        result = self.run_aggregate(changed=False, aggregated_openvpn_servers=[SERVER2], aggregated_openvpn_overrides=[OVERRIDE], _ansible_diff=True)
         self.assertEqual(self.calls, [])
+        self.assertNotIn("diff", result)
 
     def test_purge_servers_check_mode(self):
         result = self.run_aggregate(aggregated_openvpn_servers=[SERVER2], purge_openvpn_servers=True, _ansible_check_mode=True)
@@ -86,11 +88,13 @@ class TestPFSenseOpenVPNAggregateModule(TestPFSenseModule):
 
     def test_purge_copies(self):
         self.extra = [CLIENT, SERVER2_COPY]
-        result = self.run_aggregate(aggregated_openvpn_servers=[SERVER2], purge_openvpn_servers=True)
+        result = self.run_aggregate(aggregated_openvpn_servers=[SERVER2], purge_openvpn_servers=True, _ansible_diff=True)
         self.assertEqual(result["result_openvpn_servers"], ["delete openvpn_server 'ovpns1'", "delete openvpn_server 'ovpns2'"])
         (command, config) = self.php_command()
         self.assertIn("openvpn_delete('server', array('vpnid' => '1'));\nopenvpn_delete('server', array('vpnid' => '5'));\n", command)
         self.assertEqual([elt.findtext("vpnid") for elt in config.find("openvpn").findall("openvpn-server")], ["2"])
+        self.assertEqual([entry["vpnid"] for entry in result["diff"]["before"]["openvpn_servers"]], ["1", "2", "5"])
+        self.assertEqual([entry["vpnid"] for entry in result["diff"]["after"]["openvpn_servers"]], ["2"])
 
     def test_purge_clients(self):
         result = self.run_aggregate(aggregated_openvpn_clients=[], purge_openvpn_clients=True)
@@ -113,6 +117,62 @@ class TestPFSenseOpenVPNAggregateModule(TestPFSenseModule):
         self.assertIn("if (in_array($ovpn['vpnid'], array('2'), true)) { openvpn_resync('server', $ovpn); }", command)
         self.assertIn("openvpn_resync_csc_all();", command)
         self.assertNotIn("openvpn_delete", command)
+        self.assertNotIn("diff", result)
+
+    def test_diff_reports_all_openvpn_sections_in_check_and_apply_modes(self):
+        params = dict(
+            aggregated_openvpn_servers=[dict(SERVER2, tunnel_network="10.10.10.10/24")],
+            aggregated_openvpn_clients=[dict(name="ovpnc3", state="absent")],
+            aggregated_openvpn_overrides=[dict(name="vpnuser1", server_list=["ovpns2"])],
+            _ansible_diff=True,
+        )
+        diff = self.run_aggregate(_ansible_check_mode=True, **params)["diff"]
+        before, after = diff["before"], diff["after"]
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.names("openvpn-client"), ["ovpnc3"])
+        self.assertEqual(self.names("openvpn-csc", "common_name"), ["delvpnuser"])
+        self.assertNotEqual(before["openvpn_servers"][1]["tunnel_network"], "10.10.10.10/24")
+        self.assertEqual(after["openvpn_servers"][1]["tunnel_network"], "10.10.10.10/24")
+        self.assertEqual(before["openvpn_servers"][1]["tls"], after["openvpn_servers"][1]["tls"])
+        self.assertEqual([client["description"] for client in before["openvpn_clients"]], ["ovpnc3"])
+        self.assertEqual(after["openvpn_clients"], [])
+        self.assertEqual([override["common_name"] for override in before["openvpn_overrides"]], ["delvpnuser"])
+        self.assertEqual([override["common_name"] for override in after["openvpn_overrides"]], ["delvpnuser", "vpnuser1"])
+        self.assertEqual(after["openvpn_overrides"][1]["server_list"], "2")
+
+        self.assertEqual(self.run_aggregate(**params)["diff"], diff)
+        (_command, config) = self.php_command()
+        self.assertEqual(config.findtext("openvpn/openvpn-server[vpnid='2']/tunnel_network"), "10.10.10.10/24")
+        self.assertEqual(self.names("openvpn-client", root=config), [])
+        self.assertEqual(self.names("openvpn-csc", "common_name", root=config), ["delvpnuser", "vpnuser1"])
+
+    def test_diff_masks_stored_and_replacement_secrets(self):
+        client = ET.fromstring(CLIENT)
+        ET.SubElement(client, "shared_key").text = TLSKEY
+        ET.SubElement(client, "auth_pass").text = "stored-vpn-password"
+        ET.SubElement(client, "proxy_passwd").text = "stored-proxy-password"
+        self.extra = [ET.tostring(client, encoding="unicode")]
+
+        result = self.run_aggregate(
+            aggregated_openvpn_servers=[dict(SERVER2, tls=OTHER_TLSKEY)],
+            aggregated_openvpn_clients=[],
+            purge_openvpn_clients=True,
+            _ansible_diff=True,
+        )
+        diff = result["diff"]
+        before, after = diff["before"], diff["after"]
+        self.assertEqual(set(before), {"openvpn_servers", "openvpn_clients"})
+        self.assertEqual(set(after), set(before))
+        server_before, server_after = before["openvpn_servers"][1], after["openvpn_servers"][1]
+        self.assertTrue(server_before["tls"].startswith(REDACTED))
+        self.assertTrue(server_after["tls"].startswith(REDACTED))
+        self.assertNotEqual(server_before["tls"], server_after["tls"])
+        self.assertEqual({key for key in server_before if server_before[key] != server_after[key]}, {"tls"})
+        for field in ("shared_key", "auth_pass", "proxy_passwd"):
+            self.assertTrue(before["openvpn_clients"][0][field].startswith(REDACTED))
+        serialized = json.dumps(diff)
+        for secret in (TLSKEY, OTHER_TLSKEY, "stored-vpn-password", "stored-proxy-password"):
+            self.assertNotIn(secret, serialized)
 
     def test_overrides(self):
         result = self.run_aggregate(aggregated_openvpn_overrides=[dict(name="vpnuser1", block=True)], purge_openvpn_overrides=True)
@@ -144,10 +204,14 @@ class TestPFSenseOpenVPNAggregateModule(TestPFSenseModule):
         self.assertEqual(len(self.calls), 1)
 
     def test_purge_overrides_for_one_server_check_mode(self):
-        result = self.run_aggregate(aggregated_openvpn_overrides=[], purge_openvpn_overrides=True, purge_openvpn_overrides_server=1, _ansible_check_mode=True)
+        result = self.run_aggregate(
+            aggregated_openvpn_overrides=[], purge_openvpn_overrides=True, purge_openvpn_overrides_server=1, _ansible_check_mode=True, _ansible_diff=True
+        )
         self.assertEqual(result["result_openvpn_overrides"], ["delete openvpn_override 'delvpnuser'"])
         self.assertEqual(self.calls, [])
         self.assertEqual(self.names("openvpn-csc", "common_name"), ["delvpnuser"])
+        self.assertEqual([override["common_name"] for override in result["diff"]["before"]["openvpn_overrides"]], ["delvpnuser"])
+        self.assertEqual(result["diff"]["after"], {"openvpn_overrides": []})
 
     def test_purge_overrides_unknown_server(self):
         with set_module_args(dict(aggregated_openvpn_overrides=[], purge_openvpn_overrides=True, purge_openvpn_overrides_server="unknown")):
