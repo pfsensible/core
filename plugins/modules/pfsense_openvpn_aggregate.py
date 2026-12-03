@@ -22,7 +22,7 @@ description:
   - config.xml is written once. Then the deleted servers and clients are stopped, and the created or updated ones restarted.
 notes:
   - aggregated_* use the same options definitions than pfsense corresponding module
-  - With a purge, every entry that no item resolves to is deleted, copies of a listed name included. Servers and clients are
+  - A purge deletes entries in scope that no listed item resolves to, including copies of a listed name. Servers and clients are
     found by their description, overrides by their common name.
   - A server whose interface (ovpnsN) is assigned cannot be deleted. The module fails, as M(pfsensible.core.pfsense_openvpn_server) does.
   - In check mode, the results list what would be created, updated and deleted, and nothing runs on the firewall.
@@ -763,10 +763,18 @@ options:
     default: False
     type: bool
   purge_openvpn_overrides:
-    description: delete all the OpenVPN overrides that are not defined into aggregated_openvpn_overrides
+    description: Delete OpenVPN overrides omitted from O(aggregated_openvpn_overrides).
     required: False
     default: False
     type: bool
+  purge_openvpn_overrides_server:
+    description:
+      - Limit O(purge_openvpn_overrides) to overrides assigned exclusively to this OpenVPN server.
+      - Specify the server description or its numeric VPN ID. The server must exist after any server changes in this task.
+      - The purge preserves overrides assigned to multiple servers and overrides that apply to all servers.
+      - This option only filters the purge. Listed overrides are processed as usual.
+      - Set O(aggregated_openvpn_overrides) to an empty list to purge every override assigned exclusively to the server.
+    type: str
 """
 
 EXAMPLES = """
@@ -778,6 +786,13 @@ EXAMPLES = """
       - { name: alice, server_list: [Remote access], custom_options: "ifconfig-push 10.8.0.10 255.255.255.0" }
     purge_openvpn_servers: true
     purge_openvpn_overrides: true
+
+- name: Manage Remote access overrides and purge stale overrides exclusive to that server
+  pfsensible.core.pfsense_openvpn_aggregate:
+    aggregated_openvpn_overrides:
+      - { name: alice, server_list: [Remote access], custom_options: "ifconfig-push 10.8.0.10 255.255.255.0" }
+    purge_openvpn_overrides: true
+    purge_openvpn_overrides_server: Remote access
 
 - name: Only show the OpenVPN clients that are not listed
   pfsensible.core.pfsense_openvpn_aggregate:
@@ -847,7 +862,7 @@ class PFSenseModuleOpenVPNAggregate(object):
         self.deleted = []
         self.resync = dict(server=[], client=[], csc=[])
 
-    def run(self, pfmodule, mode, want, purge, tag, field, argument_spec):
+    def run(self, pfmodule, mode, want, purge, tag, field, argument_spec, purge_server_vpnid=None):
         """process input params to add/update/delete entries, then delete the others if required"""
         if want is None:
             return
@@ -864,12 +879,16 @@ class PFSenseModuleOpenVPNAggregate(object):
             elif changed:
                 self._deleted(pfmodule, mode)
 
-        # delete every other entry by element: copies of a listed name, or entries without a name, included
+        # Purge by element so copies of a listed name and entries without a name are eligible too.
         if purge:
             defaults = dict((name, option.get("default")) for name, option in argument_spec.items())
             for elt in pfmodule.root_elt.findall(tag):
                 if id(elt) in kept:
                     continue
+                if purge_server_vpnid is not None:
+                    server_ids = {vpnid.strip() for vpnid in elt.findtext("server_list", "").split(",")}
+                    if server_ids != {purge_server_vpnid}:
+                        continue
                 name = elt.findtext(field) or ""
                 pfmodule.params = dict(defaults, name=name, state="absent")
                 pfmodule.obj = {field: name}
@@ -931,6 +950,7 @@ def main():
         purge_openvpn_servers=dict(default=False, type="bool"),
         purge_openvpn_clients=dict(default=False, type="bool"),
         purge_openvpn_overrides=dict(default=False, type="bool"),
+        purge_openvpn_overrides_server=dict(type="str"),
     )
 
     required_one_of = [
@@ -965,14 +985,21 @@ def main():
         "description",
         OPENVPN_CLIENT_ARGUMENT_SPEC,
     )
+    overrides = params["aggregated_openvpn_overrides"]
+    purge_overrides = params["purge_openvpn_overrides"]
+    purge_server = params["purge_openvpn_overrides_server"]
+    purge_server_vpnid = None
+    if overrides is not None and purge_overrides and purge_server is not None:
+        purge_server_vpnid = pfmodule.pfsense_overrides.get_server_vpnid(purge_server)
     pfmodule.run(
         pfmodule.pfsense_overrides,
         "csc",
-        params["aggregated_openvpn_overrides"],
-        params["purge_openvpn_overrides"],
+        overrides,
+        purge_overrides,
         "openvpn-csc",
         "common_name",
         OPENVPN_OVERRIDE_ARGUMENT_SPEC,
+        purge_server_vpnid=purge_server_vpnid,
     )
 
     pfmodule.commit_changes()

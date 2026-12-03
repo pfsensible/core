@@ -125,6 +125,36 @@ class TestPFSenseOpenVPNAggregateModule(TestPFSenseModule):
         self.assertNotIn("openvpn_resync(", command)
         self.assertEqual(self.names("openvpn-csc", "common_name", root=config), ["vpnuser1"])
 
+    def test_purge_overrides_for_one_server(self):
+        self.extra.extend(
+            "<openvpn-csc><common_name>{0}</common_name><server_list>{1}</server_list></openvpn-csc>".format(name, servers)
+            for name, servers in [("stale", "1"), ("other", "2"), ("shared", "1,2"), ("global", "")]
+        )
+        params = dict(aggregated_openvpn_overrides=[OVERRIDE], purge_openvpn_overrides=True, purge_openvpn_overrides_server="ovpns1")
+        result = self.run_aggregate(**params)
+        self.assertEqual(result["result_openvpn_overrides"], ["delete openvpn_override 'stale'"])
+        (command, config) = self.php_command()
+        self.assertIn("openvpn_delete_csc(array('common_name' => 'stale', 'server_list' => '1'));", command)
+        self.assertEqual(self.names("openvpn-csc", "common_name", root=config), ["delvpnuser", "other", "shared", "global"])
+
+        with set_module_args(params):
+            result = self.changed(False)
+        self.assertFalse(result["changed"], result)
+        self.assertEqual(result["result_openvpn_overrides"], [])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_purge_overrides_for_one_server_check_mode(self):
+        result = self.run_aggregate(aggregated_openvpn_overrides=[], purge_openvpn_overrides=True, purge_openvpn_overrides_server=1, _ansible_check_mode=True)
+        self.assertEqual(result["result_openvpn_overrides"], ["delete openvpn_override 'delvpnuser'"])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.names("openvpn-csc", "common_name"), ["delvpnuser"])
+
+    def test_purge_overrides_unknown_server(self):
+        with set_module_args(dict(aggregated_openvpn_overrides=[], purge_openvpn_overrides=True, purge_openvpn_overrides_server="unknown")):
+            self.execute_module(failed=True, msg="Could not find openvpn server 'unknown'")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.names("openvpn-csc", "common_name"), ["delvpnuser"])
+
     def test_absent_item(self):
         result = self.run_aggregate(aggregated_openvpn_overrides=[dict(name="delvpnuser", state="absent")])
         self.assertEqual(result["result_openvpn_overrides"], ["delete openvpn_override 'delvpnuser'"])
@@ -133,7 +163,7 @@ class TestPFSenseOpenVPNAggregateModule(TestPFSenseModule):
 
     def test_update_override_created_in_same_run(self):
         result = self.run_aggregate(aggregated_openvpn_overrides=[dict(name="vpnuser1", descr="Initial"), dict(name="vpnuser1", descr="Updated")])
-        (_, config) = self.php_command()
+        (_command, config) = self.php_command()
         self.assertEqual(self.names("openvpn-csc", "common_name", root=config), ["delvpnuser", "vpnuser1"])
         self.assertEqual(config.findtext("openvpn/openvpn-csc[common_name='vpnuser1']/description"), "Updated")
         self.assertEqual(
@@ -143,7 +173,7 @@ class TestPFSenseOpenVPNAggregateModule(TestPFSenseModule):
 
     def test_recreate_override_deleted_in_same_run(self):
         result = self.run_aggregate(aggregated_openvpn_overrides=[dict(name="delvpnuser", state="absent"), dict(name="delvpnuser", descr="Replacement")])
-        (_, config) = self.php_command()
+        (_command, config) = self.php_command()
         self.assertEqual(self.names("openvpn-csc", "common_name", root=config), ["delvpnuser"])
         self.assertEqual(config.findtext("openvpn/openvpn-csc[common_name='delvpnuser']/description"), "Replacement")
         self.assertEqual(
