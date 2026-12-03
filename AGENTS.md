@@ -34,6 +34,9 @@ changes.
 - Start with a focused run, for example
   `ansible-test units --requirements tests/unit/plugins/modules/test_pfsense_dns_resolver.py`.
   CI also runs `ansible-test sanity`, `ruff check`, and `ruff format --check --diff`.
+- Use descriptive underscore-prefixed names for deliberately unused unpacked
+  values, such as `_command`. Ansible's pylint check flags a bare `_` binding.
+  Run `ansible-test sanity --test pylint` with the paths of changed Python files.
 - In new Python unit tests, put the standard Ansible boilerplate after the
   copyright and license comments and before the other imports.
 
