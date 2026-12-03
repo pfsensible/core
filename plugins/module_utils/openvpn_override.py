@@ -102,7 +102,6 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
             self.param_force["push_reset"] = None
         self.name = "pfsense_openvpn_override"
         self.root_elt = self.pfsense.get_element("openvpn")
-        self.openvpn_csc_elt = self.root_elt.findall("openvpn-csc")
         self.obj = dict()
 
     ##############################
@@ -157,19 +156,11 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
     #
     def _find_openvpn_csc(self, value, field="common_name"):
         """return openvpn-csc element"""
-        i = 0
-        for csc_elt in self.openvpn_csc_elt:
+        for index, csc_elt in enumerate(self.root_elt.findall("openvpn-csc")):
             field_elt = csc_elt.find(field)
             if field_elt is not None and field_elt.text == value:
-                return (csc_elt, i)
-            i += 1
+                return (csc_elt, index)
         return (None, -1)
-
-    def _find_last_openvpn_idx(self):
-        i = 0
-        for elt in self.openvpn_csc_elt:
-            i += 1
-        return i
 
     def _copy_and_update_target(self):
         """update the XML target_elt"""
@@ -193,7 +184,7 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
         self.diff["before"] = ""
         self.diff["after"] = self.obj
         self.result["changed"] = True
-        self.idx = self._find_last_openvpn_idx()
+        self.idx = len(self.root_elt.findall("openvpn-csc"))
         return target_elt
 
     def _find_target(self):
