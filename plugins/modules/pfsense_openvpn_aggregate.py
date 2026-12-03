@@ -26,6 +26,13 @@ notes:
     found by their description, overrides by their common name.
   - A server whose interface (ovpnsN) is assigned cannot be deleted. The module fails, as M(pfsensible.core.pfsense_openvpn_server) does.
   - In check mode, the results list what would be created, updated and deleted, and nothing runs on the firewall.
+attributes:
+  check_mode:
+    description: Predict changes without saving or applying the configuration.
+    support: full
+  diff_mode:
+    description: Show the OpenVPN configuration before and after the task.
+    support: full
 options:
   aggregated_openvpn_servers:
     description: Dict of OpenVPN servers to apply on the target
@@ -818,6 +825,13 @@ result_openvpn_overrides:
     returned: success
     type: list
     sample: ["create openvpn_override 'alice', common_name='alice'", "delete openvpn_override 'bob'"]
+diff:
+    description:
+      - Before and after snapshots of changed OpenVPN configuration sections, including in check mode.
+      - Sections are keyed by C(openvpn_servers), C(openvpn_clients), and C(openvpn_overrides).
+      - TLS keys, shared keys, and client and proxy passwords are masked.
+    returned: when diff mode is enabled and there are configuration differences
+    type: dict
 """
 
 from ansible.module_utils.basic import AnsibleModule
@@ -837,6 +851,7 @@ from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_server imp
     PFSenseOpenVPNServerModule,
     OPENVPN_SERVER_ARGUMENT_SPEC,
     OPENVPN_SERVER_REQUIRED_IF,
+    REDACTED,
 )
 
 RESYNC = (
@@ -861,6 +876,36 @@ class PFSenseModuleOpenVPNAggregate(object):
         # What to run once config.xml is written: the entries deleted, then the ones to restart
         self.deleted = []
         self.resync = dict(server=[], client=[], csc=[])
+        self.before = self._snapshot() if module._diff else None
+
+    def _snapshot(self):
+        """Capture OpenVPN entries in configuration order, including duplicate names."""
+        paths = {
+            "openvpn_servers": "openvpn/openvpn-server",
+            "openvpn_clients": "openvpn/openvpn-client",
+            "openvpn_overrides": "openvpn/openvpn-csc",
+        }
+        return {section: [self.pfsense.element_to_dict(elt) for elt in self.pfsense.get_elements(path)] for section, path in paths.items()}
+
+    @staticmethod
+    def _redact_diff(value, replacements, field=""):
+        if isinstance(value, dict):
+            return {key: PFSenseModuleOpenVPNAggregate._redact_diff(item, replacements, key) for key, item in value.items()}
+        if isinstance(value, list):
+            return [PFSenseModuleOpenVPNAggregate._redact_diff(item, replacements, field) for item in value]
+        if value and (field in ("tls", "shared_key", "auth_pass") or "password" in field or "passwd" in field):
+            # Keep secret-only changes visible without returning the stored values.
+            return replacements.setdefault(value, "{0} ({1})".format(REDACTED, len(replacements) + 1))
+        return value
+
+    def _configuration_diff(self):
+        after = self._snapshot()
+        sections = [section for section in after if self.before[section] != after[section]]
+        replacements = {}
+        return {
+            "before": self._redact_diff({section: self.before[section] for section in sections}, replacements),
+            "after": self._redact_diff({section: after[section] for section in sections}, replacements),
+        }
 
     def run(self, pfmodule, mode, want, purge, tag, field, argument_spec, purge_server_vpnid=None):
         """process input params to add/update/delete entries, then delete the others if required"""
@@ -939,6 +984,10 @@ class PFSenseModuleOpenVPNAggregate(object):
         result["changed"] = changed
         result["stdout"] = stdout
         result["stderr"] = stderr
+        if changed and self.before is not None:
+            diff = self._configuration_diff()
+            if diff["after"]:
+                result["diff"] = diff
         self.module.exit_json(**result)
 
 
