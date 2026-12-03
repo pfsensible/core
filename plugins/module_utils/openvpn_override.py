@@ -107,16 +107,20 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
     ##############################
     # params processing
     #
+    def get_server_vpnid(self, server):
+        """Resolve an OpenVPN server description or VPN ID to its VPN ID."""
+        server_text = str(server)
+        field = "vpnid" if isinstance(server, int) or server_text.isdigit() else "description"
+        matches = [elt for elt in self.root_elt.findall("openvpn-server") if elt.findtext(field) == server_text]
+        if len(matches) > 1:
+            self.module.fail_json(msg="Found multiple OpenVPN servers matching '%s'" % server)
+        vpnid = matches[0].findtext("vpnid") if matches else None
+        if not vpnid:
+            self.module.fail_json(msg="Could not find openvpn server '%s'" % server)
+        return vpnid
+
     def _parse_server_list(self, name, params, obj):
-        server_list = []
-        for server in params[name]:
-            if isinstance(server, int) or (isinstance(server, str) and server.isdigit()):
-                server_elt = self.pfsense.find_elt("openvpn-server", str(server), "vpnid", root_elt=self.root_elt)
-            else:
-                server_elt = self.pfsense.find_elt("openvpn-server", server, "description", root_elt=self.root_elt)
-            if server_elt is None:
-                self.module.fail_json(msg="Could not find openvpn server '%s'" % server)
-            server_list.append(server_elt.find("vpnid").text)
+        server_list = [self.get_server_vpnid(server) for server in params[name]]
         obj[name] = ",".join(server_list)
         self.result["vpnids"] = server_list
 
