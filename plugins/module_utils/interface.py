@@ -436,7 +436,7 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
     def _get_interface_list(self):
         # The configuration is read through config_get_path() when pfSense has it: pfSense Plus can serve its configuration
         # from a controller (Netgate Nexus), and then leaves $config unset.
-        return self.pfsense.php(
+        interfaces = self.pfsense.php(
             "require_once('/etc/inc/interfaces.inc');"
             "$cfg = function_exists('config_get_path') ? config_get_path('', []) : $config;"
             "$portlist = get_interface_list();"
@@ -495,7 +495,14 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             "foreach ($ipsec_descrs as $ifname => $ifdescr) $portlist[$ifname] = array('descr' => $ifdescr);"
             ""
             "echo json_encode($portlist, JSON_PRETTY_PRINT);"
-        )
+        ) or {}
+
+        # Aggregate VLAN additions are staged in XML and applied before interface setup.
+        for vlan in self.pfsense.get_elements("vlans/vlan"):
+            vlanif = vlan.findtext("vlanif")
+            if vlanif:
+                interfaces.setdefault(vlanif, self.pfsense.element_to_dict(vlan))
+        return interfaces
 
     def _get_media_mode(self, interface):
         """Find all possible media options for the interface"""

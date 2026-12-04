@@ -139,6 +139,16 @@ class TestPFSenseInterfaceModule(TestPFSenseModule):
         command = "create interface 'VOICE', port='vmx0.100'"
         self.do_module_test(interface, command=command)
 
+    def test_interface_create_on_configured_vlan_with_no_php_inventory(self):
+        def php_response(command):
+            if "get_interface_list()" in command:
+                return None
+            return ["autoselect"]
+
+        self.php.side_effect = php_response
+        interface = dict(descr="VOICE", interface="vmx0.100")
+        self.do_module_test(interface, command="create interface 'VOICE', port='vmx0.100'")
+
     def test_interface_create_static(self):
         """test creation of a new interface with a static ip"""
         interface = dict(descr="VOICE", interface="vmx0.100", ipv4_type="static", ipv4_address="10.20.30.40", ipv4_prefixlen=24)
@@ -464,7 +474,10 @@ class TestPFSenseInterfaceModule(TestPFSenseModule):
         interface = dict(
             descr="wlan_1100", interface="vmx1.1200", enable=True, ipv4_type="static", ipv4_address="172.16.151.210", ipv4_prefixlen=24, ipv4_gateway="voice_gw"
         )
-        msg = "vmx1.1200 can't be assigned. Interface may only be one the following: ['vmx0', 'vmx1', 'vmx2', 'vmx3', 'vmx0.100', 'vmx1.1100']"
+        msg = (
+            "vmx1.1200 can't be assigned. Interface may only be one the following: "
+            "['vmx0', 'vmx1', 'vmx2', 'vmx3', 'vmx0.100', 'vmx1.1100', 'vmx1.100', 'vmx2.1100']"
+        )
         self.do_module_test(interface, failed=True, msg=msg)
 
     def test_interface_error_eq(self):

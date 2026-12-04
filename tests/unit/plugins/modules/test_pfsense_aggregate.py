@@ -294,6 +294,43 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
         self.assert_xml_elt_dict("gateways", {"name": "UPSTREAM_GW"}, {"interface": "wan", "gateway": "192.0.2.1"})
         self.assertEqual(self.xml_result.findtext("interfaces/wan/gateway"), "UPSTREAM_GW")
 
+    def test_aggregate_assigns_new_vlan_to_interface(self):
+        self.load_fixtures()
+
+        def php_response(command):
+            if "get_interface_list()" in command:
+                # The new VLAN exists only in the in-memory XML until the aggregate is saved.
+                return {"vmx0": {}}
+            return ["autoselect"]
+
+        self.php.side_effect = php_response
+        args = dict(
+            aggregated_vlans=[dict(vlan_id=101, interface="vmx0", descr="voice")],
+            aggregated_interfaces=[dict(descr="VOICE", interface="vmx0.101", enable=True)],
+        )
+        with set_module_args(dict(args, _ansible_check_mode=True)):
+            preview = self.changed(True)
+        self.assertFalse(self.load_xml_result())
+        self.phpshell.assert_not_called()
+
+        with set_module_args(args):
+            result = self.changed(True)
+        self.assertEqual(result["result_vlans"], preview["result_vlans"])
+        self.assertEqual(result["result_interfaces"], preview["result_interfaces"])
+        self.assert_find_vlan("vmx0", "101")
+        interface = self.find_xml_tag(self.xml_result.find("interfaces"), {"descr": "VOICE", "if": "vmx0.101"})
+        self.assertIsNotNone(interface)
+        self.phpshell.assert_called_once()
+        php = self.phpshell.call_args[0][0]
+        self.assertLess(php.index("interface_vlan_configure("), php.index(f"interface_configure('{interface.tag}', true)"))
+
+        self.phpshell.reset_mock()
+        with set_module_args(args):
+            result = self.changed(False)
+        self.assertEqual(result["result_vlans"], [])
+        self.assertEqual(result["result_interfaces"], [])
+        self.phpshell.assert_not_called()
+
     def test_aggregate_aliases_purge(self):
         """test creation of a some aliases with purge"""
         args = dict(
