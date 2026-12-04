@@ -67,6 +67,7 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
         self.obj = dict()
 
         self.root_elt = self.pfsense.interfaces
+        self.interface_list = None
         self.setup_interface_cmds = ""
         self.setup_interface_pre_cmds = ""
         self.gateways_changed = False
@@ -180,7 +181,10 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             if params.get("mss") is not None and (params["mss"] < 576 or params["mss"] > 65535):
                 self.module.fail_json(msg="mss must be between 576 and 65535.")
 
-            interfaces = self._get_interface_list()
+            # The aggregate stages all VLANs before validating interfaces.
+            if self.interface_list is None:
+                self.interface_list = self._get_interface_list()
+            interfaces = self.interface_list
             if params.get("interface") is not None:
                 if params["interface"] not in interfaces.keys():
                     self.module.fail_json(
@@ -202,10 +206,12 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
                 if params["mtu"] < min_mtu or params["mtu"] > max_mtu:
                     self.module.fail_json(msg="mtu must be between {0} and {1}.".format(min_mtu, max_mtu))
 
-            media_modes = set(self._get_media_mode(params["interface"]))
-            media_modes.add("autoselect")
-            if params.get("speed_duplex") and params["speed_duplex"] not in media_modes:
-                self.module.fail_json(msg="For this interface, media mode may only be one the following: {0}".format(media_modes))
+            speed_duplex = params.get("speed_duplex")
+            if speed_duplex and speed_duplex != "autoselect":
+                media_modes = set(self._get_media_mode(params["interface"]))
+                if speed_duplex not in media_modes:
+                    media_modes.add("autoselect")
+                    self.module.fail_json(msg="For this interface, media mode may only be one the following: {0}".format(media_modes))
 
             if params["ipv4_type"] == "static":
                 if params.get("ipv4_address") and not self.pfsense.is_ipv4_address(params["ipv4_address"]):
