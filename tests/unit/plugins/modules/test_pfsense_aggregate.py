@@ -386,6 +386,34 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
             self.assert_find_rule("any2any_http", "opt1")
             self.assert_not_find_rule("any2any_https", "opt1")
 
+    def test_aggregate_rules_purge_unnamed_on_selected_interface(self):
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        for rule in tree.findall("filter/rule[descr='any2any_https']"):
+            rule.remove(rule.find("descr"))
+        tree.write(self.tmp_file, encoding="utf-8", short_empty_elements=False)
+
+        args = dict(interface_filter="lan", purge_rules=True, aggregated_rules=[])
+        with set_module_args(dict(args, _ansible_check_mode=True)):
+            preview = self.changed(True)
+        self.assertFalse(self.load_xml_result())
+        self.phpshell.assert_not_called()
+
+        with set_module_args(args):
+            result = self.changed(True)
+        self.assertEqual(result["result_rules"], preview["result_rules"])
+        self.assertTrue(self.load_xml_result())
+        self.assertEqual(self.xml_result.findall("filter/rule[interface='lan']"), [])
+        self.assertEqual(
+            [rule.findtext("descr") for rule in self.xml_result.findall("filter/rule[interface='opt1']")],
+            ["any2any_ssh", "any2any_http", None],
+        )
+
+        self.phpshell.reset_mock()
+        with set_module_args(args):
+            self.assertEqual(self.changed(False)["result_rules"], [])
+        self.phpshell.assert_not_called()
+
     def load_floating_rules(self, rules):
         self.load_fixtures()
         tree = ET.parse(self.tmp_file)

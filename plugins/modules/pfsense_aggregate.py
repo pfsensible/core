@@ -1094,14 +1094,14 @@ class PFSenseModuleAggregate(object):
                 res.add(parsed)
         return res
 
-    def want_rule(self, rule_elt, rules, name_field="name", scoped_floating=False):
+    def want_rule(self, rule_elt, rules, name_field="name", scoped_floating=False, purge_unnamed=False):
         """return True if we want to keep rule_elt"""
         descr = rule_elt.find("descr")
         interface = rule_elt.find("interface")
         floating = rule_elt.find("floating") is not None
 
         # Scoped firewall purges include unnamed rules.
-        if interface is None or (descr is None and (not scoped_floating or rule_elt.tag != "rule")):
+        if interface is None or (descr is None and (not purge_unnamed or rule_elt.tag != "rule")):
             return True
 
         name = descr.text if descr is not None else None
@@ -1244,7 +1244,7 @@ class PFSenseModuleAggregate(object):
         if self.module.params["purge_rules"]:
             todel = []
             for rule_elt in self.pfsense_rules.root_elt:
-                if not self.want_rule(rule_elt, want, scoped_floating=scoped_floating):
+                if not self.want_rule(rule_elt, want, scoped_floating=scoped_floating, purge_unnamed=interface_filter is not None):
                     params = {}
                     params["state"] = "absent"
                     descr = rule_elt.find("descr")
