@@ -35,7 +35,7 @@ jobs:
 
       - name: Restore package downloads
         id: package-cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: |
             ${{ runner.temp }}/pfsensible-apt
@@ -61,7 +61,7 @@ jobs:
       # Save now so an appliance failure later in the job does not lose the cache.
       - name: Save package downloads
         if: steps.package-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: |
             ${{ runner.temp }}/pfsensible-apt
