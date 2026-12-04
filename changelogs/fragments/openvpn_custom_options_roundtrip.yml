@@ -1,0 +1,3 @@
+bugfixes:
+  - Preserve whitespace in multiline OpenVPN custom options when native XML formatting would change it.
+  - Report the differing field path and reason when native validation fails and the XML comparison cannot locate the difference.

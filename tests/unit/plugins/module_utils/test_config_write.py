@@ -615,6 +615,49 @@ class ConfigWriteTests(unittest.TestCase):
         self.assert_original()
         self.assert_no_temporary_files()
 
+    @unittest.skipUnless(NATIVE_PHP, "requires native PHP serializer")
+    def test_native_openvpn_options_survive_unrelated_rule_writes(self):
+        options = "server 192.0.2.0 255.255.255.0 'nopool';\n\"quoted\";"
+        openvpn = (
+            b"<openvpn><openvpn-server><custom_options>"
+            b"server 192.0.2.0 255.255.255.0 &apos;nopool&apos;;\n&quot;quoted&quot;;"
+            b"</custom_options></openvpn-server></openvpn>\n<revision>"
+        )
+        self.path.write_bytes(CONFIG.replace(b"<revision>", openvpn))
+        command = (
+            'require $argv[1]; $config = parse_xml_config($argv[2], array("pfsense")); '
+            'echo json_encode($config["openvpn"]["openvpn-server"][0]["custom_options"]);'
+        )
+        for name in ("First unrelated rule", "Second unrelated rule"):
+            helper = self.helper()
+            ET.SubElement(ET.SubElement(helper.root.find("filter"), "rule"), "descr").text = name
+            helper.write_config()
+            saved = self.helper()
+            self.assertEqual(saved.root.findtext("openvpn/openvpn-server/custom_options"), options)
+            self.assertIn(name, [rule.findtext("descr") for rule in saved.root.findall("filter/rule")])
+            result = subprocess.run([PHP_BINARY, "-r", command, XMLPARSE, str(self.path)], check=True, capture_output=True, text=True)
+            self.assertEqual(json.loads(result.stdout), options)
+
+    @unittest.skipUnless(NATIVE_PHP, "requires native PHP serializer")
+    def test_native_only_mismatch_reports_a_path_without_values(self):
+        helper = self.helper()
+        ET.SubElement(helper.root.find("system"), "shellcmd").text = "private-before\n&private-after"
+        with self.assertRaises(ModuleFailure) as failure:
+            helper.write_config()
+        self.assertEqual(
+            failure.exception.result["native_validation"],
+            {
+                "stage": "compare_native_roundtrip",
+                "exit_code": 15,
+                "mismatch": {"path": "/pfsense/system/shellcmd/0", "reason": "value differs"},
+            },
+        )
+        self.assertNotIn("config_mismatch", failure.exception.result)
+        self.assertNotIn("private", str(failure.exception.result))
+        self.assertFalse(failure.exception.result["changed"])
+        self.assert_original()
+        self.assert_no_temporary_files()
+
     def test_directory_sync_failure_after_commit_reports_committed_state(self):
         helper = self.helper()
         with patch.object(helper, "_sync_config_directory", side_effect=[None, OSError(errno.EIO, "sync failed")]):
