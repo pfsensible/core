@@ -153,15 +153,15 @@ All the required aliases and rules on each firewall are defined where they need 
 
 ### Fargo
 
-![fargo_aliases](https://github.com/opoplawski/ansible-pfsense/blob/master/examples/lookup/images/fargo_aliases.png)
-![fargo_lan](https://github.com/opoplawski/ansible-pfsense/blob/master/examples/lookup/images/fargo_lan.png)
-![fargo_ipsec](https://github.com/opoplawski/ansible-pfsense/blob/master/examples/lookup/images/fargo_ipsec.png)
+![fargo_aliases](https://github.com/opoplawski/ansible-pfsense/blob/main/examples/lookup/images/fargo_aliases.png)
+![fargo_lan](https://github.com/opoplawski/ansible-pfsense/blob/main/examples/lookup/images/fargo_lan.png)
+![fargo_ipsec](https://github.com/opoplawski/ansible-pfsense/blob/main/examples/lookup/images/fargo_ipsec.png)
 
 ### Paris
 
-![paris_aliases](https://github.com/opoplawski/ansible-pfsense/blob/master/examples/lookup/images/paris_aliases.png)
-![paris_lan](https://github.com/opoplawski/ansible-pfsense/blob/master/examples/lookup/images/paris_lan.png)
-![paris_ipsec](https://github.com/opoplawski/ansible-pfsense/blob/master/examples/lookup/images/paris_ipsec.png)
+![paris_aliases](https://github.com/opoplawski/ansible-pfsense/blob/main/examples/lookup/images/paris_aliases.png)
+![paris_lan](https://github.com/opoplawski/ansible-pfsense/blob/main/examples/lookup/images/paris_lan.png)
+![paris_ipsec](https://github.com/opoplawski/ansible-pfsense/blob/main/examples/lookup/images/paris_ipsec.png)
 
 ## Files
 

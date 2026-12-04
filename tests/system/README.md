@@ -178,7 +178,7 @@ contents (so signed URLs and query strings work), and unpacks it to a qcow2 disk
 QEMU. Verification or decompression failures stop the job. The local VM runner
 continues to accept an uncompressed qcow2 disk; decompress local downloads first.
 
-`.github/workflows/system.yml` runs on pull requests, pushes to `master`, and manual
+`.github/workflows/system.yml` runs on pull requests, pushes to `main`, and manual
 dispatch. Until an image URL is configured, the VM job is explicitly skipped.
 The hash is mandatory: a missing or incorrect hash fails the download step.
 The workflow uses no appliance password or persistent SSH secret, so a publicly
