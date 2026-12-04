@@ -4,8 +4,8 @@ name: CI
 on:
   # Triggers the workflow on push or pull request events
   push:
+    branches: [main]
   pull_request:
-
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
@@ -24,14 +24,25 @@ jobs:
       - run: ruff format --check --diff
 
   build:
-    # The type of runner that the job will run on
-    # ubuntu-latest fails: https://github.com/actions/runner/issues/2364
     runs-on: ubuntu-latest
+    container:
+      image: ${{ matrix.container-image || '' }}
+      # The UBI image's default user cannot write to the runner's mounted directories.
+      options: --user 0
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10']
-        ansible-version: ['2.14', '2.15', '2.16', '2.17']
+        include:
+          # RHEL 9 AppStream
+          - python-version: '3.9'
+            ansible-version: '2.14'
+            container-image: registry.access.redhat.com/ubi9/python-39
+          # RHEL 8.10 and RHEL 10 AppStream
+          - python-version: '3.12'
+            ansible-version: '2.16'
+          # Current upstream
+          - python-version: '3.15'
+            ansible-version: '2.22'
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
@@ -40,9 +51,16 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Set up Python ${{ matrix.python-version }}
+        if: ${{ !matrix.container-image }}
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
+
+      - name: Set up Python from the UBI image
+        if: matrix.container-image
+        run: |
+          python3.9 -m venv "$RUNNER_TEMP/ansible-ci"
+          echo "$RUNNER_TEMP/ansible-ci/bin" >> "$GITHUB_PATH"
 
       - name: Cache pip modules
         uses: actions/cache@v5
@@ -65,17 +83,18 @@ jobs:
       # Runs a set of commands using the runners shell
       - name: Install ansible and deps
         run: |
-          pip install ansible-core==${{ matrix.ansible-version }}.* dnspython parameterized pyyaml
+          python -m pip install "ansible-core==${{ matrix.ansible-version }}.*" dnspython parameterized pyyaml
           ansible-galaxy collection install community.internal_test_tools
 
       - name: Run ansible tests
         run: |
           pwd
-          dir=$(pwd)
           mkdir -p ~/.ansible/collections/ansible_collections/pfsensible
           cd ~/.ansible/collections/ansible_collections/pfsensible
-          cp -al $dir core
+          cp -a "$GITHUB_WORKSPACE" core
           cd core
+          # The checkout action trusts the workspace path. Ansible tests run from this copy.
+          git config --global --add safe.directory "$PWD"
           ansible-test sanity --requirements --python ${{ matrix.python-version }}
           ansible-test units --requirements --python ${{ matrix.python-version }} -v
 

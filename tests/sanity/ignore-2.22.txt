@@ -1,0 +1,8 @@
+misc/pfsensible-generate-module shebang # This is not a module
+misc/pfsense_module.py.j2 shebang # This is not a module
+plugins/module_utils/pfsense.py pylint:ansible-bad-function # The static pfSense version probe can run without an AnsibleModule instance
+plugins/modules/pfsense_cert.py validate-modules:no-log-needed # Argument 'keylen' is not sensitive
+plugins/modules/pfsense_ipsec.py validate-modules:no-log-needed # Argument 'rekey_time' is not sensitive
+plugins/modules/pfsense_ipsec_aggregate.py validate-modules:no-log-needed # Argument 'rekey_time' is not sensitive
+plugins/modules/pfsense_rfc2136.py validate-modules:no-log-needed # Argument 'keyname' is not sensitive
+plugins/modules/pfsense_user.py validate-modules:no-log-needed # Argument 'authorizedkeys' is not sensitive

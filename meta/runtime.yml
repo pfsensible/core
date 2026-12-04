@@ -8,4 +8,4 @@ plugin_routing:
             deprecation:
                 removal_version: 0.8.0
                 warning_text: Use pfsensible.haproxy.pfsense_haproxy_backend_server instead.
-requires_ansible: ">=2.12"
+requires_ansible: ">=2.14"

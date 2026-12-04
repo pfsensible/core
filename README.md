@@ -4,6 +4,8 @@ This is a set of modules to allow you to configure pfSense firewalls with ansibl
 
 ## Installation using ansible galaxy
 
+This collection requires ansible-core 2.14 or later.
+
 To install:
 
 ```
@@ -202,7 +204,7 @@ These modules allow you to manage installed packages:
 * [pfsense_haproxy_backend_server](https://github.com/pfsensible/core/wiki/pfsense_haproxy_backend_server) for HAProxy backends servers
 * [pfsense_softflowd](plugins/modules/pfsense_softflowd.py) for softflowd NetFlow export settings
 
-## [Change Log](https://github.com/pfsensible/core/blob/master/CHANGELOG.rst)
+## [Change Log](https://github.com/pfsensible/core/blob/main/CHANGELOG.rst)
 
 ## High-Availability Configuration Syncing
 pfsensible modules do not trigger an XMLRPC configuration sync to a secondary system.  But this can be done with the use of a handler as shown:
@@ -222,7 +224,7 @@ handlers:
 
 ## Writing new modules
 
-See [GENERATING_MODULES](https://github.com/pfsensible/core/blob/master/GENERATING_MODULES.md) for instructions on how to use the
+See [GENERATING_MODULES](https://github.com/pfsensible/core/blob/main/GENERATING_MODULES.md) for instructions on how to use the
 pfensible-generate-module script to automate the task writing basic pfsensible modules.
 
 ## License
