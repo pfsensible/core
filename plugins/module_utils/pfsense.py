@@ -348,12 +348,71 @@ try {
     if (!is_array($roundtrip) || empty($roundtrip)) {
         exit($stage);
     }
-    exit($parsed === $roundtrip ? 0 : 15);
+    if ($parsed === $roundtrip) {
+        exit(0);
+    }
+    $stage = 15;
+
+    // The native parser can interpret two XML representations differently
+    // even when an ordinary XML parser sees the same text in both.
+    $difference = static function ($before, $after, $path) use (&$difference) {
+        if (!is_array($before) || !is_array($after)) {
+            return array('path' => $path, 'reason' => gettype($before) === gettype($after) ? 'value differs' : 'type differs');
+        }
+        foreach ($before as $key => $value) {
+            $child = $path . '/' . $key;
+            if (!array_key_exists($key, $after)) {
+                return array('path' => $child, 'reason' => 'field missing');
+            }
+            if ($value !== $after[$key]) {
+                return $difference($value, $after[$key], $child);
+            }
+        }
+        foreach ($after as $key => $value) {
+            if (!array_key_exists($key, $before)) {
+                return array('path' => $path . '/' . $key, 'reason' => 'field added');
+            }
+        }
+        return array('path' => $path, 'reason' => 'field order differs');
+    };
+    $mismatch = $difference($parsed, $roundtrip, '/pfsense');
+    if ($mismatch['reason'] === 'value differs' &&
+        preg_match('~^/pfsense/openvpn/openvpn-(?:server|client|csc)/[0-9]+/custom_options$~D', $mismatch['path'])) {
+        // The native parser trims tabs and newlines from each text callback.
+        // Plain custom_options can split into several callbacks at XML
+        // entities. Keep the native formatter's escaping and put whitespace
+        // references inside CDATA so decoding happens after trimming.
+        $protected = preg_replace_callback(
+            '~<custom_options>([^<]*[\t\r\n][^<]*)</custom_options>~',
+            static function ($match) {
+                $text = strtr($match[1], array("\t" => '&#9;', "\r" => '&#13;', "\n" => '&#10;'));
+                return '<custom_options><![CDATA[' . $text . ']]></custom_options>';
+            },
+            $xml
+        );
+        if (is_string($protected) && $protected !== $xml) {
+            $stage = 13;
+            if (file_put_contents($argv[1], $protected) !== strlen($protected)) {
+                exit($stage);
+            }
+            $stage = 14;
+            if ($parsed === parse_xml_config($argv[1], array('pfsense'))) {
+                exit(0);
+            }
+            $stage = 13;
+            if (file_put_contents($argv[1], $xml) !== strlen($xml)) {
+                exit($stage);
+            }
+            $stage = 15;
+        }
+    }
+    echo json_encode($mismatch);
+    exit($stage);
 } catch (\Throwable $error) {
     exit($stage);
 }
 """
-        result, unused_stdout, unused_stderr = self.module.run_command(["/usr/local/bin/php", "-r", command, path])
+        result, stdout, unused_stderr = self.module.run_command(["/usr/local/bin/php", "-r", command, path])
         if result != 0:
             stage = {
                 10: "load_parser",
@@ -364,16 +423,24 @@ try {
                 15: "compare_native_roundtrip",
             }.get(result, "php_command")
             mismatch = None
+            native_validation = {"stage": stage, "exit_code": result}
             if result == 15:
                 # The formatted candidate exists, so locate any changed field
                 # without disclosing either its intended or formatted value.
                 with open(path, "rb") as candidate:
                     formatted = self._parse_config(candidate.read(), self._legacy_html_entities)
                 mismatch = self._config_difference(self.root, formatted.getroot())
+                if mismatch is None:
+                    try:
+                        native_mismatch = json.loads(stdout)
+                    except ValueError:
+                        native_mismatch = None
+                    if native_mismatch is not None:
+                        native_validation["mismatch"] = native_mismatch
             raise PFSenseConfigError(
                 "Native pfSense XML validation/formatting failed at {0} (PHP exit {1}); live configuration was not replaced".format(stage, result),
                 mismatch=mismatch,
-                native_validation={"stage": stage, "exit_code": result},
+                native_validation=native_validation,
             )
         with open(path, "rb") as candidate:
             formatted = self._parse_config(candidate.read(), self._legacy_html_entities)
