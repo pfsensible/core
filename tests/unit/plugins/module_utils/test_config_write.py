@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import stat
 import subprocess
 import tempfile
@@ -777,6 +778,82 @@ class ConfigWriteTests(unittest.TestCase):
         command = 'require $argv[1]; $c = parse_xml_config($argv[2], array("pfsense")); echo json_encode($c["system"]["password"]);'
         result = subprocess.run([PHP_BINARY, "-r", command, XMLPARSE, str(self.path)], check=True, capture_output=True, text=True)
         self.assertEqual(json.loads(result.stdout), value)
+
+    def test_refuses_to_write_while_the_nexus_controller_serves_the_configuration(self):
+        helper = self.helper()
+        helper.root.find("system/hostname").text = "changed"
+        with patch.object(pfsense.PFSenseModule, "_controller_serves_config", return_value=True):
+            with self.assertRaises(ModuleFailure) as failure:
+                helper.write_config()
+        self.assertIn("Netgate Nexus controller", failure.exception.result["msg"])
+        self.assertFalse(failure.exception.result["changed"])
+        self.assert_original()
+        self.assertFalse(self.backup.exists())
+        self.assert_no_temporary_files()
+
+
+class ControllerDetectionTests(unittest.TestCase):
+    """The same test as pfnet_controller_ready(), against a socket in a temporary directory."""
+
+    def setUp(self):
+        # A Unix socket path is limited to about 100 bytes: a short directory
+        self.directory = tempfile.mkdtemp(prefix="pfnet-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, self.directory)
+        self.socket_path = os.path.join(self.directory, "pfnet-controller.sock")
+        for name, value in (("CONTROLLER_SOCKET", self.socket_path), ("CONTROLLER_TIMEOUT", 1)):
+            attribute_patch = patch.object(pfsense.PFSenseModule, name, value)
+            attribute_patch.start()
+            self.addCleanup(attribute_patch.stop)
+        self.requests = []
+
+    def detect(self):
+        # The detection uses no configuration: no need to read one
+        return pfsense.PFSenseModule._controller_serves_config(pfsense.PFSenseModule.__new__(pfsense.PFSenseModule))
+
+    def serve(self, answer):
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(self.socket_path)
+        server.listen(1)
+        self.addCleanup(server.close)
+
+        def handle():
+            connection, dummy = server.accept()
+            with connection:
+                self.requests.append(connection.recv(1024))
+                if answer is not None:
+                    connection.sendall(answer)
+                else:
+                    connection.recv(1024)
+
+        thread = threading.Thread(target=handle, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+
+    def test_no_socket(self):
+        self.assertFalse(self.detect())
+
+    def test_regular_file(self):
+        Path(self.socket_path).write_text("not a socket")
+        self.assertFalse(self.detect())
+
+    def test_controller_answers(self):
+        self.serve(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+        self.assertTrue(self.detect())
+        self.assertTrue(self.requests[0].startswith(b"GET /api/config/?ping HTTP/1.0\r\n"))
+
+    def test_controller_not_ready(self):
+        self.serve(b"HTTP/1.1 503 Service Unavailable\r\n\r\n")
+        self.assertFalse(self.detect())
+
+    def test_controller_silent(self):
+        self.serve(None)
+        self.assertFalse(self.detect())
+
+    def test_stale_socket(self):
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(self.socket_path)
+        server.close()
+        self.assertFalse(self.detect())
 
 
 if __name__ == "__main__":

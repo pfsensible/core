@@ -321,6 +321,35 @@ class PFSenseModule(object):
         finally:
             os.close(descriptor)
 
+    # pfSense Plus reads its configuration from the Netgate Nexus controller, not from config.xml,
+    # whenever the controller answers on this socket, whatever its Enable setting says
+    # (pfnet_controller_ready() and config_provider_init() in /etc/inc/config.lib.inc).
+    CONTROLLER_SOCKET = "/var/run/pfnet-controller.sock"
+    CONTROLLER_TIMEOUT = 10
+
+    def _controller_serves_config(self):
+        """Return True when pfSense reads its configuration from the Netgate Nexus controller.
+
+        Same test as pfnet_controller_ready(): the socket exists and the ping answers 200. Done
+        without PHP, as loading config.inc would read the configuration through the controller.
+        """
+        try:
+            if not stat.S_ISSOCK(os.stat(self.CONTROLLER_SOCKET).st_mode):
+                return False
+        except OSError:
+            return False
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.settimeout(self.CONTROLLER_TIMEOUT)
+        try:
+            client.connect(self.CONTROLLER_SOCKET)
+            client.sendall(b"GET /api/config/?ping HTTP/1.0\r\nHost: unix\r\n\r\n")
+            status = client.recv(256).split(b"\r\n", 1)[0].split()
+        except OSError:
+            return False
+        finally:
+            client.close()
+        return len(status) >= 2 and status[0].startswith(b"HTTP/") and status[1] == b"200"
+
     def _validate_native_config(self, path):
         # Only load the standalone XML parser, not config.inc or pfSsh.php:
         # those can read/recover the live config or run hooks while locked.
@@ -1473,6 +1502,13 @@ try {
         self.get_element("username", revision, create_node=True).text = username
         committed = False
         try:
+            # config.xml is not what pfSense reads then: a write behind the controller can leave
+            # pfSense running on a configuration that matches neither.
+            if self._controller_serves_config():
+                raise PFSenseConfigError(
+                    "the Netgate Nexus controller serves this firewall's configuration, so config.xml is not written."
+                    " Stop the controller first (System > Advanced > Netgate Nexus)"
+                )
             self._validate_config(self.tree)
             serialized = self._serialize_config()
             validated = self._parse_config(serialized, self._legacy_html_entities)

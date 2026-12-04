@@ -1,0 +1,6 @@
+bugfixes:
+  - >-
+    pfsense - the modules no longer write config.xml while the Netgate Nexus controller serves the
+    configuration (pfSense Plus 26.07 and later): pfSense then reads its configuration from the
+    controller, and a write behind it can leave the firewall running on a configuration that matches
+    neither. The task fails before writing and asks to stop the controller.
