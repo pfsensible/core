@@ -237,14 +237,15 @@
 					<network>any</network>
 				</source>
 				<sourceport></sourceport>
-				<descr>third rule</descr>
+				<descr>IPv6 peering</descr>
 				<target></target>
 				<target_subnet></target_subnet>
 				<interface>wan</interface>
+				<ipprotocol>inet6</ipprotocol>
 				<poolopts></poolopts>
 				<source_hash_key></source_hash_key>
 				<destination>
-					<any></any>
+					<network>2001:db8:1::/64</network>
 				</destination>
 				<updated>
 					<time>1544027052</time>
