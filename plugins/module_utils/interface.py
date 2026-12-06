@@ -8,7 +8,9 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 import re
+from base64 import b64encode
 from ipaddress import ip_network
+from json import dumps
 
 from ansible_collections.pfsensible.core.plugins.module_utils.gateway import GATEWAY_ARGUMENT_SPEC, PFSenseGatewayModule
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
@@ -20,7 +22,9 @@ INTERFACE_ARGUMENT_SPEC = dict(
     interface=dict(required=False, type="str"),
     interface_descr=dict(required=False, type="str"),
     enable=dict(default=False, type="bool"),
-    ipv4_type=dict(default="none", choices=["none", "static", "dhcp"]),
+    ipv4_type=dict(default="none", choices=["none", "static", "dhcp", "pppoe"]),
+    pppoe_username=dict(type="str"),
+    pppoe_password=dict(type="str", no_log=True),
     ipv6_type=dict(default="none", choices=["none", "static", "slaac"]),
     mac=dict(required=False, type="str"),
     mtu=dict(required=False, type="int"),
@@ -71,6 +75,9 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
         self.setup_interface_cmds = ""
         self.setup_interface_pre_cmds = ""
         self.gateways_changed = False
+        self.pppoe_elt = None
+        self.pppoe_config = {}
+        self.pppoe_changed = False
 
     ##############################
     # params processing
@@ -89,7 +96,7 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
 
             ipaddr_elt = iface.find(ipfield)
             subnet_elt = iface.find(netfield)
-            if ipaddr_elt is None or subnet_elt is None or ipaddr_elt.text in ["dhcp", None] or ipaddr_elt.text in ["dhcpv6", None]:
+            if ipaddr_elt is None or subnet_elt is None or ipaddr_elt.text in ("dhcp", "dhcpv6", "pppoe", None):
                 continue
 
             other_addr = ip_network("{0}/{1}".format(ipaddr_elt.text, subnet_elt.text), strict=False)
@@ -110,6 +117,8 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
 
         obj = dict()
         self.obj = obj
+        self.pppoe_config = {}
+        self.pppoe_changed = False
         obj["descr"] = params["descr"]
         if params["state"] == "present":
             obj["if"] = params["interface"]
@@ -131,6 +140,8 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
                 self._get_ansible_param(obj, "ipv4_gateway", fname="gateway")
             elif params["ipv4_type"] == "dhcp":
                 obj["ipaddr"] = "dhcp"
+            elif params["ipv4_type"] == "pppoe":
+                obj["ipaddr"] = "pppoe"
 
             if params["ipv6_type"] == "static":
                 self._get_ansible_param(obj, "ipv6_address", fname="ipaddrv6")
@@ -143,6 +154,8 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
 
             # get target interface
             self.target_elt = self._find_matching_interface()
+            if params["ipv4_type"] == "pppoe":
+                self._prepare_pppoe()
             self._check_overlaps("ipaddrv6", "subnetv6")
             self._check_overlaps("ipaddr", "subnet")
 
@@ -150,6 +163,72 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             self.target_elt = self._get_interface_elt_by_display_name(self.obj["descr"])
 
         return obj
+
+    def _prepare_pppoe(self):
+        """Resolve the assigned interface to an existing or new PPPoE link."""
+        port = self.obj["if"]
+        links = {entry.findtext("if"): entry for entry in self.pfsense.get_elements("ppps/ppp") if entry.findtext("if")}
+        current_device = self.target_elt.findtext("if") if self.target_elt is not None else None
+        link = links.get(port, links.get(current_device))
+        if link is not None and link.findtext("type") != "pppoe":
+            if port in links:
+                self.module.fail_json(msg="A PPPoE interface requires an Ethernet port, a VLAN, or an existing PPPoE link.")
+            link = None
+
+        config = {}
+        if link is None:
+            used_ids = {int(value) for entry in links.values() if (value := entry.findtext("ptpid", "")).isdigit()}
+            used_devices = {entry.findtext("if") for entry in self.root_elt} | links.keys()
+            ptpid = 0
+            while ptpid in used_ids or "pppoe{0}".format(ptpid) in used_devices:
+                ptpid += 1
+            config = {"ptpid": str(ptpid), "type": "pppoe", "if": "pppoe{0}".format(ptpid), "ports": port}
+        else:
+            config["if"] = link.findtext("if")
+            if port != config["if"] and port not in link.findtext("ports", "").split(","):
+                config["ports"] = port
+
+        for field in ("username", "password"):
+            param = "pppoe_" + field
+            value = self.params.get(param)
+            if value == "" or (value is None and (link is None or not link.findtext(field))):
+                self.module.fail_json(msg="Supply a non-empty {0} for the PPPoE link.".format(param))
+            if value is not None:
+                config[field] = b64encode(value.encode("utf-8")).decode("ascii") if field == "password" else value
+
+        self.obj["if"] = config["if"]
+        self.pppoe_elt = link
+        self.pppoe_config = config
+
+    def _write_pppoe(self):
+        """Stage PPPoE settings and include only managed fields in the diff."""
+        if not self.pppoe_config:
+            return False
+
+        link = self.pppoe_elt
+        fields = ("if", "ports", "username", "password")
+        before = {field: link.findtext(field) for field in fields} if link is not None else {}
+        if link is None:
+            link = self.pfsense.new_element("ppp")
+            self.pfsense.get_element("ppps", create_node=True).append(link)
+
+        config = self.pppoe_config.copy()
+        password = config.pop("password", None)
+        changed = self.pfsense.copy_dict_to_element(config, link)
+        password_changed = password is not None and password != before.get("password")
+        if password_changed:
+            # The generic XML copy helper can log values when debugging is enabled.
+            self.pfsense.get_element("password", root_elt=link, create_node=True).text = password
+
+        after = {field: link.findtext(field) for field in fields}
+        if before.get("password"):
+            before["password"] = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+        if after["password"]:
+            after["password"] = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER (updated)" if password_changed and before else "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+        if before:
+            self.diff["before"]["pppoe"] = before
+        self.diff["after"]["pppoe"] = after
+        return changed or password_changed
 
     def _validate_params(self):
         """do some extra checks on input parameters"""
@@ -161,6 +240,9 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             self.module.fail_json(msg='The name of the interface may only consist of the characters "a-z, A-Z, 0-9 and _"')
 
         if params["state"] == "present":
+            if params["ipv4_type"] != "pppoe" and any(params.get(field) is not None for field in ("pppoe_username", "pppoe_password")):
+                self.module.fail_json(msg="pppoe_username and pppoe_password require ipv4_type=pppoe.")
+
             for family in ("ipv4", "ipv6"):
                 if params.get(family + "_gateway_address") is not None:
                     if not params.get(family + "_gateway") or params[family + "_type"] != "static":
@@ -197,6 +279,8 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
                             self.module.fail_json(msg='Multiple interfaces found for "{0}"'.format(params["interface_descr"]))
                         else:
                             params["interface"] = interface
+                if params.get("interface") is None:
+                    self.module.fail_json(msg='No interface found for "{0}"'.format(params["interface_descr"]))
             else:
                 self.module.fail_json(msg="one of the following is required: interface, interface_descr")
 
@@ -227,23 +311,50 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
     def _copy_and_add_target(self):
         """create the XML target_elt"""
         self.pfsense.copy_dict_to_element(self.obj, self.target_elt)
-        self.diff["after"] = self.obj
+        self.diff["after"] = self.obj.copy()
+        self._write_pppoe()
         self.setup_interface_cmds += "interface_configure('{0}', true);\n".format(self.target_elt.tag)
         self.result["ifname"] = self.target_elt.tag
 
     def _copy_and_update_target(self):
         """update the XML target_elt"""
         (before, changed) = super(PFSenseInterfaceModule, self)._copy_and_update_target()
+        self.pppoe_changed = self._write_pppoe()
+        changed = changed or self.pppoe_changed
 
         if changed:
+            pppoe_transition = "pppoe" in (before.get("ipaddr"), self.obj.get("ipaddr")) and (
+                before.get("ipaddr") != self.obj.get("ipaddr") or before.get("if") != self.obj["if"]
+            )
+            if pppoe_transition:
+                self._queue_pppoe_transition(before)
             if self.params["enable"]:
-                self.setup_interface_cmds += "interface_bring_down('{0}', false);\n".format(self.target_elt.tag)
+                if not pppoe_transition:
+                    destroy = "true" if self.pppoe_changed else "false"
+                    self.setup_interface_cmds += "interface_bring_down('{0}', {1});\n".format(self.target_elt.tag, destroy)
                 self.setup_interface_cmds += "interface_configure('{0}', true);\n".format(self.target_elt.tag)
-            else:
+            elif not pppoe_transition:
                 self.setup_interface_cmds += "interface_bring_down('{0}', true);\n".format(self.target_elt.tag)
 
         self.result["ifname"] = self.target_elt.tag
         return (before, changed)
+
+    def _queue_pppoe_transition(self, before):
+        """Tear down the previous device after the new configuration is saved."""
+        # Use the same prior-config argument as the pfSense interfaces page.
+        # Keep only fields used by teardown so the apply script carries no credentials.
+        device = before["if"]
+        protocol = before.get("ipaddr")
+        was_ppp = protocol in ("ppp", "pppoe", "pptp", "l2tp")
+        old_config = {
+            "ifcfg": {key: before[key] for key in ("if", "ipaddr", "ipaddrv6", "dhcp6usev4iface", "slaacusev4iface") if key in before},
+            "ppps": [{"if": device, "type": protocol}] if was_ppp else [],
+        }
+        old_config["ifcfg"]["realif"] = device
+        encoded = b64encode(dumps(old_config).encode("ascii")).decode("ascii")
+        self.setup_interface_cmds += "interface_bring_down('{0}', {1}, json_decode(base64_decode('{2}'), true));\n".format(
+            self.target_elt.tag, "true" if was_ppp else "false", encoded
+        )
 
     def _create_target(self):
         """create the XML target_elt"""
@@ -489,7 +600,7 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
                 ""
                 "/* add PPP interfaces */"
                 "if (is_array($cfg['ppps']) && is_array($cfg['ppps']['ppp']) && count($cfg['ppps']['ppp']))"
-                "    foreach ($cfg['ppps']['ppp'] as $pppid => $ppp) $portlist[$ppp['if']] = $ppp;"
+                "    foreach ($cfg['ppps']['ppp'] as $ppp) $portlist[$ppp['if']] = array_intersect_key($ppp, array('descr' => true));"
                 ""
                 "if (is_array($cfg['openvpn'])) {"
                 "    if (is_array($cfg['openvpn']['openvpn-server']))"
@@ -511,6 +622,9 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             vlanif = vlan.findtext("vlanif")
             if vlanif:
                 interfaces.setdefault(vlanif, self.pfsense.element_to_dict(vlan))
+        for link in self.pfsense.get_elements("ppps/ppp"):
+            if link.findtext("if"):
+                interfaces.setdefault(link.findtext("if"), {"descr": link.findtext("descr")})
         return interfaces
 
     def _get_media_mode(self, interface):
@@ -588,7 +702,8 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             values += self.format_cli_field(self.obj, "if", fname="port")
             values += self.format_cli_field(self.obj, "enable", fvalue=self.fvalue_bool)
             values += self.format_cli_field(self.params, "ipv4_type", default="none")
-            values += self.format_cli_field(self.obj, "ipaddr", fname="ipv4_address")
+            if self.obj.get("ipaddr") != "pppoe":
+                values += self.format_cli_field(self.obj, "ipaddr", fname="ipv4_address")
             values += self.format_cli_field(self.obj, "subnet", fname="ipv4_prefixlen")
             values += self.format_cli_field(self.obj, "gateway", fname="ipv4_gateway")
             values += self.format_cli_field(self.params, "ipv6_type", default="none")
@@ -608,7 +723,11 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             values += self.format_updated_cli_field(self.obj, before, "if", add_comma=(values), fname="port")
             values += self.format_updated_cli_field(self.obj, before, "enable", add_comma=(values), fvalue=self.fvalue_bool)
             values += self.format_updated_cli_field(self.obj, before, "ipv4_type", add_comma=(values), log_none="True")
-            values += self.format_updated_cli_field(self.obj, before, "ipaddr", add_comma=(values), fname="ipv4_address")
+            if self.obj.get("ipaddr") == "pppoe":
+                if before.get("ipaddr") != "pppoe":
+                    values += (", " if values else "") + "ipv4_type='pppoe'"
+            else:
+                values += self.format_updated_cli_field(self.obj, before, "ipaddr", add_comma=(values), fname="ipv4_address")
             values += self.format_updated_cli_field(self.obj, before, "subnet", add_comma=(values), fname="ipv4_prefixlen")
             values += self.format_updated_cli_field(self.obj, before, "gateway", add_comma=(values), fname="ipv4_gateway")
             if self.obj.get("ipaddrv6") == "slaac" and before.get("ipaddrv6") != "slaac":
@@ -628,6 +747,8 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             values += self.format_updated_cli_field(self.obj, before, "media", add_comma=(values), fname="speed_duplex")
             values += self.format_updated_cli_field(self.obj, before, "blockpriv", add_comma=(values), fvalue=self.fvalue_bool)
             values += self.format_updated_cli_field(self.obj, before, "blockbogons", add_comma=(values), fvalue=self.fvalue_bool)
+            if self.pppoe_changed:
+                values += (", " if values else "") + "pppoe_settings=updated"
         return values
 
     def _log_update(self, before):

@@ -230,7 +230,9 @@ options:
         required: true
         type: str
       interface:
-        description: Network port to which assign the interface.
+        description:
+          - Network port to which to assign the interface.
+          - For PPPoE, specify the underlying Ethernet or VLAN device, or an existing PPPoE device such as C(pppoe0).
         type: str
       interface_descr:
         description: Network port descr to which assign the interface.
@@ -241,9 +243,21 @@ options:
         type: bool
       ipv4_type:
         description: IPv4 Configuration Type.
-        choices: [ "none", "static", "dhcp" ]
+        choices: [ "none", "static", "dhcp", "pppoe" ]
         default: 'none'
         type: str
+      pppoe_username:
+        description:
+          - ISP login username. Requires O(aggregated_interfaces.ipv4_type=pppoe).
+          - Required when creating a PPPoE link. Omit to keep the saved username on an existing link.
+        type: str
+        version_added: 0.8.0
+      pppoe_password:
+        description:
+          - ISP login password. Requires O(aggregated_interfaces.ipv4_type=pppoe).
+          - Required when creating a PPPoE link. Omit to keep the saved password on an existing link.
+        type: str
+        version_added: 0.8.0
       ipv6_type:
         description: IPv4 Configuration Type.
         choices: [ "none", "static", "slaac" ]
@@ -1041,6 +1055,11 @@ class PFSenseModuleAggregate(object):
         to_dict = self.pfsense.element_to_dict
         snapshot = {key: [to_dict(elt) for elt in self.pfsense.get_elements(path)] for key, path in paths.items()}
         snapshot["interfaces"] = {elt.tag: to_dict(elt) for elt in self.pfsense.get_elements("interfaces/*")}
+        snapshot["pppoe"] = [
+            {field: elt.findtext(field) for field in ("if", "ports", "username", "password")}
+            for elt in self.pfsense.get_elements("ppps/ppp")
+            if elt.findtext("type") == "pppoe"
+        ]
         snapshot["rule_separators"] = {elt.tag: to_dict(elt) for elt in self.pfsense.get_elements("filter/separator/*")}
         snapshot["dhcp_statics"] = {
             elt.tag: [to_dict(mapping) for mapping in elt.findall("staticmap")]
