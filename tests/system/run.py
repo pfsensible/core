@@ -125,7 +125,7 @@ def main():
     # Refuse reusing previous credentials, overlays, or evidence.
     if any(output.iterdir()):
         parser.error("--output must be an empty directory")
-    for executable in ("qemu-img", "qemu-system-x86_64", "xorriso", "ssh", "ssh-keygen", args.ansible_playbook):
+    for executable in ("qemu-img", "qemu-system-x86_64", "xorriso", "ssh", "ssh-keygen", "tee", args.ansible_playbook):
         if not shutil.which(executable):
             parser.error("Required executable is missing: " + executable)
     info = json.loads(run(["qemu-img", "info", "--output=json", str(image)], capture_output=True, text=True).stdout)
@@ -220,7 +220,13 @@ def main():
     ]
     metadata = {"accelerator": "kvm" if accelerated else "tcg", "kvm_present": os.path.exists("/dev/kvm"), "command": qemu}
     (output / "vm.json").write_text(json.dumps(metadata, indent=2))
-    env = dict(os.environ, ANSIBLE_COLLECTIONS_PATH=str(output / "collections"), ANSIBLE_LOCAL_TEMP=str(output / "ansible-tmp"), ANSIBLE_NOCOLOR="1")
+    env = dict(
+        os.environ,
+        ANSIBLE_COLLECTIONS_PATH=str(output / "collections"),
+        ANSIBLE_LOCAL_TEMP=str(output / "ansible-tmp"),
+        ANSIBLE_NOCOLOR="1",
+        PYTHONUNBUFFERED="1",
+    )
     process = None
     try:
         with (output / "qemu.log").open("w") as qemu_log:
@@ -254,18 +260,27 @@ def main():
             raise RuntimeError("Unable to identify appliance Python; inspect preflight.log")
         inventory["all"]["children"]["pfsense"]["hosts"]["appliance"]["ansible_python_interpreter"] = interpreters[0]
         (output / "inventory.json").write_text(json.dumps(inventory, indent=2))
-        with (output / "ansible.log").open("w") as log:
-            result = subprocess.run(
-                [args.ansible_playbook, "-i", str(output / "inventory.json"), str(ROOT / "tests/system/playbook.yml")],
-                env=env,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                timeout=1800,
-                check=False,
-            )
-        print((output / "ansible.log").read_text(), flush=True)
+        with subprocess.Popen(["tee", str(output / "ansible.log")], stdin=subprocess.PIPE) as tee:
+            try:
+                result = subprocess.run(
+                    [args.ansible_playbook, "-i", str(output / "inventory.json"), str(ROOT / "tests/system/playbook.yml")],
+                    env=env,
+                    stdout=tee.stdin,
+                    stderr=subprocess.STDOUT,
+                    timeout=1800,
+                    check=False,
+                )
+            finally:
+                tee.stdin.close()
+                try:
+                    tee.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    # An Ansible worker may still hold the pipe open after a timeout.
+                    tee.kill()
         if result.returncode:
             raise RuntimeError("Appliance assertions failed; inspect ansible.log")
+        if tee.returncode:
+            raise RuntimeError("Unable to stream or save the appliance playbook output")
     finally:
         if process is not None and process.poll() is None:
             capture_monitor(monitor_path, output)
