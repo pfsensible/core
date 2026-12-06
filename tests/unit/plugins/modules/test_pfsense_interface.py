@@ -352,6 +352,85 @@ class TestPFSenseInterfaceModule(TestPFSenseModule):
         command = "create interface 'VOICE', port='vmx0.100', ipv6_type='slaac'"
         self.do_module_test(interface, command=command)
 
+    def test_interface_dhcp6_updates_existing_settings(self):
+        self.load_fixtures()
+        args = dict(
+            descr="VOICE",
+            interface="vmx0.100",
+            enable=True,
+            ipv4_type="dhcp",
+            ipv6_type="dhcp6",
+            dhcp6_prefix_delegation_size="64",
+            dhcp6_prefix_only=True,
+            dhcp6_send_prefix_hint=True,
+            dhcp6_use_ipv4=True,
+            dhcp6_without_ra=True,
+            dhcp6_vlan_priority="bk",
+        )
+        with set_module_args(args):
+            result = self.changed(True)
+        self.assertIn("dhcp6_prefix_delegation_size='64'", result["commands"][0])
+        self.assertTrue(self.load_xml_result())
+        path = "interfaces/" + result["ifname"]
+        interface = self.xml_result.find(path)
+        self.assertEqual(interface.findtext("ipaddrv6"), "dhcp6")
+        self.assertEqual(interface.findtext("dhcp6-ia-pd-len"), "0")
+        self.assertEqual(interface.findtext("dhcp6cvpt"), "bk")
+        for field in ("dhcp6prefixonly", "dhcp6-ia-pd-send-hint", "dhcp6usev4iface", "dhcp6withoutra", "dhcp6vlanenable"):
+            self.assertIsNotNone(interface.find(field))
+
+        args = dict(descr="VOICE", interface="vmx0.100", enable=True, ipv4_type="dhcp", ipv6_type="dhcp6")
+        with set_module_args(args):
+            self.changed(False)
+        args.update(dhcp6_prefix_delegation_size="none", dhcp6_prefix_only=False, dhcp6_vlan_priority="none")
+        with set_module_args(args):
+            self.changed(True)
+        interface = ET.parse(self.tmp_file).find(path)
+        self.assertEqual(interface.findtext("dhcp6-ia-pd-len"), "none")
+        for field in ("dhcp6-ia-pd-send-hint", "dhcp6prefixonly", "dhcp6vlanenable", "dhcp6cvpt"):
+            self.assertIsNone(interface.find(field))
+        self.assertIsNotNone(interface.find("dhcp6withoutra"))
+
+    def test_interface_switches_6rd_to_6to4(self):
+        self.load_fixtures()
+        args = dict(descr="VOICE", interface="vmx0.100", enable=True, ipv4_type="dhcp")
+        tunnel = dict(args, ipv6_type="6rd", ipv6_6rd_prefix="2001:db8::/32", ipv6_6rd_border_relay="192.0.2.1", ipv6_6rd_ipv4_prefixlen=8)
+        with set_module_args(tunnel):
+            result = self.changed(True)
+        path = "interfaces/" + result["ifname"]
+        self.assertTrue(self.load_xml_result())
+        interface = self.xml_result.find(path)
+        for field, value in (("ipaddrv6", "6rd"), ("prefix-6rd", "2001:db8::/32"), ("gateway-6rd", "192.0.2.1"), ("prefix-6rd-v4plen", "8")):
+            self.assertEqual(interface.findtext(field), value)
+        with set_module_args(tunnel):
+            self.changed(False)
+
+        with set_module_args(dict(args, ipv6_type="6to4")):
+            self.changed(True)
+        interface = ET.parse(self.tmp_file).find(path)
+        self.assertEqual(interface.findtext("ipaddrv6"), "6to4")
+        for field in ("prefix-6rd", "gateway-6rd", "prefix-6rd-v4plen"):
+            self.assertIsNone(interface.find(field))
+        php = self.phpshell.call_args.args[0]
+        self.assertLess(php.index("interface_bring_down('{0}', false,".format(result["ifname"])), php.index("interface_configure("))
+        with set_module_args(dict(args, ipv6_type="6to4")):
+            self.changed(False)
+
+    def test_interface_rejects_invalid_ipv6_mode_options(self):
+        args = dict(descr="VOICE", interface="vmx0.100")
+        cases = (
+            (dict(ipv6_type="dhcp6", dhcp6_send_prefix_hint=True), "dhcp6_send_prefix_hint requires a DHCP6 prefix delegation size."),
+            (dict(ipv6_type="6to4", ipv6_prefix_id=0), "ipv6_prefix_id requires ipv6_type=track_interface."),
+            (
+                dict(ipv6_type="6rd", ipv6_6rd_prefix="2001:db8::/40", ipv6_6rd_border_relay="192.0.2.1"),
+                "The 6rd prefix and embedded IPv4 bits must fit in 64 bits.",
+            ),
+            (dict(ipv6_type="track_interface", ipv6_interface="INVALID"), "ipv6_interface must refer to another assigned interface."),
+        )
+        for options, message in cases:
+            with self.subTest(options=options):
+                self.do_module_test(dict(args, **options), failed=True, msg=message)
+
     def test_interface_create_none_mac_mtu_mss(self):
         """test creation of a new interface"""
         interface = dict(descr="VOICE", interface="vmx0.100", mac="00:11:22:33:44:55", mtu=1500, mss=1100)

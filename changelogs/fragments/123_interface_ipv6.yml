@@ -1,0 +1,2 @@
+minor_changes:
+  - pfsense_interface and pfsense_aggregate now support DHCP6, 6rd, 6to4, and Track Interface IPv6 configuration modes (https://github.com/pfsensible/core/issues/123).

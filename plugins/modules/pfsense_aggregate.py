@@ -215,7 +215,9 @@ options:
         choices: [ "present", "absent" ]
         type: str
   aggregated_interfaces:
-    description: Dict of interfaces to apply on the target
+    description:
+      - Interfaces to apply on the target.
+      - Configure an upstream IPv6 interface before any interfaces that track it in this list.
     required: False
     type: list
     elements: dict
@@ -259,10 +261,75 @@ options:
         type: str
         version_added: 0.8.0
       ipv6_type:
-        description: IPv4 Configuration Type.
-        choices: [ "none", "static", "slaac" ]
+        description: IPv6 configuration type.
+        choices: [ "none", "static", "slaac", "dhcp6", "6rd", "6to4", "track_interface" ]
         default: 'none'
         type: str
+      dhcp6_prefix_delegation_size:
+        description:
+          - Prefix length requested from the DHCPv6 server, between 48 and 64 inclusive.
+          - Use V(none) to disable prefix delegation. When omitted, keeps the existing setting or uses no delegation for a new DHCP6 configuration.
+          - Requires O(aggregated_interfaces.ipv6_type=dhcp6).
+        choices: [ "none", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64" ]
+        type: str
+        version_added: 0.8.0
+      dhcp6_use_ipv4:
+        description:
+          - Use IPv4 connectivity as the parent interface for DHCPv6 requests.
+          - Requires O(aggregated_interfaces.ipv6_type=dhcp6). Omit to keep the existing setting.
+        type: bool
+        version_added: 0.8.0
+      dhcp6_prefix_only:
+        description:
+          - Request a delegated prefix without requesting an IPv6 address for this interface.
+          - Requires O(aggregated_interfaces.ipv6_type=dhcp6). Omit to keep the existing setting.
+        type: bool
+        version_added: 0.8.0
+      dhcp6_send_prefix_hint:
+        description:
+          - Send the configured prefix delegation size as a hint to the DHCPv6 server.
+          - Requires O(aggregated_interfaces.ipv6_type=dhcp6) and a numeric delegation size. Omit to keep the existing setting while delegation is enabled.
+        type: bool
+        version_added: 0.8.0
+      dhcp6_without_ra:
+        description:
+          - Start DHCPv6 without waiting for a router advertisement.
+          - Requires O(aggregated_interfaces.ipv6_type=dhcp6). Omit to keep the existing setting.
+        type: bool
+        version_added: 0.8.0
+      dhcp6_vlan_priority:
+        description:
+          - Set the 802.1p priority for outgoing DHCPv6 traffic on a VLAN, from V(bk) (0) to V(nc) (7).
+          - Use V(none) to disable priority tagging. Requires O(aggregated_interfaces.ipv6_type=dhcp6). Omit to keep the existing setting.
+        choices: [ "none", "bk", "be", "ee", "ca", "vi", "vo", "ic", "nc" ]
+        type: str
+        version_added: 0.8.0
+      ipv6_6rd_prefix:
+        description: ISP-provided IPv6 network in CIDR notation. Required for O(aggregated_interfaces.ipv6_type=6rd).
+        type: str
+        version_added: 0.8.0
+      ipv6_6rd_border_relay:
+        description: IPv4 address of the ISP's 6rd border relay. Required for O(aggregated_interfaces.ipv6_type=6rd).
+        type: str
+        version_added: 0.8.0
+      ipv6_6rd_ipv4_prefixlen:
+        description:
+          - Number of leading IPv4 address bits common to the ISP's 6rd domain, from 0 to 32.
+          - Defaults to V(0), which embeds the entire IPv4 address. Requires O(aggregated_interfaces.ipv6_type=6rd).
+        type: int
+        version_added: 0.8.0
+      ipv6_interface:
+        description:
+          - Assigned interface name or pfSense interface ID of the DHCP6, 6rd, or 6to4 upstream interface.
+          - Required for O(aggregated_interfaces.ipv6_type=track_interface).
+        type: str
+        version_added: 0.8.0
+      ipv6_prefix_id:
+        description:
+          - Subnet ID within the tracked interface's delegated prefix, as a decimal integer.
+          - Defaults to V(0). Requires O(aggregated_interfaces.ipv6_type=track_interface).
+        type: int
+        version_added: 0.8.0
       mac:
         description:
           - Used to modify ("spoof") the MAC address of this interface.

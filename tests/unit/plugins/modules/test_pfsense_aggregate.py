@@ -361,6 +361,47 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
         with set_module_args(args):
             self.changed(False)
 
+    def test_aggregate_tracks_staged_dhcp6_interface(self):
+        self.load_fixtures()
+        self.php.return_value = {"vmx0": {}, "vmx1": {}, "vmx0.100": {}}
+        wan = dict(descr="WAN", interface="vmx0", enable=True, ipv4_type="dhcp", ipv6_type="dhcp6", dhcp6_prefix_delegation_size="56")
+        lan = dict(descr="LAN", interface="vmx1", enable=True, ipv4_type="static", ipv4_address="192.168.1.1")
+        lan_track = dict(lan, ipv6_type="track_interface", ipv6_interface="WAN", ipv6_prefix_id=0)
+        args = dict(aggregated_interfaces=[wan, lan_track])
+        with set_module_args(dict(args, _ansible_check_mode=True)):
+            self.changed(True)
+        self.assertFalse(self.load_xml_result())
+        self.phpshell.assert_not_called()
+
+        with set_module_args(args):
+            self.changed(True)
+        self.assertTrue(self.load_xml_result())
+        self.assertEqual(self.xml_result.findtext("interfaces/wan/dhcp6-ia-pd-len"), "8")
+        self.assertEqual(self.xml_result.findtext("interfaces/lan/ipaddrv6"), "track6")
+        self.assertEqual(self.xml_result.findtext("interfaces/lan/track6-interface"), "wan")
+        self.assertEqual(self.xml_result.findtext("interfaces/lan/track6-prefix-id"), "0")
+        php = self.phpshell.call_args.args[0]
+        self.assertLess(php.index("interface_configure('lan', true)"), php.index("interface_dhcpv6_configure('wan', $track_parent)"))
+
+        self.phpshell.reset_mock()
+        with set_module_args(args):
+            self.changed(False)
+        self.phpshell.assert_not_called()
+
+        downstream = dict(descr="VOICE", interface="vmx0.100", ipv6_type="track_interface", ipv6_interface="wan")
+        with set_module_args(dict(aggregated_interfaces=[downstream])):
+            self.assertEqual(self.failed()["msg"], "IPv6 prefix ID 0 on wan is already used by LAN.")
+        with set_module_args(dict(aggregated_interfaces=[dict(downstream, ipv6_prefix_id=256)])):
+            self.assertEqual(self.failed()["msg"], "ipv6_prefix_id is out of range for the tracked interface's delegated prefix.")
+        self.phpshell.assert_not_called()
+
+        with set_module_args(dict(aggregated_interfaces=[lan])):
+            self.changed(True)
+        config = ET.parse(self.tmp_file)
+        self.assertIsNone(config.find("interfaces/lan/track6-interface"))
+        self.assertIsNone(config.find("interfaces/lan/track6-prefix-id"))
+        self.assertIn("interface_dhcpv6_configure('wan', $track_parent)", self.phpshell.call_args.args[0])
+
     def test_aggregate_aliases_purge(self):
         """test creation of a some aliases with purge"""
         args = dict(
