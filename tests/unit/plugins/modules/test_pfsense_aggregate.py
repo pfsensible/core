@@ -332,6 +332,35 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
         self.assertEqual(result["result_interfaces"], [])
         self.phpshell.assert_not_called()
 
+    def test_aggregate_pppoe_over_staged_vlan(self):
+        self.load_fixtures()
+        self.php.side_effect = lambda command: {"vmx0": {}} if "get_interface_list()" in command else []
+        args = dict(
+            aggregated_vlans=[dict(vlan_id=101, interface="vmx0", descr="ISP")],
+            aggregated_interfaces=[
+                dict(descr="WAN2", interface="vmx0.101", enable=True, ipv4_type="pppoe", pppoe_username="isp-user", pppoe_password="isp-password"),
+            ],
+            _ansible_diff=True,
+        )
+        with set_module_args(dict(args, _ansible_check_mode=True)):
+            preview = self.changed(True)
+        self.assertFalse(self.load_xml_result())
+        self.phpshell.assert_not_called()
+        self.assertEqual(preview["diff"]["after"]["pppoe"][0]["ports"], "vmx0.101")
+        for secret in ("isp-password", "aXNwLXBhc3N3b3Jk"):
+            self.assertNotIn(secret, str(preview))
+
+        with set_module_args(args):
+            self.changed(True)
+        config = ET.parse(self.tmp_file)
+        interface = config.find("interfaces/*[descr='WAN2']")
+        self.assertEqual(interface.findtext("if"), "pppoe0")
+        self.assertEqual(config.findtext("ppps/ppp/password"), "aXNwLXBhc3N3b3Jk")
+        php = self.phpshell.call_args.args[0]
+        self.assertLess(php.index("interface_vlan_configure("), php.index(f"interface_configure('{interface.tag}', true)"))
+        with set_module_args(args):
+            self.changed(False)
+
     def test_aggregate_aliases_purge(self):
         """test creation of a some aliases with purge"""
         args = dict(

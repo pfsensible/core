@@ -20,6 +20,7 @@ short_description: Manage pfSense interfaces
 description:
   - Manage pfSense interfaces.
 notes:
+  - A PPPoE link remains available for reassignment after its interface is removed or switched to another device.
 options:
   state:
     description: State in which to leave the interface.
@@ -31,7 +32,9 @@ options:
     required: true
     type: str
   interface:
-    description: Network port to which assign the interface.
+    description:
+      - Network port to which to assign the interface.
+      - For PPPoE, specify the underlying Ethernet or VLAN device, or an existing PPPoE device such as C(pppoe0).
     type: str
   interface_descr:
     description: Network port descr to which assign the interface.
@@ -42,9 +45,21 @@ options:
     type: bool
   ipv4_type:
     description: IPv4 Configuration Type.
-    choices: [ "none", "static", "dhcp" ]
+    choices: [ "none", "static", "dhcp", "pppoe" ]
     default: 'none'
     type: str
+  pppoe_username:
+    description:
+      - ISP login username. Requires O(ipv4_type=pppoe).
+      - Required when creating a PPPoE link. Omit to keep the saved username on an existing link.
+    type: str
+    version_added: 0.8.0
+  pppoe_password:
+    description:
+      - ISP login password. Requires O(ipv4_type=pppoe).
+      - Required when creating a PPPoE link. Omit to keep the saved password on an existing link.
+    type: str
+    version_added: 0.8.0
   ipv6_type:
     description: IPv4 Configuration Type.
     choices: [ "none", "static", "slaac" ]
@@ -139,6 +154,15 @@ EXAMPLES = """
     ipv4_prefixlen: 24
     ipv4_gateway: WAN2_GW
     ipv4_gateway_address: 192.0.2.1
+
+- name: Configure a PPPoE WAN over a VLAN
+  pfsensible.core.pfsense_interface:
+    descr: WAN
+    interface: igb0.35
+    enable: true
+    ipv4_type: pppoe
+    pppoe_username: "{{ isp_username }}"
+    pppoe_password: "{{ isp_password }}"
 
 - name: Remove interface
   pfsense_interface:

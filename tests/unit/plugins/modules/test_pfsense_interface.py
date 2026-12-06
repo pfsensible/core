@@ -6,6 +6,7 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 from xml.etree import ElementTree as ET
+from base64 import b64encode
 
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_interface
 from ansible_collections.pfsensible.core.plugins.module_utils.interface import PFSenseInterfaceModule
@@ -154,6 +155,96 @@ class TestPFSenseInterfaceModule(TestPFSenseModule):
         interface = dict(descr="VOICE", interface="vmx0.100", ipv4_type="static", ipv4_address="10.20.30.40", ipv4_prefixlen=24)
         command = "create interface 'VOICE', port='vmx0.100', ipv4_type='static', ipv4_address='10.20.30.40', ipv4_prefixlen='24'"
         self.do_module_test(interface, command=command)
+
+    def test_interface_convert_wan_to_pppoe(self):
+        self.load_fixtures()
+        config = ET.parse(self.tmp_file)
+        ppps = ET.SubElement(config.getroot(), "ppps")
+        other_link = ET.SubElement(ppps, "ppp")
+        ET.SubElement(other_link, "ptpid").text = "0"
+        ET.SubElement(other_link, "type").text = "pptp"
+        ET.SubElement(other_link, "if").text = "pptp0"
+        config.write(self.tmp_file, encoding="utf-8")
+
+        password = "dedicated ISP password é"
+        encoded = b64encode(password.encode()).decode()
+        args = dict(descr="WAN", interface="vmx0", enable=True, ipv4_type="pppoe", pppoe_username="isp@example.test", pppoe_password=password)
+        with set_module_args(dict(args, _ansible_check_mode=True)):
+            preview = self.changed(True)
+        self.assertEqual(preview["ifname"], "wan")
+        self.assertNotIn(password, str(preview))
+        self.assertNotIn(encoded, str(preview))
+        self.assertFalse(self.load_xml_result())
+        self.phpshell.assert_not_called()
+
+        with set_module_args(args):
+            result = self.changed(True)
+        self.assertEqual(preview["diff"], result["diff"])
+        config = ET.parse(self.tmp_file)
+        self.assertEqual(config.findtext("interfaces/wan/if"), "pppoe1")
+        self.assertEqual(config.findtext("interfaces/wan/ipaddr"), "pppoe")
+        self.assertIsNone(config.find("interfaces/wan/subnet"))
+        link = config.find("ppps/ppp[if='pppoe1']")
+        self.assertEqual(
+            {child.tag: child.text for child in link},
+            dict(ptpid="1", type="pppoe", **{"if": "pppoe1"}, ports="vmx0", username="isp@example.test", password=encoded),
+        )
+        php = self.phpshell.call_args.args[0]
+        self.assertLess(php.index("interface_bring_down('wan', false,"), php.index("interface_configure('wan', true)"))
+
+        self.phpshell.reset_mock()
+        with set_module_args(args):
+            self.assertEqual(self.changed(False)["commands"], [])
+        self.phpshell.assert_not_called()
+
+    def test_interface_rotate_saved_pppoe_password(self):
+        self.load_fixtures()
+        config = ET.parse(self.tmp_file)
+        wan = config.find("interfaces/wan")
+        wan.find("if").text = "pppoe3"
+        wan.find("ipaddr").text = "pppoe"
+        for field in ("subnet", "gateway", "blockbogons", "ipaddrv6", "subnetv6", "gatewayv6"):
+            wan.remove(wan.find(field))
+        ppps = ET.SubElement(config.getroot(), "ppps")
+        link = ET.SubElement(ppps, "ppp")
+        saved = {
+            "if": "pppoe3",
+            "ptpid": "3",
+            "type": "pppoe",
+            "ports": "vmx0",
+            "provider": "isp-service",
+            "username": "isp-user",
+            "password": "b2xkLXBhc3N3b3Jk",
+        }
+        for field, value in saved.items():
+            ET.SubElement(link, field).text = value
+        config.write(self.tmp_file, encoding="utf-8")
+
+        args = dict(descr="wan", interface="pppoe3", enable=True, ipv4_type="pppoe", pppoe_password="new-password")
+        with set_module_args(args):
+            result = self.changed(True)
+        self.assertEqual(result["commands"], ["update interface 'wan' set pppoe_settings=updated"])
+        saved["password"] = "bmV3LXBhc3N3b3Jk"
+        diff = str(result["diff"])
+        for secret in ("new-password", saved["password"], "b2xkLXBhc3N3b3Jk"):
+            self.assertNotIn(secret, diff)
+        self.assertNotEqual(result["diff"]["before"]["pppoe"], result["diff"]["after"]["pppoe"])
+        self.assertIn("interface_configure('wan', true)", self.phpshell.call_args.args[0])
+        links = ET.parse(self.tmp_file).findall("ppps/ppp")
+        self.assertEqual([{child.tag: child.text for child in link} for link in links], [saved])
+
+        self.phpshell.reset_mock()
+        del args["pppoe_password"]
+        with set_module_args(args):
+            self.changed(False)
+        self.phpshell.assert_not_called()
+
+    def test_interface_pppoe_requires_credentials_for_new_link(self):
+        self.do_module_test(
+            dict(descr="WAN2", interface="vmx0.100", ipv4_type="pppoe", pppoe_username="isp-user"),
+            failed=True,
+            msg="Supply a non-empty pppoe_password for the PPPoE link.",
+        )
 
     def test_interface_create_static_ipv6(self):
         """test creation of a new interface with a static ipv6"""

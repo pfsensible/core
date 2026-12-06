@@ -1,0 +1,2 @@
+minor_changes:
+  - pfsense_interface and pfsense_aggregate now support configuring PPPoE client credentials and assigning PPPoE links to interfaces (https://github.com/pfsensible/core/issues/261).
