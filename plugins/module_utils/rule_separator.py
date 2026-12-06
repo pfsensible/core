@@ -9,154 +9,157 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
 
-RULE_SEPARATOR_ARGUMENT_SPEC = dict(
+NAT_RULE_SEPARATOR_ARGUMENT_SPEC = dict(
     name=dict(required=True, type="str"),
     state=dict(default="present", choices=["present", "absent"]),
-    interface=dict(required=False, type="str"),
-    floating=dict(required=False, type="bool"),
     color=dict(default="info", required=False, choices=["info", "warning", "danger", "success"]),
     after=dict(default=None, required=False, type="str"),
     before=dict(default=None, required=False, type="str"),
+)
+
+RULE_SEPARATOR_ARGUMENT_SPEC = dict(
+    NAT_RULE_SEPARATOR_ARGUMENT_SPEC,
+    interface=dict(required=False, type="str"),
+    floating=dict(required=False, type="bool"),
 )
 
 RULE_SEPARATOR_REQUIRED_ONE_OF = [["interface", "floating"]]
 RULE_SEPARATOR_MUTUALLY_EXCLUSIVE = [["interface", "floating"]]
 
 
-class PFSenseRuleSeparatorModule(PFSenseModuleBase):
-    """module managing pfsense rule separators"""
-
-    @staticmethod
-    def get_argument_spec():
-        """return argument spec"""
-        return RULE_SEPARATOR_ARGUMENT_SPEC
-
-    ##############################
-    # init
-    #
-    def __init__(self, module, pfsense=None):
-        super(PFSenseRuleSeparatorModule, self).__init__(module, pfsense)
-        self.name = "pfsense_rule_separator"
-        # Override for use with aggregate
-        self.argument_spec = RULE_SEPARATOR_ARGUMENT_SPEC
-        self.root_elt = None
-        self.obj = dict()
-
-        self.separators = self.pfsense.rules.find("separator")
-        if self.separators is None:
-            self.separators = self.pfsense.new_element("separator")
-            self.pfsense.rules.append(self.separators)
-
-        self._interface_name = None
-        self._floating = None
-        self._after = None
-        self._before = None
+class PFSenseRuleSeparatorBase(PFSenseModuleBase):
+    """Manage a list of pfSense separators with numbered XML tags."""
 
     ##############################
     # params processing
     #
-    def _params_to_obj(self):
-        """return an separator dict from module params"""
-        params = self.params
-
-        self._floating = params.get("floating")
-        self._after = params.get("after")
-        self._before = params.get("before")
-
-        obj = dict()
-        self.obj = obj
-        obj["text"] = params["name"]
-        if params.get("floating"):
-            self._interface_name = "floating"
-            obj["if"] = "floatingrules"
-        else:
-            self._interface_name = params["interface"].lower()
-            obj["if"] = self.pfsense.parse_interface(params["interface"]).lower()
-
-        if params["state"] == "present":
-            obj["color"] = "bg-" + params["color"]
+    def _separator_fields(self, obj):
+        """Add the color and row fields for a separator that should be present."""
+        if self.params["state"] == "present":
+            obj["color"] = "bg-" + self.params["color"]
             obj["row"] = "fr" + str(self._get_expected_separator_position())
-
-        self.root_elt = self.separators.find(obj["if"])
-        if self.root_elt is None:
-            self.root_elt = self.pfsense.new_element(obj["if"])
-            self.separators.append(self.root_elt)
-
         return obj
 
     ##############################
     # XML processing
     #
     def _create_target(self):
-        """create the XML target_elt"""
+        """Create the XML element for a new separator."""
         return self.pfsense.new_element("sep")
 
     def _copy_and_add_target(self):
-        """create the XML target_elt"""
-        self.pfsense.copy_dict_to_element(self.obj, self.target_elt)
-        self.root_elt.append(self.target_elt)
+        """Populate and append the separator, then number its XML tag."""
+        super()._copy_and_add_target()
         self._recompute_separators_tag()
 
     def _find_target(self):
-        """find the XML target_elt"""
-        if_elt = self.separators.find(self.obj["if"])
-        if if_elt is not None:
-            for separator_elt in if_elt:
-                if separator_elt.find("text").text == self.obj["text"]:
+        """Find an existing separator by its display text."""
+        if self.root_elt is not None:
+            for separator_elt in self.root_elt:
+                if separator_elt.findtext("text") == self.params["name"]:
                     return separator_elt
         return None
 
     def _get_expected_separator_position(self):
-        """get expected separator position in interface/floating"""
-        if self._before == "bottom":
-            return self.pfsense.get_interface_rules_count(self.obj["if"], self._floating)
-        elif self._after == "top":
+        """Resolve the requested row, keeping the current row or defaulting to the bottom."""
+        after = self.params.get("after")
+        before = self.params.get("before")
+        if before == "bottom":
+            return self._get_rules_count()
+        if after == "top":
             return 0
-        elif self._after is not None:
-            return self._get_rule_position(self._after) + 1
-        elif self._before is not None:
-            return self._get_rule_position(self._before)
-        else:
-            position = self._get_separator_position()
-            if position is not None:
-                return position
-            return self.pfsense.get_interface_rules_count(self.obj["if"], self._floating)
-        return -1
+        if after is not None:
+            return self._get_rule_position(after) + 1
+        if before is not None:
+            return self._get_rule_position(before)
+        self.target_elt = self._find_target()
+        if self.target_elt is not None:
+            return int(self.target_elt.findtext("row")[2:])
+        return self._get_rules_count()
+
+    def _get_rules_count(self):
+        """Count the rules displayed in the separator's list."""
+        raise NotImplementedError()
 
     def _get_rule_position(self, descr):
-        """get rule position in interface/floating"""
-        res = self.pfsense.get_rule_position(descr, self.obj["if"], self._floating)
-        if res is None:
-            self.module.fail_json(msg="Failed to find rule=%s interface=%s" % (descr, self._interface_name))
-        return res
-
-    def _get_separator_position(self):
-        """get separator position in interface/floating"""
-        separator_elt = self._find_target()
-        if separator_elt is not None:
-            return int(separator_elt.find("row").text.replace("fr", ""))
-        return None
+        """Return the displayed position of the named rule."""
+        raise NotImplementedError()
 
     def _post_remove_target_elt(self):
-        """processing after removing elt"""
+        """Renumber the remaining separators after deletion."""
         self._recompute_separators_tag()
 
     def _recompute_separators_tag(self):
-        """recompute separators tag name"""
-        if_elt = self.separators.find(self.obj["if"])
-        if if_elt is not None:
-            i = 0
-            for separator_elt in if_elt:
-                name = "sep" + str(i)
-                if separator_elt.tag != name:
-                    separator_elt.tag = name
-                i += 1
+        """Assign sequential XML tags starting with sep0."""
+        for index, separator_elt in enumerate(self.root_elt):
+            separator_elt.tag = f"sep{index}"
+
+    ##############################
+    # Logging
+    #
+    def _log_fields(self, before=None):
+        """Generate the color and placement fields for the pseudo-CLI command."""
+        values = ""
+        for field in ("color", "after", "before"):
+            values += self.format_cli_field(self.params, field, add_comma=before is None or bool(values))
+        return values
+
+
+class PFSenseRuleSeparatorModule(PFSenseRuleSeparatorBase):
+    """Manage firewall rule separators for an interface or the floating tab."""
+
+    @staticmethod
+    def get_argument_spec():
+        """Return the firewall rule separator argument spec."""
+        return RULE_SEPARATOR_ARGUMENT_SPEC
+
+    ##############################
+    # init
+    #
+    def __init__(self, module, pfsense=None):
+        super().__init__(module, pfsense, name="pfsense_rule_separator", key="text")
+        # Override for use with aggregate
+        self.argument_spec = RULE_SEPARATOR_ARGUMENT_SPEC
+        self.separators = self.pfsense.get_element("separator", root_elt=self.pfsense.rules, create_node=True)
+        self._interface_name = None
+        self._interface = None
+        self._floating = None
+
+    ##############################
+    # params processing
+    #
+    def _params_to_obj(self):
+        """Select the interface or floating tab and convert the separator parameters."""
+        self._floating = self.params.get("floating")
+        if self._floating:
+            self._interface_name = "floating"
+            self._interface = "floatingrules"
+        else:
+            self._interface_name = self.params["interface"].lower()
+            self._interface = self.pfsense.parse_interface(self.params["interface"]).lower()
+
+        self.root_elt = self.pfsense.get_element(self._interface, root_elt=self.separators, create_node=True)
+        return self._separator_fields({"text": self.params["name"], "if": self._interface})
+
+    ##############################
+    # XML processing
+    #
+    def _get_rules_count(self):
+        """Count the rules for the selected interface or floating tab."""
+        return self.pfsense.get_interface_rules_count(self._interface, self._floating)
+
+    def _get_rule_position(self, descr):
+        """Find the named rule's position on the selected interface or floating tab."""
+        position = self.pfsense.get_rule_position(descr, self._interface, self._floating)
+        if position is None:
+            self.module.fail_json(msg="Failed to find rule=%s interface=%s" % (descr, self._interface_name))
+        return position
 
     ##############################
     # run
     #
     def _update(self):
-        """make the target pfsense reload separators"""
+        """Reload the firewall configuration after changing a separator."""
         return self.pfsense.phpshell("""require_once("filter.inc");
 if (filter_configure() == 0) { clear_subsystem_dirty('filter'); }""")
 
@@ -164,18 +167,48 @@ if (filter_configure() == 0) { clear_subsystem_dirty('filter'); }""")
     # Logging
     #
     def _get_obj_name(self):
-        """return obj's name"""
-        return "'{0}' on '{1}'".format(self.obj["text"], self._interface_name)
+        """Return the separator name and its interface or floating tab for logging."""
+        return f"{super()._get_obj_name()} on '{self._interface_name}'"
 
-    def _log_fields(self, before=None):
-        """generate pseudo-CLI command fields parameters to create an obj"""
-        values = ""
-        if before is None:
-            values += self.format_cli_field(self.params, "color")
-            values += self.format_cli_field(self.params, "after")
-            values += self.format_cli_field(self.params, "before")
-        else:
-            values += self.format_cli_field(self.params, "color", add_comma=(values))
-            values += self.format_cli_field(self.params, "after", add_comma=(values))
-            values += self.format_cli_field(self.params, "before", add_comma=(values))
-        return values
+
+class PFSenseNatRuleSeparatorModule(PFSenseRuleSeparatorBase):
+    """Manage separators on the NAT Port Forward tab."""
+
+    @staticmethod
+    def get_argument_spec():
+        """Return the NAT rule separator argument spec."""
+        return NAT_RULE_SEPARATOR_ARGUMENT_SPEC
+
+    def __init__(self, module, pfsense=None):
+        super().__init__(module, pfsense, name="pfsense_nat_rule_separator", key="text")
+
+    def _params_to_obj(self):
+        """Select the NAT separator list and convert the separator parameters."""
+        self.root_elt = self.pfsense.get_element("nat/separator", create_node=self.params["state"] == "present")
+        return self._separator_fields({"text": self.params["name"]})
+
+    def _get_rules_count(self):
+        """Count the port forward rules across all interfaces."""
+        return len(self.pfsense.get_elements("nat/rule"))
+
+    def _get_rule_position(self, descr):
+        """Find the named port forward in the order shown by the WebGUI."""
+        rules = self.pfsense.get_elements("nat/rule")
+        descriptions = None
+        if any(rule.findtext("force_category") for rule in rules):
+            # Newer pfSense releases sort categorized rules before displaying the Port Forward tab.
+            descriptions = self.pfsense.php("""
+require_once("pfsense-utils.inc");
+$descriptions = function_exists("get_anynat_rules_list")
+    ? array_map(function ($rule) { return $rule["descr"] ?? null; }, get_anynat_rules_list("rdr"))
+    : null;
+echo json_encode($descriptions);
+""")
+        if descriptions is None:
+            descriptions = [rule.findtext("descr") for rule in rules]
+        positions = [index for index, description in enumerate(descriptions) if description == descr]
+        if not positions:
+            self.module.fail_json(msg=f"Failed to find NAT port forward rule={descr}")
+        if len(positions) > 1:
+            self.module.fail_json(msg=f"Found multiple NAT port forward rules with description {descr!r}")
+        return positions[0]

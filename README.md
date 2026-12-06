@@ -166,6 +166,7 @@ The following modules are currently available:
 * [pfsense_nat_1to1](plugins/modules/pfsense_nat_1to1.py) for 1:1 NAT rules
 * [pfsense_nat_outbound](https://github.com/pfsensible/core/wiki/pfsense_nat_outbound) for outbound NAT (SNAT) rules
 * [pfsense_nat_port_forward](https://github.com/pfsensible/core/wiki/pfsense_nat_port_forward) for port forwarding NAT (DNAT) rules
+* [pfsense_nat_rule_separator](plugins/modules/pfsense_nat_rule_separator.py) for NAT port forward rule separators
 * [pfsense_notification_certexpire](plugins/modules/pfsense_notification_certexpire.py) for certificate expiration notification settings
 * [pfsense_notification_slack](plugins/modules/pfsense_notification_slack.py) for Slack notification settings
 * [pfsense_notification_smtp](plugins/modules/pfsense_notification_smtp.py) for SMTP notification settings
