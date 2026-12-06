@@ -346,7 +346,8 @@ class PFSenseRuleModule(PFSenseModuleBase):
         if separators_elt is None:
             return
 
-        separators_elt = separators_elt.find(self.obj["interface"])
+        separator_tab = "floatingrules" if self._floating else self.obj["interface"].lower()
+        separators_elt = separators_elt.find(separator_tab)
         if separators_elt is None:
             return
 
@@ -356,7 +357,7 @@ class PFSenseRuleModule(PFSenseModuleBase):
                 continue
 
             if_elt = separator_elt.find("if")
-            if if_elt is None or if_elt.text != self.obj["interface"]:
+            if if_elt is None or if_elt.text != separator_tab:
                 continue
 
             match = re.match(r"fr(\d+)", row_elt.text)

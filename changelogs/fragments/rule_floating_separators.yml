@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_rule - Adjust separators on the Floating tab when adding, moving, or deleting floating rules.
