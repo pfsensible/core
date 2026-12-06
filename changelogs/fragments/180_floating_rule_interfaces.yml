@@ -1,0 +1,2 @@
+minor_changes:
+  - pfsense_rule, pfsense_aggregate - allow a list of interfaces for floating rules (https://github.com/pfsensible/core/issues/180).

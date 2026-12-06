@@ -39,9 +39,11 @@ options:
     description: Whether the rule is disabled. New rules are enabled by default.
     type: bool
   interface:
-    description: The interface for the rule. Use 'any' to apply to all interface (for floating rules only).
+    description:
+      - The interface name or description for the rule.
+      - For floating rules, you can also provide a list or a comma-separated string of interfaces, or use V(any) to apply to all interfaces.
     required: true
-    type: str
+    type: raw
   floating:
     description: Whether the rule is floating. Omit for interface rules.
     type: bool
@@ -218,6 +220,15 @@ EXAMPLES = """
     max_src_conn_rate: 10
     max_src_conn_rates: 60
     state: present
+- name: Allow DNS on LAN and WAN
+  pfsensible.core.pfsense_rule:
+    name: Allow DNS on LAN and WAN
+    floating: true
+    interface: [lan, wan]
+    direction: in
+    protocol: udp
+    source: any
+    destination: "any:53"
 """
 
 RETURN = """

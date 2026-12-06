@@ -17,7 +17,7 @@ RULE_ARGUMENT_SPEC = dict(
     action=dict(choices=["pass", "block", "match", "reject"]),
     state=dict(default="present", choices=["present", "absent"]),
     disabled=dict(required=False, type="bool"),
-    interface=dict(required=True, type="str"),
+    interface=dict(required=True, type="raw"),
     floating=dict(required=False, type="bool"),
     direction=dict(required=False, choices=["any", "in", "out"]),
     ipprotocol=dict(choices=["inet", "inet46", "inet6"]),
@@ -113,6 +113,17 @@ class PFSenseRuleModule(PFSenseModuleBase):
     ##############################
     # params processing
     #
+    def normalize_interface(self, params):
+        """Convert a floating interface list to the shared comma-separated format."""
+        interface = params["interface"]
+        if isinstance(interface, str):
+            return params
+        if not isinstance(interface, list) or not params.get("floating"):
+            self.module.fail_json(msg="interface must be a string or, for floating rules, a list of interface names")
+        if not interface or any(not isinstance(name, str) or not name.strip() for name in interface):
+            self.module.fail_json(msg="interface must be a non-empty list of interface names")
+        return dict(params, interface=",".join(interface))
+
     def _params_to_obj(self):
         """return a dict from module params"""
         params = self.params
@@ -615,7 +626,7 @@ class PFSenseRuleModule(PFSenseModuleBase):
     #
     def run(self, params, match_floating_interface=False):
         self._match_floating_interface = match_floating_interface
-        super(PFSenseRuleModule, self).run(params)
+        super(PFSenseRuleModule, self).run(self.normalize_interface(params))
 
     def _add(self):
         self._configure_rule()
