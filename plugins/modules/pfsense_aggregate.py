@@ -617,6 +617,42 @@ options:
       quick:
         description: Apply the action of a floating rule immediately. Set to V(false) to clear. New rules default to V(false).
         type: bool
+      max_src_conn:
+        description:
+          - Maximum established connections per source host on a stateful pass rule using V(tcp) or V(tcp/udp).
+          - Set to V(0) to clear.
+        type: int
+        version_added: 0.8.0
+      max_src_states:
+        description:
+          - Maximum state entries per source host on a stateful pass rule.
+          - Set to V(0) to clear.
+        type: int
+        version_added: 0.8.0
+      max_src_nodes:
+        description:
+          - Maximum unique source hosts on a stateful pass rule.
+          - Set to V(0) to clear.
+        type: int
+        version_added: 0.8.0
+      max_src_conn_rate:
+        description:
+          - Maximum new connections from one source host per interval on a stateful pass rule using V(tcp) or V(tcp/udp).
+          - Requires C(max_src_conn_rates) on the resulting rule. Set both to V(0) to clear.
+        type: int
+        version_added: 0.8.0
+      max_src_conn_rates:
+        description:
+          - Interval in seconds for C(max_src_conn_rate).
+          - Requires C(max_src_conn_rate) on the resulting rule. Set both to V(0) to clear.
+        type: int
+        version_added: 0.8.0
+      statetimeout:
+        description:
+          - State timeout in seconds on a stateful pass rule.
+          - Set to V(0) to clear.
+        type: int
+        version_added: 0.8.0
   aggregated_rule_separators:
     description: Dict of rule separators to apply on the target
     required: False

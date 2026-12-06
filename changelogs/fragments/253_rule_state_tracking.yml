@@ -1,0 +1,2 @@
+minor_changes:
+  - pfsense_rule and pfsense_aggregate - add per-source connection and state limits, connection rate limiting, and state timeouts for firewall rules (https://github.com/pfsensible/core/pull/421).

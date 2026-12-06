@@ -165,6 +165,10 @@ class TestPFSenseRuleModule(TestPFSenseModule):
         if "icmptype" in obj:
             self.assert_xml_elt_equal(target_elt, "icmptype", obj["icmptype"])
 
+        for field in ("max_src_conn", "max_src_states", "max_src_nodes", "max_src_conn_rate", "max_src_conn_rates", "statetimeout"):
+            if obj.get(field):
+                self.assert_xml_elt_equal(target_elt, field.replace("_", "-"), str(obj[field]))
+
     def check_rule_idx(self, rule, target_idx):
         """test the xml position of rule"""
         floating = "floating" in rule and rule["floating"] == "yes"

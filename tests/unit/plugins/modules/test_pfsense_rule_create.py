@@ -9,6 +9,48 @@ from .test_pfsense_rule import TestPFSenseRuleModule
 
 
 class TestPFSenseRuleCreateModule(TestPFSenseRuleModule):
+    def test_rule_create_state_tracking(self):
+        obj = dict(
+            name="one_rule",
+            source="any",
+            destination="any",
+            interface="lan",
+            protocol="tcp/udp",
+            max_src_conn=3,
+            max_src_states=4,
+            max_src_nodes=100,
+            max_src_conn_rate=5,
+            max_src_conn_rates=60,
+            statetimeout=90,
+        )
+        command = (
+            "create rule 'one_rule' on 'lan', source='any', destination='any', protocol='tcp/udp', "
+            "max_src_conn=3, max_src_states=4, max_src_nodes=100, max_src_conn_rate=5, max_src_conn_rates=60, statetimeout=90"
+        )
+        self.do_module_test(obj, command=command)
+
+    def test_rule_create_state_tracking_udp(self):
+        obj = dict(name="one_rule", source="any", destination="any", interface="lan", protocol="udp", max_src_states=3, statetimeout=60)
+        command = "create rule 'one_rule' on 'lan', source='any', destination='any', protocol='udp', max_src_states=3, statetimeout=60"
+        self.do_module_test(obj, command=command)
+
+    def test_rule_create_invalid_state_tracking(self):
+        obj = dict(name="one_rule", source="any", destination="any", interface="lan")
+        protocol_error = "max_src_conn, max_src_conn_rate and max_src_conn_rates require tcp or tcp/udp protocol"
+        rate_error = "max_src_conn_rate and max_src_conn_rates must both be set or both cleared"
+        cases = (
+            (dict(max_src_conn=3), protocol_error),
+            (dict(protocol="udp", max_src_conn_rate=3, max_src_conn_rates=60), protocol_error),
+            (dict(protocol="tcp", max_src_conn_rate=3), rate_error),
+            (dict(protocol="tcp", max_src_conn_rates=60), rate_error),
+            (dict(action="block", max_src_states=3), "State tracking options can only be used on pass rules"),
+            (dict(statetype="none", max_src_nodes=3), "State tracking options require a rule that keeps state"),
+            (dict(statetimeout=-1), "statetimeout must be a positive integer or 0 to clear it"),
+        )
+        for options, msg in cases:
+            with self.subTest(options=options):
+                self.do_module_test(dict(obj, **options), failed=True, msg=msg)
+
     ############################
     # rule creation tests
     #

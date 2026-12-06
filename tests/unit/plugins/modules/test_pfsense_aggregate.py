@@ -54,6 +54,7 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
         tag = self.find_xml_tag(parent_tag, dict(descr=rule, interface=interface))
         if tag is None:
             self.fail("Rule not found: " + rule)
+        return tag
 
     def assert_not_find_rule(self, rule, interface):
         """test if a rule does not exist on interface"""
@@ -386,7 +387,7 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
         args = dict(
             purge_rules=False,
             aggregated_rules=[
-                dict(name="one_rule", source="any", destination="any", interface="lan"),
+                dict(name="one_rule", source="any", destination="any", interface="lan", protocol="tcp", max_src_conn=20),
                 dict(name="any2any_ssh", source="any", destination="any:2222", interface="lan", protocol="tcp"),
                 dict(name="any2any_http", source="any", destination="any:8080", interface="vpn", protocol="tcp"),
                 dict(name="any2any_ssh", state="absent", interface="vpn"),
@@ -394,7 +395,8 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
         )
         with set_module_args(args):
             self.execute_module(changed=True)
-            self.assert_find_rule("one_rule", "lan")
+            rule = self.assert_find_rule("one_rule", "lan")
+            self.assert_xml_elt_equal(rule, "max-src-conn", "20")
             self.assert_find_rule("any2any_ssh", "lan")
             self.assert_find_rule("any2any_http", "lan")
             self.assert_find_rule("any2any_https", "lan")

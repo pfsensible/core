@@ -395,3 +395,33 @@ class TestPFSenseRuleUpdateModule(TestPFSenseRuleModule):
             for field in ("action", "ipprotocol", "protocol", "icmptype", "statetype"):
                 self.assertEqual(result["diff"]["after"][field], obj[field])
             self.changed(changed=False)
+
+    def test_rule_update_state_tracking(self):
+        rule = dict(name="state tracking", interface="wan")
+        create = dict(rule, source="any", destination="any", protocol="tcp", max_src_conn_rate=5, max_src_conn_rates=60, statetimeout=90)
+        with set_module_args(self.args_from_var(create)):
+            self.execute_module(changed=True)
+            self.changed(changed=False)
+
+        with set_module_args(self.args_from_var(dict(rule, max_src_conn_rates=30))):
+            result = self.changed(changed=True)
+            self.assertEqual(result["commands"], ["update rule 'state tracking' on 'wan' set max_src_conn_rates='30'"])
+            self.assertEqual(result["diff"]["after"]["max-src-conn-rate"], "5")
+            self.assertEqual(result["diff"]["after"]["statetimeout"], "90")
+            self.changed(changed=False)
+
+        with set_module_args(self.args_from_var(dict(rule, protocol="udp"))):
+            result = self.failed()
+            self.assertEqual(result["msg"], "max_src_conn, max_src_conn_rate and max_src_conn_rates require tcp or tcp/udp protocol")
+
+        clear = dict(rule, protocol="udp", max_src_conn_rate=0, max_src_conn_rates=0)
+        with set_module_args(self.args_from_var(clear, _ansible_check_mode=True)):
+            result = self.changed(changed=True)
+            self.assertNotIn("max-src-conn-rate", result["diff"]["after"])
+            self.assertNotIn("max-src-conn-rates", result["diff"]["after"])
+
+        with set_module_args(self.args_from_var(clear)):
+            result = self.changed(changed=True)
+            self.assertEqual(result["commands"], ["update rule 'state tracking' on 'wan' set protocol='udp', max_src_conn_rate=0, max_src_conn_rates=0"])
+            self.assertEqual(result["diff"]["after"]["statetimeout"], "90")
+            self.changed(changed=False)
