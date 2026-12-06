@@ -16,6 +16,20 @@ from ansible_collections.pfsensible.core.plugins.module_utils.gateway import GAT
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
 from ansible_collections.pfsensible.core.plugins.module_utils.rule import PFSenseRuleModule
 
+IPV6_MODES = {"slaac": "slaac", "dhcp6": "dhcp6", "6rd": "6rd", "6to4": "6to4", "track_interface": "track6"}
+DHCP6_FLAGS = {
+    "dhcp6_use_ipv4": "dhcp6usev4iface",
+    "dhcp6_prefix_only": "dhcp6prefixonly",
+    "dhcp6_send_prefix_hint": "dhcp6-ia-pd-send-hint",
+    "dhcp6_without_ra": "dhcp6withoutra",
+}
+IPV6_MODE_FIELDS = {
+    "dhcp6": {"dhcp6_prefix_delegation_size": "dhcp6-ia-pd-len", **DHCP6_FLAGS, "dhcp6_vlan_priority": "dhcp6cvpt"},
+    "6rd": {"ipv6_6rd_prefix": "prefix-6rd", "ipv6_6rd_border_relay": "gateway-6rd", "ipv6_6rd_ipv4_prefixlen": "prefix-6rd-v4plen"},
+    "track_interface": {"ipv6_interface": "track6-interface", "ipv6_prefix_id": "track6-prefix-id"},
+}
+IPV6_TUNNELS = ("6rd", "6to4")
+
 INTERFACE_ARGUMENT_SPEC = dict(
     state=dict(default="present", choices=["present", "absent"]),
     descr=dict(required=True, type="str"),
@@ -25,7 +39,18 @@ INTERFACE_ARGUMENT_SPEC = dict(
     ipv4_type=dict(default="none", choices=["none", "static", "dhcp", "pppoe"]),
     pppoe_username=dict(type="str"),
     pppoe_password=dict(type="str", no_log=True),
-    ipv6_type=dict(default="none", choices=["none", "static", "slaac"]),
+    ipv6_type=dict(default="none", choices=["none", "static", *IPV6_MODES]),
+    dhcp6_prefix_delegation_size=dict(type="str", choices=["none"] + [str(length) for length in range(48, 65)]),
+    dhcp6_use_ipv4=dict(type="bool"),
+    dhcp6_prefix_only=dict(type="bool"),
+    dhcp6_send_prefix_hint=dict(type="bool"),
+    dhcp6_without_ra=dict(type="bool"),
+    dhcp6_vlan_priority=dict(type="str", choices=["none", "bk", "be", "ee", "ca", "vi", "vo", "ic", "nc"]),
+    ipv6_6rd_prefix=dict(type="str"),
+    ipv6_6rd_border_relay=dict(type="str"),
+    ipv6_6rd_ipv4_prefixlen=dict(type="int"),
+    ipv6_interface=dict(type="str"),
+    ipv6_prefix_id=dict(type="int"),
     mac=dict(required=False, type="str"),
     mtu=dict(required=False, type="int"),
     mss=dict(required=False, type="int"),
@@ -47,6 +72,8 @@ INTERFACE_REQUIRED_IF = [
     ["state", "present", ["ipv4_type", "ipv6_type"]],
     ["ipv4_type", "static", ["ipv4_address", "ipv4_prefixlen"]],
     ["ipv6_type", "static", ["ipv6_address", "ipv6_prefixlen"]],
+    ["ipv6_type", "6rd", ["ipv6_6rd_prefix", "ipv6_6rd_border_relay"]],
+    ["ipv6_type", "track_interface", ["ipv6_interface"]],
 ]
 
 INTERFACE_MUTUALLY_EXCLUSIVE = [["interface", "interface_descr"]]
@@ -78,6 +105,7 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
         self.pppoe_elt = None
         self.pppoe_config = {}
         self.pppoe_changed = False
+        self.track6_parents = set()
 
     ##############################
     # params processing
@@ -96,7 +124,7 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
 
             ipaddr_elt = iface.find(ipfield)
             subnet_elt = iface.find(netfield)
-            if ipaddr_elt is None or subnet_elt is None or ipaddr_elt.text in ("dhcp", "dhcpv6", "pppoe", None):
+            if ipaddr_elt is None or subnet_elt is None or ipaddr_elt.text in ("dhcp", "dhcpv6", "pppoe", None, *IPV6_MODES.values()):
                 continue
 
             other_addr = ip_network("{0}/{1}".format(ipaddr_elt.text, subnet_elt.text), strict=False)
@@ -148,12 +176,14 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
                 self._get_ansible_param(obj, "ipv6_prefixlen", fname="subnetv6")
                 self._get_ansible_param(obj, "ipv6_gateway", fname="gatewayv6")
 
+            if params["ipv6_type"] in IPV6_MODES:
+                obj["ipaddrv6"] = IPV6_MODES[params["ipv6_type"]]
             if params["ipv6_type"] == "slaac":
-                obj["ipaddrv6"] = "slaac"
                 self._get_ansible_param_bool(obj, "slaacusev4iface", value="")
 
             # get target interface
             self.target_elt = self._find_matching_interface()
+            self._set_ipv6_mode_fields()
             if params["ipv4_type"] == "pppoe":
                 self._prepare_pppoe()
             self._check_overlaps("ipaddrv6", "subnetv6")
@@ -163,6 +193,104 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             self.target_elt = self._get_interface_elt_by_display_name(self.obj["descr"])
 
         return obj
+
+    def _set_ipv6_mode_fields(self):
+        mode = self.params["ipv6_type"]
+        if mode == "dhcp6":
+            self._set_dhcp6_fields()
+        elif mode == "track_interface":
+            self._set_track6_fields()
+        elif mode in IPV6_TUNNELS:
+            self._set_tunnel_fields(mode)
+
+    def _set_dhcp6_fields(self):
+        # Preserve omitted settings on existing DHCP6 interfaces, including GUI-created ones.
+        saved = {}
+        if self.target_elt is not None and self.target_elt.findtext("ipaddrv6") == "dhcp6":
+            saved = self.pfsense.element_to_dict(self.target_elt)
+
+        field = "dhcp6-ia-pd-len"
+        size = self.params.get("dhcp6_prefix_delegation_size")
+        if size is not None:
+            self.obj[field] = "none" if size == "none" else str(64 - int(size))
+        elif not saved or field in saved:
+            self.obj[field] = saved.get(field, "none")
+
+        for param, field in DHCP6_FLAGS.items():
+            if self.params.get(param) is None and field in saved:
+                self.obj[field] = saved[field]
+            else:
+                self._get_ansible_param_bool(self.obj, param, fname=field, value="")
+        if self.params.get("dhcp6_send_prefix_hint") and not self.obj.get("dhcp6-ia-pd-len", "").isdigit():
+            self.module.fail_json(msg="dhcp6_send_prefix_hint requires a DHCP6 prefix delegation size.")
+        if self.params.get("dhcp6_prefix_delegation_size") == "none":
+            self.obj.pop("dhcp6-ia-pd-send-hint", None)
+
+        priority = self.params.get("dhcp6_vlan_priority")
+        if priority is None:
+            for field in ("dhcp6vlanenable", "dhcp6cvpt"):
+                if field in saved:
+                    self.obj[field] = saved[field]
+        elif priority != "none":
+            self.obj.update({"dhcp6vlanenable": "", "dhcp6cvpt": priority})
+
+    def _set_track6_fields(self):
+        name = self.params["ipv6_interface"]
+        parent_id = self.pfsense.get_interface_by_display_name(name) or name.lower()
+        parent = self.pfsense.get_interface_elt(parent_id)
+        if parent is None or parent is self.target_elt or name.lower() == self.params["descr"].lower():
+            self.module.fail_json(msg="ipv6_interface must refer to another assigned interface.")
+        parent_mode = parent.findtext("ipaddrv6")
+        if parent_mode not in ("dhcp6", *IPV6_TUNNELS):
+            self.module.fail_json(msg="ipv6_interface must use DHCP6, 6rd, or 6to4.")
+
+        prefix_id = self.params.get("ipv6_prefix_id")
+        if prefix_id is None:
+            prefix_id = 0
+        bits = 16
+        if parent_mode == "dhcp6":
+            delegation = parent.findtext("dhcp6-ia-pd-len", "")
+            if delegation.isdecimal():
+                bits = min(int(delegation), 16)
+        elif parent_mode == "6rd":
+            prefix = parent.findtext("prefix-6rd", "")
+            if self.pfsense.is_ipv6_network(prefix) and "/" in prefix:
+                bits = 64 - ip_network(prefix).prefixlen - (32 - int(parent.findtext("prefix-6rd-v4plen") or 0))
+        if not 0 <= prefix_id < 2 ** max(bits, 0):
+            self.module.fail_json(msg="ipv6_prefix_id is out of range for the tracked interface's delegated prefix.")
+
+        for other in self.root_elt:
+            if other is self.target_elt or other.findtext("ipaddrv6") != "track6":
+                continue
+            if other.findtext("track6-interface") == parent_id and other.findtext("track6-prefix-id") == str(prefix_id):
+                self.module.fail_json(msg="IPv6 prefix ID {0} on {1} is already used by {2}.".format(prefix_id, name, other.findtext("descr") or other.tag))
+        self.obj.update({"track6-interface": parent_id, "track6-prefix-id": str(prefix_id)})
+
+    def _set_tunnel_fields(self, mode):
+        prefix = None
+        if mode == "6rd":
+            raw_prefix = self.params["ipv6_6rd_prefix"]
+            relay = self.params["ipv6_6rd_border_relay"]
+            v4_length = self.params.get("ipv6_6rd_ipv4_prefixlen") or 0
+            if "/" not in raw_prefix or not self.pfsense.is_ipv6_network(raw_prefix):
+                self.module.fail_json(msg="ipv6_6rd_prefix must be an IPv6 network in CIDR notation.")
+            if not self.pfsense.is_ipv4_address(relay):
+                self.module.fail_json(msg="ipv6_6rd_border_relay must be an IPv4 address.")
+            if not 0 <= v4_length <= 32:
+                self.module.fail_json(msg="ipv6_6rd_ipv4_prefixlen must be between 0 and 32.")
+            prefix = ip_network(raw_prefix)
+            if prefix.prefixlen + 32 - v4_length > 64:
+                self.module.fail_json(msg="The 6rd prefix and embedded IPv4 bits must fit in 64 bits.")
+            self.obj.update({"prefix-6rd": str(prefix), "gateway-6rd": relay, "prefix-6rd-v4plen": str(v4_length)})
+
+        for other in self.root_elt:
+            if other is self.target_elt or other.findtext("ipaddrv6") != mode:
+                continue
+            if mode == "6to4":
+                self.module.fail_json(msg="Only one interface can use 6to4.")
+            other_prefix = other.findtext("prefix-6rd")
+            if self.pfsense.is_ipv6_network(other_prefix) and ip_network(other_prefix) == prefix:
+                self.module.fail_json(msg="Only one interface can use a given 6rd prefix.")
 
     def _prepare_pppoe(self):
         """Resolve the assigned interface to an existing or new PPPoE link."""
@@ -243,6 +371,12 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             if params["ipv4_type"] != "pppoe" and any(params.get(field) is not None for field in ("pppoe_username", "pppoe_password")):
                 self.module.fail_json(msg="pppoe_username and pppoe_password require ipv4_type=pppoe.")
 
+            for mode, fields in IPV6_MODE_FIELDS.items():
+                if params["ipv6_type"] != mode:
+                    for param in fields:
+                        if params.get(param) is not None:
+                            self.module.fail_json(msg="{0} requires ipv6_type={1}.".format(param, mode))
+
             for family in ("ipv4", "ipv6"):
                 if params.get(family + "_gateway_address") is not None:
                     if not params.get(family + "_gateway") or params[family + "_type"] != "static":
@@ -314,6 +448,7 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
         self.diff["after"] = self.obj.copy()
         self._write_pppoe()
         self.setup_interface_cmds += "interface_configure('{0}', true);\n".format(self.target_elt.tag)
+        self._queue_track6_refresh(self.obj)
         self.result["ifname"] = self.target_elt.tag
 
     def _copy_and_update_target(self):
@@ -326,20 +461,28 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             pppoe_transition = "pppoe" in (before.get("ipaddr"), self.obj.get("ipaddr")) and (
                 before.get("ipaddr") != self.obj.get("ipaddr") or before.get("if") != self.obj["if"]
             )
-            if pppoe_transition:
-                self._queue_pppoe_transition(before)
+            old_v6, new_v6 = before.get("ipaddrv6"), self.obj.get("ipaddrv6")
+            new_modes = ("dhcp6", "track6", *IPV6_TUNNELS)
+            ipv6_transition = old_v6 != new_v6 and (old_v6 in new_modes or new_v6 in new_modes)
+            if pppoe_transition or ipv6_transition:
+                self._queue_previous_interface_teardown(before)
+            else:
+                destroy = "true" if self.pppoe_changed or not self.params["enable"] else "false"
+                self.setup_interface_cmds += "interface_bring_down('{0}', {1});\n".format(self.target_elt.tag, destroy)
             if self.params["enable"]:
-                if not pppoe_transition:
-                    destroy = "true" if self.pppoe_changed else "false"
-                    self.setup_interface_cmds += "interface_bring_down('{0}', {1});\n".format(self.target_elt.tag, destroy)
                 self.setup_interface_cmds += "interface_configure('{0}', true);\n".format(self.target_elt.tag)
-            elif not pppoe_transition:
-                self.setup_interface_cmds += "interface_bring_down('{0}', true);\n".format(self.target_elt.tag)
+
+            self._queue_track6_refresh(before)
+            self._queue_track6_refresh(self.obj)
 
         self.result["ifname"] = self.target_elt.tag
         return (before, changed)
 
-    def _queue_pppoe_transition(self, before):
+    def _queue_track6_refresh(self, config):
+        if config.get("ipaddrv6") == "track6" and "enable" in config and config.get("track6-interface"):
+            self.track6_parents.add(config["track6-interface"])
+
+    def _queue_previous_interface_teardown(self, before):
         """Tear down the previous device after the new configuration is saved."""
         # Use the same prior-config argument as the pfSense interfaces page.
         # Keep only fields used by teardown so the apply script carries no credentials.
@@ -353,7 +496,7 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
         old_config["ifcfg"]["realif"] = device
         encoded = b64encode(dumps(old_config).encode("ascii")).decode("ascii")
         self.setup_interface_cmds += "interface_bring_down('{0}', {1}, json_decode(base64_decode('{2}'), true));\n".format(
-            self.target_elt.tag, "true" if was_ppp else "false", encoded
+            self.target_elt.tag, "true" if was_ppp or not self.params["enable"] else "false", encoded
         )
 
     def _create_target(self):
@@ -437,16 +580,35 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
         """find the XML target_elt"""
         return self.target_elt
 
-    @staticmethod
-    def _get_params_to_remove():
+    def _get_params_to_remove(self):
         """returns the list of params to remove if they are not set"""
-        params = ["mtu", "mss", "gateway", "enable", "mac", "media", "ipaddr", "subnet", "ipaddrv6", "subnetv6", "gatewayv6", "blockpriv", "blockbogons"]
+        params = [
+            "mtu",
+            "mss",
+            "gateway",
+            "enable",
+            "mac",
+            "media",
+            "ipaddr",
+            "subnet",
+            "ipaddrv6",
+            "subnetv6",
+            "gatewayv6",
+            "blockpriv",
+            "blockbogons",
+            "dhcp6vlanenable",
+        ]
+        for fields in IPV6_MODE_FIELDS.values():
+            params.extend(fields.values())
+        if self.params["ipv6_type"] != "slaac" or self.params.get("slaacusev4iface") is False:
+            params.append("slaacusev4iface")
         return params
 
     def _pre_remove_target_elt(self):
         """processing before removing elt"""
         super(PFSenseInterfaceModule, self)._pre_remove_target_elt()
         self.obj["if"] = self.target_elt.find("if").text
+        self._queue_track6_refresh(self.pfsense.element_to_dict(self.target_elt))
 
         ifname = self.target_elt.tag
         if self.pfsense.ifgroups is not None:
@@ -667,6 +829,15 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
         if self.setup_interface_cmds != "":
             cmd += self.setup_interface_cmds
 
+        # Regenerate DHCPv6 configuration after configuring tracked ports.
+        # Older pfSense releases ran a separate client for each upstream interface.
+        for parent in self.root_elt:
+            if parent.tag in self.track6_parents and parent.findtext("ipaddrv6") == "dhcp6" and parent.find("enable") is not None:
+                cmd += (
+                    "$track_parent = function_exists('config_get_path') ? config_get_path('interfaces/{0}', []) : $config['interfaces']['{0}'];\n"
+                    "if (interface_dhcpv6_configure('{0}', $track_parent) === 0) reset_dhcp6client_process(get_real_interface('{0}', 'inet6'));\n"
+                ).format(parent.tag)
+
         cmd += "services_snmpd_configure();\n"
         if not self.gateways_changed:
             cmd += "setup_gateways_monitor();\n"
@@ -707,7 +878,7 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             values += self.format_cli_field(self.obj, "subnet", fname="ipv4_prefixlen")
             values += self.format_cli_field(self.obj, "gateway", fname="ipv4_gateway")
             values += self.format_cli_field(self.params, "ipv6_type", default="none")
-            if self.obj.get("ipaddrv6") != "slaac":
+            if self.params["ipv6_type"] == "static":
                 values += self.format_cli_field(self.obj, "ipaddrv6", fname="ipv6_address")
             values += self.format_cli_field(self.obj, "subnetv6", fname="ipv6_prefixlen")
             values += self.format_cli_field(self.obj, "gatewayv6", fname="ipv6_gateway")
@@ -736,6 +907,9 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
                     values += ", " + res
                 else:
                     values += res
+            elif self.obj.get("ipaddrv6") in IPV6_MODES.values():
+                if self.obj.get("ipaddrv6") != before.get("ipaddrv6"):
+                    values += (", " if values else "") + "ipv6_type='{0}'".format(self.params["ipv6_type"])
             else:
                 values += self.format_updated_cli_field(self.obj, before, "ipv6_type", add_comma=(values), log_none="True")
                 values += self.format_updated_cli_field(self.obj, before, "ipaddrv6", add_comma=(values), fname="ipv6_address")
@@ -749,6 +923,18 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             values += self.format_updated_cli_field(self.obj, before, "blockbogons", add_comma=(values), fvalue=self.fvalue_bool)
             if self.pppoe_changed:
                 values += (", " if values else "") + "pppoe_settings=updated"
+        for name, field in IPV6_MODE_FIELDS.get(self.params["ipv6_type"], {}).items():
+            kwargs = dict(fname=name, add_comma=before is None or bool(values))
+            if name in DHCP6_FLAGS:
+                kwargs["fvalue"] = self.fvalue_bool
+            elif name == "dhcp6_prefix_delegation_size":
+                kwargs["fvalue"] = lambda value: str(64 - int(value)) if value.isdecimal() else value
+            elif name == "ipv6_interface":
+                kwargs["fvalue"] = self.pfsense.get_interface_display_name
+            if before is None:
+                values += self.format_cli_field(self.obj, field, **kwargs)
+            else:
+                values += self.format_updated_cli_field(self.obj, before, field, **kwargs)
         return values
 
     def _log_update(self, before):
