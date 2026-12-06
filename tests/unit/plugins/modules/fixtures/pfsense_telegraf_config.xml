@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<pfsense>
+	<version>24.0</version>
+	<installedpackages>
+		<package>
+			<name>Telegraf</name>
+			<configurationfile>telegraf.xml</configurationfile>
+		</package>
+	</installedpackages>
+</pfsense>
