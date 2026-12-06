@@ -1,0 +1,2 @@
+minor_changes:
+  - pfsense_dhcp_relay - add a module for configuring DHCPv4 and DHCPv6 relay (https://github.com/pfsensible/core/issues/72).

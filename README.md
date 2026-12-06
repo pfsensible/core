@@ -145,6 +145,7 @@ The following modules are currently available:
 * [pfsense_dashboard](https://github.com/pfsensible/core/wiki/pfsense_dashboard) for configuring the dashboard
 * [pfsense_default_gateway](https://github.com/pfsensible/core/wiki/pfsense_default_gateway) for setting the default gateways
 * [pfsense_dhcp_ha](https://github.com/pfsensible/core/wiki/pfsense_dhcp_ha) for the high availability of the Kea DHCP server
+* [pfsense_dhcp_relay](plugins/modules/pfsense_dhcp_relay.py) for configuring DHCPv4 and DHCPv6 forwarding
 * [pfsense_dhcp_server](https://github.com/pfsensible/core/wiki/pfsense_dhcp_server) for configuring DHCP server
 * [pfsense_dhcp_settings](https://github.com/pfsensible/core/wiki/pfsense_dhcp_settings) for the general settings of the Kea DHCP server
 * [pfsense_dhcp_static](https://github.com/pfsensible/core/wiki/pfsense_dhcp_static) for static DHCP entries
