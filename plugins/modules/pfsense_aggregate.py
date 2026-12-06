@@ -532,9 +532,11 @@ options:
         description: Whether the rule is disabled. New rules are enabled by default.
         type: bool
       interface:
-        description: The interface for the rule
+        description:
+          - The interface name or description for the rule.
+          - For floating rules, you can also provide a list or a comma-separated string of interfaces, or use V(any) to apply to all interfaces.
         required: true
-        type: str
+        type: raw
       floating:
         description: Whether the rule is floating. Omit for interface rules.
         type: bool
@@ -1294,6 +1296,8 @@ class PFSenseModuleAggregate(object):
 
         if want is None:
             return
+
+        want = [self.pfsense_rules.normalize_interface(params) for params in want]
 
         # delete every other rule if required
         if self.module.params["purge_rules"]:

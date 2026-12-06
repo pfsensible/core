@@ -433,6 +433,17 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
             self.assert_find_rule("any2any_http", "opt1")
             self.assert_find_rule("any2any_https", "opt1")
 
+    def test_aggregate_floating_interface_list(self):
+        args = dict(
+            interface_filter="floating",
+            aggregated_rules=[
+                dict(name="multiple interfaces", source="any", destination="any", interface=["lan", "unavailable", "vpn"], floating=True, direction="any"),
+            ],
+        )
+        with set_module_args(args):
+            self.execute_module(changed=True)
+        self.assert_find_rule("multiple interfaces", "lan,opt1")
+
     def test_aggregate_rules_purge(self):
         """test creation of a some rules with purge"""
         args = dict(
@@ -515,9 +526,9 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
             purge_rules=True,
             ignored_rules=["ignored"],
             aggregated_rules=[
-                dict(name="keep", floating=True, interface="lan"),
+                dict(name="keep", floating=True, interface=["lan"]),
                 dict(name="obsolete", floating=True, interface="wan", state="absent"),
-                dict(name="shared", floating=True, interface="lan,vpn", state="absent"),
+                dict(name="shared", floating=True, interface=["lan", "vpn"], state="absent"),
             ],
         )
         with set_module_args(dict(args, _ansible_check_mode=True)):
