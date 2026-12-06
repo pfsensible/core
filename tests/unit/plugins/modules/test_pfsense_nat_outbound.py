@@ -298,10 +298,23 @@ class TestPFSenseNatOutboundModule(TestPFSenseModule):
         command = "update nat_outbound 'one rule' set interface='lan_100'"
         self.do_module_test(obj, command=command, target_idx=0)
 
+    def test_nat_outbound_update_existing_ipv6_destination(self):
+        obj = dict(descr="IPv6 peering", interface="wan", ipprotocol="inet6", protocol="tcp", source="any", destination="any")
+        command = "update nat_outbound 'IPv6 peering' set protocol='tcp', destination='any'"
+        with set_module_args(dict(obj, _ansible_check_mode=True)):
+            result = self.execute_module(changed=True, commands=[command])
+        self.assertEqual(result["diff"]["before"]["destination"], {"network": "2001:db8:1::/64"})
+        self.assertFalse(self.load_xml_result())
+        self.phpshell.assert_not_called()
+
+        self.do_module_test(obj, command=command, target_idx=2)
+        with set_module_args(obj):
+            self.assertEqual(self.changed()["commands"], [])
+
     def test_nat_outbound_delete(self):
         """test"""
-        obj = dict(descr="one rule")
-        command = "delete nat_outbound 'one rule'"
+        obj = dict(descr="IPv6 peering")
+        command = "delete nat_outbound 'IPv6 peering'"
         self.do_module_test(obj, command=command, delete=True)
 
     def test_nat_outbound_invalid_sourcehashkey_hex(self):

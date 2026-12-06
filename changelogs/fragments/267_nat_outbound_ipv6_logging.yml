@@ -1,0 +1,4 @@
+bugfixes:
+  - >-
+    pfsense_nat_outbound no longer fails when logging updates to rules that
+    already contain IPv6 addresses (https://github.com/pfsensible/core/issues/267).

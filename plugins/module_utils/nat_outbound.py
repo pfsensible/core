@@ -516,9 +516,10 @@ if (filter_configure() == 0) { clear_subsystem_dirty('natconf'); clear_subsystem
             if target not in rule[addr] and target == "network" and "address" in rule[addr]:
                 actual_target = "address"
             if actual_target in rule[addr]:
-                if self.pfsense.interfaces.find(rule[addr][actual_target]):
+                address = rule[addr][actual_target]
+                if self.pfsense.get_interface_elt(address) is not None:
                     field = "NET:"
-                field += rule[addr][actual_target]
+                field += address
             elif addr == "destination" and "any" in rule[addr]:
                 field = "any"
 
