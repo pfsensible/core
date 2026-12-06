@@ -42,7 +42,22 @@ RULE_ARGUMENT_SPEC = dict(
     icmptype=dict(required=False, type="str"),
     sched=dict(required=False, type="str"),
     quick=dict(type="bool"),
+    max_src_conn=dict(type="int"),
+    max_src_states=dict(type="int"),
+    max_src_nodes=dict(type="int"),
+    max_src_conn_rate=dict(type="int"),
+    max_src_conn_rates=dict(type="int"),
+    statetimeout=dict(type="int"),
 )
+
+RULE_STATE_TRACKING_FIELDS = {
+    "max_src_conn": "max-src-conn",
+    "max_src_states": "max-src-states",
+    "max_src_nodes": "max-src-nodes",
+    "max_src_conn_rate": "max-src-conn-rate",
+    "max_src_conn_rates": "max-src-conn-rates",
+    "statetimeout": "statetimeout",
+}
 
 RULE_DEFAULTS = dict(type="pass", ipprotocol="inet", statetype="keep state")
 
@@ -58,6 +73,7 @@ RULE_RESET_VALUES = {
     "in_queue": ("dnpipe", ""),
     "out_queue": ("pdnpipe", ""),
     "sched": ("sched", ""),
+    **{field: (xml_field, 0) for field, xml_field in RULE_STATE_TRACKING_FIELDS.items()},
 }
 
 
@@ -205,6 +221,7 @@ class PFSenseRuleModule(PFSenseModuleBase):
                 self._parse_icmptype(current["icmptype"], ipprotocol)
 
         self._validate_rule_options(effective, ipprotocol)
+        self._validate_state_tracking(effective, current)
 
     def _validate_params(self):
         """Check positioning arguments before looking up the rule."""
@@ -258,6 +275,28 @@ class PFSenseRuleModule(PFSenseModuleBase):
 
         if params.get("quick") and not self._floating:
             self.module.fail_json(msg="quick can only be used on floating rules")
+
+    def _validate_state_tracking(self, effective, current):
+        requested = {field: self.params[field] for field in RULE_STATE_TRACKING_FIELDS if self.params.get(field) is not None}
+        if not requested and all(effective.get(field) == current.get(field) for field in ("type", "protocol", "statetype")):
+            return
+
+        for field, value in requested.items():
+            if value < 0:
+                self.module.fail_json(msg="{0} must be a positive integer or 0 to clear it".format(field))
+
+        active = {field for field, xml_field in RULE_STATE_TRACKING_FIELDS.items() if effective.get(xml_field) not in (None, "", "0")}
+        if not active:
+            return
+
+        if (effective.get("type") or RULE_DEFAULTS["type"]) != "pass":
+            self.module.fail_json(msg="State tracking options can only be used on pass rules")
+        if effective.get("statetype") == "none":
+            self.module.fail_json(msg="State tracking options require a rule that keeps state")
+        if active.intersection(("max_src_conn", "max_src_conn_rate", "max_src_conn_rates")) and effective.get("protocol") not in ("tcp", "tcp/udp"):
+            self.module.fail_json(msg="max_src_conn, max_src_conn_rate and max_src_conn_rates require tcp or tcp/udp protocol")
+        if ("max_src_conn_rate" in active) != ("max_src_conn_rates" in active):
+            self.module.fail_json(msg="max_src_conn_rate and max_src_conn_rates must both be set or both cleared")
 
     def _parse_icmptype(self, value, ipprotocol):
         both_types = ["any", "echorep", "echoreq", "paramprob", "redir", "routeradv", "routersol", "timex", "unreach"]
@@ -651,6 +690,8 @@ if (filter_configure() == 0) { clear_subsystem_dirty('filter'); }""")
             values += self.format_cli_field(self.params, "tracker")
             values += self.format_cli_field(self.params, "sched")
             values += self.format_cli_field(self.params, "quick", fvalue=self.fvalue_bool, default=False)
+            for field in RULE_STATE_TRACKING_FIELDS:
+                values += self.format_cli_field(self.params, field, default=0)
         else:
             fbefore = self._obj_to_log_fields(before)
             after = self.diff["after"]
@@ -685,6 +726,8 @@ if (filter_configure() == 0) { clear_subsystem_dirty('filter'); }""")
             values += self.format_updated_cli_field(after, before, "tracker", add_comma=(values))
             values += self.format_updated_cli_field(after, before, "sched", add_comma=(values))
             values += self.format_updated_cli_field(after, before, "quick", fvalue=self.fvalue_bool, add_comma=(values))
+            for field, xml_field in RULE_STATE_TRACKING_FIELDS.items():
+                values += self.format_updated_cli_field(after, before, xml_field, fname=field, none_value="0", add_comma=(values))
         return values
 
     def _obj_address_to_log_field(self, rule, addr):
