@@ -238,7 +238,22 @@
 	</nat>
 	<filter>
 		<separator>
-			<wan></wan>
+			<wan>
+				<sep0>
+					<row>fr1</row>
+					<text>wan_separator</text>
+					<color>bg-info</color>
+					<if>wan</if>
+				</sep0>
+			</wan>
+			<floatingrules>
+				<sep0>
+					<row>fr1</row>
+					<text>floating_separator</text>
+					<color>bg-info</color>
+					<if>floatingrules</if>
+				</sep0>
+			</floatingrules>
 			<lan>
 				<sep0>
 					<row>fr1</row>

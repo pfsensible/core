@@ -19,6 +19,22 @@ class TestPFSenseRuleMiscModule(TestPFSenseRuleModule):
         command = "delete rule 'test_rule_3' on 'wan'"
         self.do_module_test(obj, command=command, delete=True)
 
+    def test_floating_rule_insert_adjusts_floating_separator(self):
+        args = dict(name="new floating rule", source="any", destination="any", interface="wan", floating=True, direction="any", after="top")
+        with set_module_args(self.args_from_var(args)):
+            self.execute_module(changed=True)
+        self.assertTrue(self.load_xml_result())
+        self.check_separator_idx("floatingrules", "floating_separator", 2)
+        self.check_separator_idx("wan", "wan_separator", 1)
+
+    def test_floating_rule_delete_adjusts_floating_separator(self):
+        args = dict(name="test_rule_floating", interface="wan", floating=True)
+        with set_module_args(self.args_from_var(args, state="absent")):
+            self.execute_module(changed=True)
+        self.assertTrue(self.load_xml_result())
+        self.check_separator_idx("floatingrules", "floating_separator", 0)
+        self.check_separator_idx("wan", "wan_separator", 1)
+
     ##############
     # misc
     #
