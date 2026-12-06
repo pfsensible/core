@@ -174,6 +174,27 @@ class TestPFSenseOpenVPNAggregateModule(TestPFSenseModule):
         for secret in (TLSKEY, OTHER_TLSKEY, "stored-vpn-password", "stored-proxy-password"):
             self.assertNotIn(secret, serialized)
 
+    def test_update_client_authentication(self):
+        client = ET.fromstring(CLIENT)
+        ET.SubElement(client, "auth_pass").text = "stored-vpn-password"
+        self.extra = [ET.tostring(client, encoding="unicode")]
+        params = dict(
+            name="ovpnc3", ca="OpenVPN CA", server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"], auth_user="vpn-user", auth_pass="new-vpn-password"
+        )
+        result = self.run_aggregate(aggregated_openvpn_clients=[params], _ansible_diff=True)
+        diff = result["diff"]
+        before, after = (diff[side]["openvpn_clients"][0] for side in ("before", "after"))
+        self.assertTrue(before["auth_pass"].startswith(REDACTED))
+        self.assertTrue(after["auth_pass"].startswith(REDACTED))
+        self.assertNotEqual(before["auth_pass"], after["auth_pass"])
+        for secret in ("stored-vpn-password", "new-vpn-password"):
+            self.assertNotIn(secret, json.dumps(result))
+        (command, config) = self.php_command()
+        self.assertIn("openvpn_resync('client', $ovpn);", command)
+        client = config.find("openvpn/openvpn-client[description='ovpnc3']")
+        self.assertEqual(client.findtext("auth_user"), "vpn-user")
+        self.assertEqual(client.findtext("auth_pass"), "new-vpn-password")
+
     def test_overrides(self):
         result = self.run_aggregate(aggregated_openvpn_overrides=[dict(name="vpnuser1", block=True)], purge_openvpn_overrides=True)
         self.assertEqual(

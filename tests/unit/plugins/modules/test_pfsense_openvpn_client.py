@@ -41,6 +41,40 @@ class TestPFSenseOpenVPNClientModule(TestPFSenseModule):
             with self.subTest(mode=mode), set_module_args(dict(name="c1", mode=mode, server_addr="203.0.113.1")):
                 self.execute_module(failed=True, msg="{0} is required for mode={1}".format(credential, mode))
 
+    def test_openvpn_client_authentication(self):
+        self.assertTrue(pfsense_openvpn_client.OPENVPN_CLIENT_ARGUMENT_SPEC["auth_pass"]["no_log"])
+        params = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"])
+        password = "vpn-password<&"
+        client_path = "openvpn/openvpn-client[description='c1']"
+        with set_module_args(dict(params, auth_user="vpn-user", auth_pass=password)):
+            result = self.execute_module(changed=True)
+            self.assertEqual(result["diff"]["after"]["auth_user"], "vpn-user")
+            self.assertEqual(result["diff"]["after"]["auth_pass"], REDACTED)
+            self.assertNotIn(password, str(result))
+            self.changed(False)
+
+        with set_module_args(dict(params, auth_user="updated-user")):
+            result = self.changed(True)
+            for side in ("before", "after"):
+                self.assertEqual(result["diff"][side]["auth_pass"], REDACTED)
+            client = ET.parse(self.tmp_file).find(client_path)
+            self.assertEqual(client.findtext("auth_user"), "updated-user")
+            self.assertEqual(client.findtext("auth_pass"), password)
+
+        clear = dict(params, auth_user="", auth_pass="")
+        with set_module_args(dict(clear, _ansible_check_mode=True)):
+            result = self.changed(True)
+            self.assertEqual(result["diff"]["before"]["auth_pass"], REDACTED)
+            self.assertEqual(result["diff"]["after"]["auth_pass"], "")
+            self.assertEqual(ET.parse(self.tmp_file).findtext(client_path + "/auth_pass"), password)
+
+        with set_module_args(clear):
+            self.changed(True)
+            self.changed(False)
+        client = ET.parse(self.tmp_file).find(client_path)
+        self.assertEqual(client.findtext("auth_user"), "")
+        self.assertEqual(client.findtext("auth_pass"), "")
+
     def test_openvpn_client_vip(self):
         """a client bound to a VIP stores its interface and address apart, as the web GUI does"""
         obj = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", interface="Backup WAN IP", data_ciphers=["AES-256-GCM"])

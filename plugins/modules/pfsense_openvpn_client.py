@@ -33,6 +33,18 @@ options:
     default: []
     type: list
     elements: str
+  auth_user:
+    description:
+      - Username sent to the OpenVPN server in O(mode=p2p_tls).
+      - Omit to preserve the existing username. Use an empty string to clear it.
+    type: str
+    version_added: 0.8.0
+  auth_pass:
+    description:
+      - Password sent to the OpenVPN server in O(mode=p2p_tls). pfSense stores it as plain text.
+      - Omit to preserve the existing password. Use an empty string to clear it.
+    type: str
+    version_added: 0.8.0
   state:
     description: State in which to leave the OpenVPN config.
     default: present

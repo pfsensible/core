@@ -17,6 +17,8 @@ OPENVPN_CLIENT_ARGUMENT_SPEC = dict(
     name=dict(required=True, type="str"),
     mode=dict(default="p2p_tls", required=False, choices=["p2p_tls", "p2p_shared_key"]),
     authmode=dict(default=list(), required=False, type="list", elements="str"),
+    auth_user=dict(type="str"),
+    auth_pass=dict(type="str", no_log=True),
     state=dict(default="present", choices=["present", "absent"]),
     custom_options=dict(default=None, required=False, type="str"),
     disable=dict(default=False, required=False, type="bool"),
@@ -150,6 +152,8 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
             obj["compression"] = self.params["compression"]
             obj["topology"] = self.params["topology"]
             obj["create_gw"] = self.params["create_gw"]
+            self._get_ansible_param(obj, "auth_user")
+            self._get_ansible_param(obj, "auth_pass")
 
             if "user" in self.params["mode"]:
                 obj["authmode"] = ",".join(self.params["authmode"])
@@ -330,11 +334,11 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
             self.result["vpnid"] = int(self.diff["before"]["vpnid"])
 
     def _run_post(self):
-        # Ansible hides only the keys given to the task, as given. The diff holds the stored keys, base64 encoded.
+        # Ansible hides secrets passed to the task. The diff can also hold previously stored credentials and base64-encoded keys.
         for side in ("before", "after"):
             snapshot = self.diff[side]
             if isinstance(snapshot, dict):
-                self.diff[side] = {key: REDACTED if key in ("shared_key", "tls") and value else value for key, value in snapshot.items()}
+                self.diff[side] = {key: REDACTED if key in ("shared_key", "tls", "auth_pass") and value else value for key, value in snapshot.items()}
 
     def _update(self):
         """make the target pfsense reload"""
