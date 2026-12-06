@@ -1,0 +1,2 @@
+minor_changes:
+  - Add pfsense_nat_rule_separator to manage separators on the pfSense NAT Port Forward tab (https://github.com/pfsensible/core/issues/27).
