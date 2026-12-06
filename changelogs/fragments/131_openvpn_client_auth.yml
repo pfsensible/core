@@ -1,0 +1,2 @@
+minor_changes:
+  - pfsense_openvpn_client, pfsense_openvpn_aggregate - Allow setting and clearing OpenVPN client credentials with ``auth_user`` and ``auth_pass`` (https://github.com/pfsensible/core/issues/131).
