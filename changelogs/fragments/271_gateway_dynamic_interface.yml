@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_gateway - validate gateway addresses against the live address and prefix on dynamically addressed interfaces such as SLAAC and DHCP (https://github.com/pfsensible/core/issues/271).

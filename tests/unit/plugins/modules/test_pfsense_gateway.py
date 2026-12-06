@@ -102,6 +102,87 @@ class TestPFSenseGatewayModule(TestPFSenseModule):
         command = "create gateway 'test_gw', interface='wan', ipprotocol='inet6', gateway='2001::1'"
         self.do_module_test(obj, command=command)
 
+    def set_interface_address_mode(self, address_field, subnet_field, mode):
+        self.load_fixtures()
+        config = ET.parse(self.tmp_file)
+        lan = config.find("interfaces/lan")
+        lan.find(address_field).text = mode
+        subnet = lan.find(subnet_field)
+        if subnet is not None:
+            lan.remove(subnet)
+        config.write(self.tmp_file, encoding="utf-8")
+
+    def test_gateway_create_link_local_on_slaac(self):
+        for address in ("fe80::1%vtnet0", "fe80::1"):
+            with self.subTest(address=address):
+                self.set_interface_address_mode("ipaddrv6", "subnetv6", "slaac")
+                obj = dict(name="test_gw", interface="lan", ipprotocol="inet6", gateway=address)
+                with set_module_args(obj):
+                    self.changed(True)
+                    self.changed(False)
+                saved = ET.parse(self.tmp_file)
+                self.assertEqual(saved.findtext("gateways/gateway_item[name='test_gw']/gateway"), address)
+        self.php.assert_not_called()
+
+    def test_gateway_create_on_slaac(self):
+        self.set_interface_address_mode("ipaddrv6", "subnetv6", "slaac")
+        self.php.return_value = ["2001:db8::2", 64]
+        obj = dict(name="test_gw", interface="lan", ipprotocol="inet6", gateway="2001:db8::1")
+        with open(self.tmp_file, "rb") as config:
+            before = config.read()
+        with set_module_args(dict(obj, _ansible_check_mode=True)):
+            self.changed(True)
+        self.phpshell.assert_not_called()
+        with open(self.tmp_file, "rb") as config:
+            self.assertEqual(config.read(), before)
+
+        with set_module_args(obj):
+            self.changed(True)
+            self.changed(False)
+        self.assertTrue(self.load_xml_result())
+        self.check_target_elt(obj, self.get_target_elt(obj))
+        self.assertIn("$interface = 'lan';", self.php.call_args.args[0])
+        self.assertEqual(self.php.call_count, 3)
+        self.assertIn("get_interface_ipv6(", self.php.call_args.args[0])
+        self.assertIn("get_interface_subnetv6(", self.php.call_args.args[0])
+
+    def test_gateway_create_on_dhcp(self):
+        self.set_interface_address_mode("ipaddr", "subnet", "dhcp")
+        self.php.return_value = ["192.0.2.2", "24"]
+        obj = dict(name="test_gw", interface="LAN", gateway="192.0.2.1")
+        with set_module_args(obj):
+            self.changed(True)
+        self.assertTrue(self.load_xml_result())
+        self.check_target_elt(dict(obj, interface="lan"), self.get_target_elt(obj))
+        self.assertIn("$interface = 'lan';", self.php.call_args.args[0])
+        self.assertIn("get_interface_ip(", self.php.call_args.args[0])
+        self.assertIn("get_interface_subnet(", self.php.call_args.args[0])
+
+    def test_gateway_create_outside_slaac_subnet(self):
+        self.set_interface_address_mode("ipaddrv6", "subnetv6", "slaac")
+        self.php.return_value = ["2001:db8:1::2", 64]
+        obj = dict(name="test_gw", interface="lan", ipprotocol="inet6", gateway="2001:db8:2::1")
+        with set_module_args(obj):
+            result = self.failed()
+        self.assertEqual(result["msg"], "The gateway address 2001:db8:2::1 does not lie within one of the chosen interface's subnets.")
+        self.assertFalse(self.load_xml_result())
+
+        obj["nonlocalgateway"] = True
+        with set_module_args(obj):
+            self.changed(True)
+        self.assertTrue(self.load_xml_result())
+        self.check_target_elt(obj, self.get_target_elt(obj))
+
+    def test_gateway_create_on_slaac_without_address(self):
+        self.set_interface_address_mode("ipaddrv6", "subnetv6", "slaac")
+        self.php.return_value = [None, None]
+        obj = dict(name="test_gw", interface="lan", ipprotocol="inet6", gateway="2001:db8::1", nonlocalgateway=True)
+        with set_module_args(obj):
+            result = self.failed()
+        self.assertEqual(result["msg"], "Cannot add IPv6 Gateway Address because no IPv6 address could be found on the interface.")
+        self.php.assert_called_once()
+        self.assertFalse(self.load_xml_result())
+
     def test_gateway_create_in_vip(self):
         """test"""
         obj = dict(name="test_gw", interface="lan", gateway="10.255.2.1")

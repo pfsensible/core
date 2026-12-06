@@ -107,7 +107,7 @@ class PFSenseGatewayModule(PFSenseModuleBase):
 
     def _check_subnet(self, interface_elt):
         """check if addr lies into interface subnets"""
-        addr = ip_address("{0}".format(self.params["gateway"]))
+        addr = ip_address(self.params["gateway"])
         if addr.version == 6 and addr.is_link_local:
             return
 
@@ -125,28 +125,41 @@ class PFSenseGatewayModule(PFSenseModuleBase):
                     return True
             return False
 
-        if self.params["ipprotocol"] == "inet":
-            inet_type = "IPv4"
-            f1_elt = interface_elt.find("ipaddr")
-            f2_elt = interface_elt.find("subnet")
-        else:
-            inet_type = "IPv6"
-            f1_elt = interface_elt.find("ipaddrv6")
-            f2_elt = interface_elt.find("subnetv6")
-        if f1_elt is None or f1_elt.text is None or f2_elt is None or f2_elt.text is None:
-            self.module.fail_json(msg="Cannot add {0} Gateway Address because no {0} address could be found on the interface.".format(inet_type))
-
+        address, prefix = self._interface_address(interface_elt, addr.version)
         try:
-            if self.params["nonlocalgateway"]:
+            subnet = ip_network(f"{address}/{prefix}", strict=False)
+            if subnet.version != addr.version:
+                raise ValueError
+            if self.params["nonlocalgateway"] or addr in subnet or _check_vips():
                 return
-
-            subnet = ip_network("{0}/{1}".format(f1_elt.text, f2_elt.text), strict=False)
-            if addr in subnet or _check_vips():
-                return
-
-            self.module.fail_json(msg="The gateway address {0} does not lie within one of the chosen interface's subnets.".format(self.params["gateway"]))
         except ValueError:
-            self.module.fail_json(msg="Cannot add {0} Gateway Address because no {0} address could be found on the interface.".format(inet_type))
+            self.module.fail_json(msg=f"Cannot add IPv{addr.version} Gateway Address because no IPv{addr.version} address could be found on the interface.")
+
+        self.module.fail_json(msg="The gateway address {0} does not lie within one of the chosen interface's subnets.".format(self.params["gateway"]))
+
+    def _interface_address(self, interface_elt, version):
+        """Get the address and prefix used to validate a gateway."""
+        if version == 4:
+            address = interface_elt.findtext("ipaddr")
+            prefix = interface_elt.findtext("subnet")
+            dynamic_modes = ("dhcp", "pppoe", "pptp", "l2tp", "ppp")
+            address_function, subnet_function = "get_interface_ip", "get_interface_subnet"
+        else:
+            address = interface_elt.findtext("ipaddrv6")
+            prefix = interface_elt.findtext("subnetv6")
+            dynamic_modes = ("slaac", "dhcp6", "6rd", "6to4", "track6")
+            address_function, subnet_function = "get_interface_ipv6", "get_interface_subnetv6"
+
+        if address in dynamic_modes:
+            # The GUI validates against the live address and prefix for these modes.
+            interface = interface_elt.tag.replace("\\", "\\\\").replace("'", "\\'")
+            address, prefix = self.pfsense.php(
+                "require_once('/etc/inc/interfaces.inc');"
+                f"$interface = '{interface}';"
+                f"echo json_encode([{address_function}($interface), {subnet_function}($interface)]);"
+            )
+
+        return address, prefix
 
     def _params_to_obj(self):
         """return a dict from module params"""
