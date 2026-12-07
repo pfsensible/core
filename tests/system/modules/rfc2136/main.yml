@@ -78,7 +78,7 @@
       zone: ci.example.
       keyname: ci-update.ci.example.
       keyalgorithm: hmac-sha256
-      keydata: '0123456789abcdef0123456789abcdef'
+      keydata: 'MDEyMzQ1Njc4OWFiY2RlZjAx MjM0NTY3ODlhYmNkZWY='
       interface: LAN
       server: '127.0.0.1 15353'
       updatesource: none
