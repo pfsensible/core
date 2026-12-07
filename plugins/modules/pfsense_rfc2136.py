@@ -69,7 +69,8 @@ options:
     type: str
   keydata:
     description:
-      - Plain TSIG secret. The module uses UTF-8 for text and stores the resulting bytes as Base64 in pfSense.
+      - Base64-encoded TSIG secret, as shown in the DNS server's key configuration.
+      - Whitespace within or around the secret is ignored.
       - Required when O(state=present).
     type: str
   server:
@@ -137,7 +138,6 @@ import base64
 import re
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.common.text.converters import to_bytes
 from ansible_collections.pfsensible.core.plugins.module_utils.arg_route import p2o_interface_with_gwgroup
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
 
@@ -198,8 +198,16 @@ def p2o_host(self, name, params, obj):
 
 
 def p2o_keydata(self, name, params, obj):
-    # Preserve binary secrets produced by Ansible's b64decode filter.
-    obj[name] = base64.b64encode(to_bytes(params[name], errors="surrogate_or_strict")).decode("ascii")
+    encoded = re.sub(r"\s+", "", params[name], flags=re.ASCII)
+    try:
+        secret = base64.b64decode(encoded, validate=True)
+        if not secret:
+            raise ValueError
+    except ValueError:
+        self.module.fail_json(msg="keydata must be a nonempty Base64-encoded TSIG secret")
+
+    # pfSense passes this Base64 value directly to nsupdate.
+    obj[name] = base64.b64encode(secret).decode("ascii")
 
 
 def p2o_updatesource(self, name, params, obj):
@@ -252,9 +260,6 @@ class PFSenseRfc2136Module(PFSenseModuleBase):
         ttl = self.params["ttl"]
         if isinstance(ttl, bool) or not 0 <= ttl <= 2147483647:
             self.module.fail_json(msg="ttl must be an integer between 0 and 2147483647")
-
-        if not self.params["keydata"]:
-            self.module.fail_json(msg="keydata must be a nonempty TSIG secret")
 
         server = self.params["server"]
         if server:
