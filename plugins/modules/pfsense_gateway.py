@@ -44,6 +44,8 @@ options:
       - Gateway IP address.
       - Required when O(state=present).
       - As in the GUI, an address that another gateway uses is refused.
+      - Dynamically addressed interfaces use their current address and prefix for subnet validation.
+      - Link-local IPv6 gateways are accepted without a subnet check.
     required: false
     type: str
   descr:
@@ -129,6 +131,7 @@ options:
   nonlocalgateway:
     description:
       - This will allow use of a gateway outside of this interface's subnet.
+      - The interface still needs an address and prefix of the gateway's family, except for link-local IPv6 gateways.
       - This is usually indicative of a configuration error, but is required for some scenarios.
     default: false
     type: bool
