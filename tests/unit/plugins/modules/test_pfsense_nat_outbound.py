@@ -9,7 +9,7 @@ from ansible_collections.community.internal_test_tools.tests.unit.plugins.module
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_nat_outbound
 from ansible_collections.pfsensible.core.plugins.module_utils.nat_outbound import PFSenseNatOutboundModule
 from .pfsense_module import TestPFSenseModule
-from ipaddress import ip_address, IPv4Address
+from ipaddress import ip_address, ip_network, IPv4Address
 
 
 class TestPFSenseNatOutboundModule(TestPFSenseModule):
@@ -30,9 +30,18 @@ class TestPFSenseNatOutboundModule(TestPFSenseModule):
             pass
         return False
 
+    @staticmethod
+    def is_ipv6_network(address):
+        """test if address is a valid ipv6 address or network"""
+        try:
+            return ip_network("{0}".format(address), strict=False).version == 6
+        except ValueError:
+            return False
+
     def parse_address(self, name, addr, field, invert=False):
         """return address parsed in dict"""
-        parts = addr.split(":")
+        # IPv6 addresses and networks contain colons, so they are not split into parts
+        parts = [addr] if self.is_ipv6_network(addr) else addr.split(":")
         res = {}
         port = None
         if parts[0] == "NET":
