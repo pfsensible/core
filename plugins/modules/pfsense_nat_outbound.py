@@ -50,6 +50,7 @@ options:
   source:
     description:
       - The matching source address, in {any,(self),ALIAS,NETWORK,NET:INTERFACE}[:port] format.
+      - For an IPv6 address or network with a port, use C([2001:db8::/64]:443).
       - You can use a virtual IP description to match its address.
     required: false
     default: null
@@ -57,6 +58,7 @@ options:
   destination:
     description:
       - The matching destination address, in {any,ALIAS,NETWORK,NET:INTERFACE}[:port] format.
+      - For an IPv6 address or network with a port, use C([2001:db8::/64]:443).
       - You can use a virtual IP description to match its address.
     required: false
     default: null
@@ -68,6 +70,7 @@ options:
   address:
     description:
       - The translated to address, in {ALIAS,NETWORK}[:port] format. Leave address part empty to use interface address.
+      - For an IPv6 address or network with a port, use C([2001:db8::/64]:443).
       - You can use a virtual IP description in place of its address.
     required: false
     default: null

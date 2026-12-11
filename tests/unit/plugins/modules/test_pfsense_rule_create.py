@@ -383,6 +383,15 @@ class TestPFSenseRuleCreateModule(TestPFSenseRuleModule):
         command = "create rule 'one_rule' on 'lan', source='2001:db8:1::/64', destination='2001:db8:2::/64', ipprotocol='inet6'"
         self.do_module_test(obj, command=command)
 
+    def test_rule_create_inverted_ipv6_matches(self):
+        obj = dict(name="one_rule", source="!2001:db8:1::1", destination="!2001:db8:2::/64", ipprotocol="inet6", interface="lan")
+        command = "create rule 'one_rule' on 'lan', source='!2001:db8:1::1', destination='!2001:db8:2::/64', ipprotocol='inet6'"
+        self.do_module_test(obj, command=command)
+
+    def test_rule_rejects_ipv6_network_with_ipv4_family(self):
+        obj = dict(name="one_rule", source="2001:db8::/64", destination="any", ipprotocol="inet", interface="lan")
+        self.do_module_test(obj, failed=True, msg="rule must use an IPv4 address")
+
     def test_rule_create_net_interface(self):
         """test creation of a new rule with valid interface"""
         obj = dict(name="one_rule", source="NET:lan", destination="any", interface="lan")

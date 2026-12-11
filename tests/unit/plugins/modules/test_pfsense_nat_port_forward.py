@@ -189,6 +189,50 @@ class TestPFSenseNatPortForwardModule(TestPFSenseModule):
         with set_module_args(dict(obj, target="opt1ip:22")):
             self.assertEqual(self.changed(False)["commands"], [])
 
+    def test_nat_port_forward_ipv6_target(self):
+        obj = dict(
+            descr="IPv6 forwarding",
+            interface="wan",
+            ipprotocol="inet6",
+            source="!2001:db8:1::/64",
+            destination="2001:db8:2::1",
+            destination_port="443-445",
+            target="[2001:db8:3::1]:8443-8445",
+        )
+        with set_module_args(dict(obj, _ansible_check_mode=True)):
+            self.execute_module(changed=True)
+            self.assertFalse(self.load_xml_result())
+        with set_module_args(obj):
+            self.changed(True)
+            self.changed(False)
+        self.assertTrue(self.load_xml_result())
+        rule = self.get_target_elt(obj)
+        self.assert_xml_elt_equal(rule, "target", "2001:db8:3::1")
+        self.assert_xml_elt_equal(rule, "local-port", "8443")
+        self.assert_xml_elt_equal(rule, "source/address", "2001:db8:1::/64")
+        self.assert_find_xml_elt(rule, "source/not")
+        associated = self.get_associated_rule_elt(obj, rule.findtext("associated-rule-id"))
+        self.assert_xml_elt_equal(associated, "destination/address", "2001:db8:3::1")
+        self.assert_xml_elt_equal(associated, "destination/port", "8443-8445")
+        with set_module_args(dict(obj, target="[2001:db8:3::2]:9443")):
+            result = self.changed(True)
+            self.assertEqual(result["diff"]["after"]["target"], "2001:db8:3::2")
+            self.assertIn("target='[2001:db8:3::2]:9443'", result["commands"][-1])
+            self.changed(False)
+
+    def test_nat_port_forward_ipv6_target_without_ports(self):
+        self.load_fixtures()
+        obj = dict(descr="IPv6 forwarding", interface="wan", ipprotocol="inet6", protocol="gre", source="any", destination="any", target="2001:db8:3::1")
+        with set_module_args(obj):
+            result = self.changed(True)
+            self.assertEqual(result["diff"]["after"]["target"], "2001:db8:3::1")
+            self.changed(False)
+
+    def test_nat_port_forward_rejects_target_address_family_mismatch(self):
+        obj = dict(descr="IPv6 forwarding", interface="wan", protocol="gre", source="any", destination="any", target="2001:db8:3::1")
+        with set_module_args(obj):
+            self.execute_module(failed=True, msg="target must use an IPv4 address")
+
     def test_nat_port_forward_rejects_unknown_interface_target(self):
         obj = dict(descr="Redirect DNS", interface="lan", source="any", destination="any", destination_port="53", associated_rule="pass")
         for target in ("opt99ip:53", "IP:missing:53"):

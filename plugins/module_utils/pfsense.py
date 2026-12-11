@@ -676,21 +676,19 @@ try {
 
     def parse_address(self, param, allow_self=True):
         """validate param address field and returns it as a dict"""
-        if self.is_ipv6_address(param) or self.is_ipv6_network(param):
-            addr = [param]
+        ret = {}
+        value = param
+        if value.startswith("!"):
+            ret["not"] = None
+            value = value[1:]
+        if self.is_ipv6_address(value) or self.is_ipv6_network(value):
+            addr = [value]
         else:
-            addr = param.split(":", maxsplit=3)
-            if len(addr) > 3:
+            addr = value.split(":", maxsplit=3)
+            if len(addr) > 3 or not addr[0]:
                 self.module.fail_json(msg="Cannot parse address %s" % (param))
 
         address = addr[0]
-
-        ret = dict()
-        # Check if the first character is "!"
-        if address[0] == "!":
-            # Invert the rule
-            ret["not"] = None
-            address = address[1:]
 
         if address == "NET" or address == "IP":
             interface = addr[1] if len(addr) > 1 else None
@@ -794,15 +792,15 @@ try {
         if network is not None and network != "":
             alias_elt = self.find_alias(network, aliastype="network")
             if alias_elt is not None:
-                networks = alias_elt.find("address").text.split()
-                if len(networks) > 1:
-                    self.module.fail_json("The alias {0} contains more than one network".format(network))
+                networks = (alias_elt.findtext("address") or "").split()
+                if len(networks) != 1:
+                    self.module.fail_json(msg="The alias {0} must contain exactly one network".format(network))
                 network = networks[0]
 
             if not self.is_ipv4_network(network, strict=False) and ipproto == "ipv4":
-                self.module.fail_json("{0} is not a valid IPv4 network".format(network))
+                self.module.fail_json(msg="{0} is not a valid IPv4 network".format(network))
             if not self.is_ipv6_network(network, strict=False) and ipproto == "ipv6":
-                self.module.fail_json("{0} is not a valid IPv6 network".format(network))
+                self.module.fail_json(msg="{0} is not a valid IPv6 network".format(network))
             return True
 
         return True

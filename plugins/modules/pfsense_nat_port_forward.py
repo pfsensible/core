@@ -79,6 +79,7 @@ options:
       - You can use a virtual IP description in place of its address.
       - For an interface address, use its display name (C(IoT)), the explicit form C(IP:IoT), or the pfSense interface address token (C(opt4ip)).
       - Append a colon and a port number or port alias for C(tcp), C(udp), and C(tcp/udp).
+      - Enclose a literal IPv6 target in brackets when appending a port, for example C([2001:db8::10]:8443).
       - For a numeric incoming port range, specify the first translated port or an inclusive C(first-last) range of the same size.
       - The incoming ports can be set with C(destination_port) or in the destination address.
     required: false

@@ -87,6 +87,27 @@ class TestPFSenseRouteModule(TestPFSenseModule):
         msg = "A valid IPv4 or IPv6 destination network or alias must be specified."
         self.do_module_test(obj, msg=msg, failed=True)
 
+    def test_route_rejects_ipv6_network_with_ipv4_gateway(self):
+        obj = dict(descr="test_route", network="2001:db8::/64", gateway="GW_LAN")
+        msg = 'The gateway "192.168.1.1" is a different Address Family than network "2001:db8::/64".'
+        self.do_module_test(obj, msg=msg, failed=True)
+
+    def test_route_delete_ipv6_alias(self):
+        self.add_route(network="v6_targets", gateway="GW_LAN_V6", descr="IPv6 route")
+        config = ET.parse(self.tmp_file)
+        alias = ET.SubElement(config.find("aliases"), "alias")
+        for field, value in dict(name="v6_targets", type="network", address="2001:db8:1::1 2001:db8:2::/64").items():
+            ET.SubElement(alias, field).text = value
+        config.write(self.tmp_file, encoding="utf-8")
+        with set_module_args(dict(descr="IPv6 route", state="absent", _ansible_check_mode=True)):
+            self.changed(True)
+        self.run_command.assert_not_called()
+        with set_module_args(dict(descr="IPv6 route", state="absent")):
+            self.changed(True)
+            self.changed(False)
+        self.run_command.assert_any_call("/sbin/route delete -inet6 2001:db8:1::1/128")
+        self.run_command.assert_any_call("/sbin/route delete -inet6 2001:db8:2::/64")
+
     def test_route_update_noop(self):
         """test"""
         obj = dict(descr="GW_WAN route", network="10.3.0.0/16", gateway="GW_WAN")

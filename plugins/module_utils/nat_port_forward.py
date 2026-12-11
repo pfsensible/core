@@ -110,6 +110,7 @@ class PFSenseNatPortForwardModule(PFSenseModuleBase):
             obj["source"] = self.pfsense.parse_address(self.params["source"], allow_self=False)
             obj["destination"] = self.pfsense.parse_address(self.params["destination"])
             for address in ("source", "destination"):
+                self.pfsense.check_ip_address(obj[address].get("address"), obj["ipprotocol"], address, allow_networks=True)
                 port = self.params.get(address + "_port")
                 if port is not None:
                     if self.params["protocol"] not in PORT_PROTOCOLS:
@@ -126,7 +127,15 @@ class PFSenseNatPortForwardModule(PFSenseModuleBase):
             self.module.fail_json(msg="The field Redirect target IP is required.")
 
         param = self.params["target"]
-        addr = param.split(":")
+        if self.pfsense.is_ipv6_address(param):
+            addr = [param]
+        elif param.startswith("["):
+            bracketed = re.fullmatch(r"\[([^\[\]]+)\](?::([^:]+))?", param)
+            if bracketed is None or not self.pfsense.is_ipv6_address(bracketed[1]):
+                self.module.fail_json(msg="Cannot parse address %s" % (param))
+            addr = [part for part in bracketed.groups() if part is not None]
+        else:
+            addr = param.split(":")
         explicit_interface = len(addr) > 1 and addr[0] == "IP"
         if explicit_interface:
             addr = addr[1:]
@@ -138,6 +147,7 @@ class PFSenseNatPortForwardModule(PFSenseModuleBase):
         obj["target"] = self._resolve_target_address(address, explicit_interface)
         if obj["target"] is None:
             self.module.fail_json(msg=f'"{param}" is not a valid redirect target IP address, host alias, virtual IP, or interface address.')
+        self.pfsense.check_ip_address(obj["target"], obj["ipprotocol"], "target")
 
         protocol_has_ports = self.params["protocol"] in PORT_PROTOCOLS
         if ports is None:
@@ -161,10 +171,15 @@ class PFSenseNatPortForwardModule(PFSenseModuleBase):
     def _resolve_target_address(self, address, explicit_interface):
         """Resolve a target to the value pfSense stores in the NAT rule."""
         if not explicit_interface:
-            if self._target_interface_id(address) or self.pfsense.is_ipv4_address(address) or self.pfsense.find_alias(address, "host") is not None:
+            if (
+                self._target_interface_id(address)
+                or self.pfsense.is_ipv4_address(address)
+                or self.pfsense.is_ipv6_address(address)
+                or self.pfsense.find_alias(address, "host") is not None
+            ):
                 return address
             vip = self.pfsense.get_virtual_ip_address(address)
-            if vip is not None and self.pfsense.is_ipv4_address(vip):
+            if vip is not None and (self.pfsense.is_ipv4_address(vip) or self.pfsense.is_ipv6_address(vip)):
                 return vip
 
         interface = address if self.pfsense.is_interface_port(address) else self.pfsense.get_interface_by_display_name(address)
@@ -231,7 +246,9 @@ class PFSenseNatPortForwardModule(PFSenseModuleBase):
         target = self.obj["target"]
         interface = self._target_interface_id(target)
         params["destination"] = f"IP:{interface}" if interface is not None else target
-        if self.translated_port:
+        if self.pfsense.is_ipv6_address(target):
+            params["destination_port"] = self.translated_port
+        elif self.translated_port:
             params["destination"] += ":" + self.translated_port
         params["disabled"] = self.params["disabled"]
         params["protocol"] = self.params["protocol"]
@@ -551,7 +568,10 @@ if (filter_configure() == 0) { clear_subsystem_dirty('natconf'); clear_subsystem
             if separate_port and isinstance(rule[address], dict):
                 res[port_arg] = rule[address].get("port")
         res["target"] = rule["target"]
-        if "local-port" in rule:
+        if self.pfsense.is_ipv6_address(res["target"]):
+            if rule.get("local-port"):
+                res["target"] = f"[{res['target']}]:{rule['local-port']}"
+        elif "local-port" in rule:
             res["target"] += ":" + rule["local-port"]
         res["interface"] = self.pfsense.get_interface_display_name(rule["interface"])
 

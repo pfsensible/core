@@ -86,9 +86,7 @@ class TestPFSenseIpsecP2Module(TestPFSenseModule):
     def param_to_address(self, address):
         """hardcoded addresses"""
         ret = dict()
-        if address in ["1.2.3.1", "1.2.3.2"]:
-            ret["type"] = "address"
-            ret["address"] = address
+        if address in ["1.2.3.1", "1.2.3.2", "2001:db8::1", "2001:db8::2"]:
             ret["type"] = "address"
             ret["address"] = address
         elif address == "1.2.3.4/24":
@@ -193,6 +191,14 @@ class TestPFSenseIpsecP2Module(TestPFSenseModule):
         phase2 = dict(p1_descr="test_tunnel", descr="test_p2", mode="vti", local="1.2.3.1", remote="1.2.3.2", aes="True", aes_len="auto", sha256="True")
         command = (
             "create ipsec_p2 'test_p2' on 'test_tunnel', disabled=False, mode='vti', local='1.2.3.1', remote='1.2.3.2', "
+            "aes=True, aes_len='auto', sha256=True, pfsgroup='14', lifetime=3600"
+        )
+        self.do_module_test(phase2, command=command)
+
+    def test_phase2_create_ipv6_vti(self):
+        phase2 = dict(p1_descr="test_tunnel", descr="test_p2", mode="vti", local="2001:db8::1", remote="2001:db8::2", aes=True, aes_len="auto", sha256=True)
+        command = (
+            "create ipsec_p2 'test_p2' on 'test_tunnel', disabled=False, mode='vti', local='2001:db8::1', remote='2001:db8::2', "
             "aes=True, aes_len='auto', sha256=True, pfsgroup='14', lifetime=3600"
         )
         self.do_module_test(phase2, command=command)

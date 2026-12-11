@@ -41,6 +41,11 @@ class TestPFSenseOpenVPNClientModule(TestPFSenseModule):
             with self.subTest(mode=mode), set_module_args(dict(name="c1", mode=mode, server_addr="203.0.113.1")):
                 self.execute_module(failed=True, msg="{0} is required for mode={1}".format(credential, mode))
 
+    def test_openvpn_client_rejects_ipv4_in_ipv6_tunnel_network(self):
+        obj = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"], tunnel_networkv6="192.0.2.0/24")
+        with set_module_args(obj):
+            self.execute_module(failed=True, msg="192.0.2.0/24 is not a valid IPv6 network")
+
     def test_openvpn_client_authentication(self):
         self.assertTrue(pfsense_openvpn_client.OPENVPN_CLIENT_ARGUMENT_SPEC["auth_pass"]["no_log"])
         params = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"])

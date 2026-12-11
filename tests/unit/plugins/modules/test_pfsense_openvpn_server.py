@@ -208,6 +208,10 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196)
         self.do_module_test(obj, command="create openvpn_server 'ovpns3', description='ovpns3'")
 
+    def test_openvpn_server_rejects_ipv4_in_ipv6_tunnel_network(self):
+        obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, tunnel_networkv6="192.0.2.0/24")
+        self.do_module_test(obj, failed=True, msg="192.0.2.0/24 is not a valid IPv6 network")
+
     def test_openvpn_server_create_generate(self):
         """test creation of a new OpenVPN server"""
         obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, tls="generate")
