@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_nat_outbound - accept IPv6 networks and addresses in source, destination, and address instead of failing to parse them (https://github.com/pfsensible/core/issues/268).

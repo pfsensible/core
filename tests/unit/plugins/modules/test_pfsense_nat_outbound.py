@@ -193,6 +193,12 @@ class TestPFSenseNatOutboundModule(TestPFSenseModule):
         command = "create nat_outbound 'https-source-rewriting', interface='lan', source='any', destination='1.2.3.4:443', address='4.5.6.0/24:888-999'"
         self.do_module_test(obj, command=command, target_idx=3)
 
+    def test_nat_outbound_create_ipv6_destination_network(self):
+        """an IPv6 network must not be split on its colons"""
+        obj = dict(descr="IPv6 destination", interface="lan", ipprotocol="inet6", source="any", destination="2001:db8::/64")
+        command = "create nat_outbound 'IPv6 destination', interface='lan', ipprotocol='inet6', source='any', destination='2001:db8::/64'"
+        self.do_module_test(obj, command=command, target_idx=3)
+
     def test_nat_outbound_create_networks(self):
         """test"""
         obj = dict(descr="https-source-rewriting", interface="lan", source="1.2.3.4/24", destination="2.3.4.5/24:443")
