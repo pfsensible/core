@@ -137,7 +137,10 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
             obj[field] = param
             return
 
-        addr = param.split(":")
+        if self.pfsense.is_ipv6_address(param) or self.pfsense.is_ipv6_network(param, False):
+            addr = [param]
+        else:
+            addr = param.split(":")
         if len(addr) > 3:
             self.module.fail_json(msg="Cannot parse address %s" % (param))
 
@@ -218,7 +221,7 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
             return
 
         param = self.params["address"]
-        addr = [param] if self.pfsense.is_ipv6_address(param) else param.split(":")
+        addr = [param] if self.pfsense.is_ipv6_address(param) or self.pfsense.is_ipv6_network(param, False) else param.split(":")
         if len(addr) > 2:
             self.module.fail_json(msg="Cannot parse address %s" % (param))
 
