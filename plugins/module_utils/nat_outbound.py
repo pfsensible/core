@@ -126,6 +126,15 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
             self._parse_translated_address(obj)
         return obj
 
+    def _split_address(self, value):
+        """Keep IPv6 literals intact and accept a port after a bracketed literal."""
+        if self.pfsense.is_ipv6_network(value, strict=False):
+            return [value]
+        bracketed = re.fullmatch(r"\[([^\[\]]+)\]:([^:]+)", value)
+        if bracketed and self.pfsense.is_ipv6_network(bracketed[1], strict=False):
+            return list(bracketed.groups())
+        return value.split(":")
+
     def _parse_address(self, field, params, obj):
         """Convert a source or destination match and its optional port."""
         param = params[field]
@@ -137,10 +146,7 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
             obj[field] = param
             return
 
-        if self.pfsense.is_ipv6_address(param) or self.pfsense.is_ipv6_network(param, False):
-            addr = [param]
-        else:
-            addr = param.split(":")
+        addr = self._split_address(param)
         if len(addr) > 3:
             self.module.fail_json(msg="Cannot parse address %s" % (param))
 
@@ -169,13 +175,13 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
             elif ipprotocol != "inet6" and self.pfsense.is_ipv4_address(address):
                 ret["network"] = address + "/32"
                 self.module.warn("Specifying an address without a CIDR prefix is depracated.  Please add /32 if you want a single host address")
-            elif ipprotocol != "inet4" and self.pfsense.is_ipv6_address(address):
+            elif ipprotocol != "inet" and self.pfsense.is_ipv6_address(address):
                 ret["network"] = address + "/128"
                 self.module.warn("Specifying an address without a CIDR prefix is depracated.  Please add /128 if you want a single host address")
             elif ipprotocol != "inet6" and self.pfsense.is_ipv4_network(address, False):
                 (addr, bits) = self.pfsense.parse_ip_network(address, False, False)
                 ret["network"] = addr + "/" + str(bits)
-            elif ipprotocol != "inet4" and self.pfsense.is_ipv6_network(address, False):
+            elif ipprotocol != "inet" and self.pfsense.is_ipv6_network(address, False):
                 (addr, bits) = self.pfsense.parse_ip_network(address, False, False)
                 ret["network"] = addr + "/" + str(bits)
             elif self.pfsense.find_alias(address, "host") is not None or self.pfsense.find_alias(address, "network") is not None:
@@ -221,7 +227,7 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
             return
 
         param = self.params["address"]
-        addr = [param] if self.pfsense.is_ipv6_address(param) or self.pfsense.is_ipv6_network(param, False) else param.split(":")
+        addr = self._split_address(param)
         if len(addr) > 2:
             self.module.fail_json(msg="Cannot parse address %s" % (param))
 
@@ -251,6 +257,8 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
                 else:
                     obj["target"], prefix = network
                     obj["target_subnet"] = str(prefix)
+            if self.params["ipprotocol"] != "inet46":
+                self.pfsense.check_ip_address(obj["target"], self.params["ipprotocol"], "address")
             del obj["address"]
 
         self._parse_ports(obj, ports, "natport", param)
@@ -309,7 +317,7 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
             xml_target_elt = self.target_elt.find("target")
             if xml_target_elt is not None and xml_target_elt.text:
                 xml_target = xml_target_elt.text
-                if xml_target != self.obj["target"] and not self.pfsense.is_ipv4_address(xml_target) and not self.pfsense.is_ipv4_network(xml_target, False):
+                if xml_target != self.obj["target"] and not self.pfsense.is_ip_network(xml_target, strict=False):
                     self.obj["target"] = xml_target
                     if "target_subnet" in self.obj and self.target_elt.find("target_subnet") is None:
                         del self.obj["target_subnet"]
@@ -527,6 +535,8 @@ if (filter_configure() == 0) { clear_subsystem_dirty('natconf'); clear_subsystem
                 field = "any"
 
         if port in rule and rule[port] is not None and rule[port] != "":
+            if self.pfsense.is_ipv6_network(field, strict=False):
+                field = f"[{field}]"
             field += ":"
             field += rule[port].replace(":", "-")
 
@@ -540,11 +550,13 @@ if (filter_configure() == 0) { clear_subsystem_dirty('natconf'); clear_subsystem
         res["interface"] = self.pfsense.get_interface_display_name(rule["interface"])
 
         if rule.get("target", "") != "":
-            if re.match(r"[a-zA-Z]", rule["target"]) or rule.get("target_subnet") is None:
+            if not self.pfsense.is_ip_network(rule["target"], strict=False) or rule.get("target_subnet") is None:
                 res["address"] = rule["target"]
             else:
                 res["address"] = rule["target"] + "/" + rule["target_subnet"]
         if rule.get("natport", "") != "":
+            if self.pfsense.is_ipv6_network(res["address"], strict=False):
+                res["address"] = f"[{res['address']}]"
             res["address"] += ":"
             res["address"] += rule["natport"].replace(":", "-")
         return res

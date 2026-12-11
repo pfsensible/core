@@ -49,22 +49,6 @@ class PFSenseRouteModule(PFSenseModuleBase):
     ##############################
     # params processing
     #
-    def _expand_alias(self, networks):
-        """return real addresses of alias"""
-        ret = list()
-
-        while len(networks) > 0:
-            alias = networks.pop()
-            if self.pfsense.is_ipv4_network(alias, strict=False):
-                ret.append(alias)
-            else:
-                alias_elt = self.pfsense.find_alias(alias, aliastype="host")
-                if alias_elt is None:
-                    alias_elt = self.pfsense.find_alias(alias, aliastype="network")
-                networks += alias_elt.find("address").text.split(" ")
-
-        return ret
-
     def _get_targets(self, network):
         """return the networks a route to network covers, with the aliases expanded, as get_staticroutes() does"""
         targets = set()
@@ -125,18 +109,8 @@ class PFSenseRouteModule(PFSenseModuleBase):
         if target_elt is not None:
             old_network = target_elt.find("network").text
             if params["state"] == "absent" or old_network != params["network"]:
-                networks = self._expand_alias([old_network])
-                for network in networks:
-                    if self.pfsense.is_ipv4_address(network):
-                        network = network + "/32"
-                    elif self.pfsense.is_ipv6_address(old_network):
-                        network = network + "/128"
-
-                    if self.pfsense.is_ipv4_network(network, False):
-                        family = "-inet"
-                    else:
-                        family = "-inet6"
-
+                for network in sorted(self._get_targets(old_network), key=str):
+                    family = "-inet" if network.version == 4 else "-inet6"
                     self.route_cmd.append("/sbin/route delete {0} {1}".format(family, network))
 
         return obj
@@ -151,9 +125,9 @@ class PFSenseRouteModule(PFSenseModuleBase):
                 self.module.fail_json(msg="The gateway {0} does not exist".format(params["gateway"]))
 
             if (
-                self.pfsense.is_ipv4_address(params["network"])
+                self.pfsense.is_ipv4_network(params["network"], strict=False)
                 and gw_elt.find("ipprotocol").text == "inet6"
-                or self.pfsense.is_ipv6_address(params["network"])
+                or self.pfsense.is_ipv6_network(params["network"], strict=False)
                 and gw_elt.find("ipprotocol").text == "inet"
             ):
                 msg = 'The gateway "{0}" is a different Address Family than network "{1}".'.format(gw_elt.find("gateway").text, params["network"])

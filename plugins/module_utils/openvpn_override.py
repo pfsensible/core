@@ -144,16 +144,22 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
 
         # check tunnel_networks - can be network alias or non-strict IP CIDR network
         self.pfsense.validate_openvpn_tunnel_network(params.get("tunnel_network"), "ipv4")
-        self.pfsense.validate_openvpn_tunnel_network(params.get("tunnel_network6"), "ipv6")
+        self.pfsense.validate_openvpn_tunnel_network(params.get("tunnel_networkv6"), "ipv6")
 
         if params.get("local_network") and not self.pfsense.is_ipv4_network(params["local_network"]):
             self.module.fail_json(msg="A valid IPv4 network must be specified for local_network.")
-        if params.get("local_network6") and not self.pfsense.is_ipv6_network(params["local_networkv6"]):
-            self.module.fail_json(msg="A valid IPv6 network must be specified for local_network6.")
         if params.get("remote_network") and not self.pfsense.is_ipv4_network(params["remote_network"]):
             self.module.fail_json(msg="A valid IPv4 network must be specified for remote_network.")
-        if params.get("remote_network6") and not self.pfsense.is_ipv6_network(params["remote_networkv6"]):
-            self.module.fail_json(msg="A valid IPv6 network must be specified for remote_network6.")
+        for field in ("local_networkv6", "remote_networkv6"):
+            for value in (params.get(field) or "").split(","):
+                network = value.strip()
+                if (
+                    network
+                    and not self.pfsense.is_ipv6_network(network, strict=False)
+                    and self.pfsense.find_alias(network, "host") is None
+                    and self.pfsense.find_alias(network, "network") is None
+                ):
+                    self.module.fail_json(msg=f"A valid IPv6 network or alias must be specified for {field}.")
 
     ##############################
     # XML processing

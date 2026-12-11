@@ -74,6 +74,21 @@ class TestPFSenseOpenVPNOverrideModule(TestPFSenseModule):
         obj = dict(name="delvpnuser", remote_network="30.4.3.3/24")
         self.do_module_test(obj, failed=True, msg="A valid IPv4 network must be specified for remote_network.")
 
+    def test_openvpn_override_ipv6_networks(self):
+        obj = dict(name="vpnuser6", tunnel_networkv6="2001:db8::2/64", local_networkv6="2001:db8:1::/64,2001:db8:2::/64", remote_networkv6="2001:db8:3::/64")
+        self.do_module_test(obj, command="create openvpn_override 'vpnuser6', common_name='vpnuser6'")
+
+    def test_openvpn_override_rejects_ipv4_in_ipv6_networks(self):
+        network = "192.0.2.0/24"
+        self.do_module_test(dict(name="vpnuser6", tunnel_networkv6=network), failed=True, msg=f"{network} is not a valid IPv6 network")
+        for field in ("local_networkv6", "remote_networkv6"):
+            with self.subTest(field=field):
+                self.do_module_test(
+                    dict(name="vpnuser6", **{field: f"2001:db8::/64,{network}"}),
+                    failed=True,
+                    msg=f"A valid IPv6 network or alias must be specified for {field}.",
+                )
+
     def test_delete_nonexistent_openvpn_override(self):
         """test deletion of an nonexistent OpenVPN override"""
         obj = dict(name="novpnuser")

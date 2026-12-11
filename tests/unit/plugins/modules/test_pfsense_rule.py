@@ -21,7 +21,8 @@ class TestPFSenseRuleModule(TestPFSenseModule):
 
     def parse_address(self, addr):
         """return address parsed in dict"""
-        if PFSenseModule.is_ipv6_address(addr) or PFSenseModule.is_ipv6_network(addr):
+        literal = addr[1:] if addr.startswith("!") else addr
+        if PFSenseModule.is_ipv6_address(literal) or PFSenseModule.is_ipv6_network(literal):
             parts = [addr]
         else:
             parts = addr.split(":")

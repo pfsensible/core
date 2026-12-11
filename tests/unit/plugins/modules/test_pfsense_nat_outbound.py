@@ -313,6 +313,33 @@ class TestPFSenseNatOutboundModule(TestPFSenseModule):
         command = "update nat_outbound 'one rule' set interface='lan_100'"
         self.do_module_test(obj, command=command, target_idx=0)
 
+    def test_nat_outbound_rejects_ipv6_network_with_ipv4_family(self):
+        obj = dict(descr="IPv4 NAT", interface="wan", ipprotocol="inet", source="2001:db8::/64", destination="any")
+        with set_module_args(obj):
+            self.execute_module(failed=True, msg="Cannot parse address 2001:db8::/64, not inet network or alias")
+
+    def test_nat_outbound_updates_ipv6_translation(self):
+        self.load_fixtures()
+        obj = dict(descr="IPv6 NAT", interface="wan", ipprotocol="inet6", source="any", destination="any", address="fd00::1")
+        with set_module_args(obj):
+            result = self.changed(True)
+            self.assertEqual(result["diff"]["after"]["target"], "fd00::1")
+            self.assertEqual(result["diff"]["after"]["target_subnet"], "128")
+        with set_module_args(dict(obj, address="fd00:1::/64")):
+            result = self.changed(True)
+            self.assertEqual(result["diff"]["after"]["target"], "fd00:1::")
+            self.assertEqual(result["diff"]["after"]["target_subnet"], "64")
+            self.assertIn("address='fd00:1::/64'", result["commands"][-1])
+            self.changed(False)
+        with set_module_args(dict(obj, source="[fd00:2::/64]:80", destination="[2001:db8::/64]:443", address="[fd00:1::/64]:8443")):
+            result = self.changed(True)
+            after = result["diff"]["after"]
+            self.assertEqual((after["sourceport"], after["dstport"], after["natport"]), ("80", "443", "8443"))
+            self.assertIn("source='[fd00:2::/64]:80'", result["commands"][-1])
+            self.assertIn("destination='[2001:db8::/64]:443'", result["commands"][-1])
+            self.assertIn("address='[fd00:1::/64]:8443'", result["commands"][-1])
+            self.changed(False)
+
     def test_nat_outbound_update_existing_ipv6_destination(self):
         obj = dict(descr="IPv6 peering", interface="wan", ipprotocol="inet6", protocol="tcp", source="any", destination="any")
         command = "update nat_outbound 'IPv6 peering' set protocol='tcp', destination='any'"

@@ -1,0 +1,8 @@
+bugfixes:
+  - pfsense_rule and pfsense_nat_port_forward now accept negated literal IPv6 matches and validate CIDR matches against the selected address family.
+  - pfsense_nat_port_forward now accepts IPv6 redirect targets, including bracketed targets with ports, and creates the corresponding associated firewall rules.
+  - pfsense_nat_outbound now updates existing IPv6 translation targets and rejects IPv6 matches on IPv4-only rules.
+  - pfsense_nat_outbound now accepts bracketed IPv6 addresses and networks with a port in source, destination, and translation fields.
+  - pfsense_route now removes IPv6 routes from the routing table and rejects IPv6 destinations using IPv4 gateways.
+  - pfsense_openvpn_client, pfsense_openvpn_server, and pfsense_openvpn_override now validate the IPv6 tunnel network, and overrides validate IPv6 local and remote networks.
+  - pfsense_ipsec_p2 now accepts IPv6 addresses as remote VTI endpoints.

@@ -220,7 +220,7 @@ class PFSenseRuleModule(PFSenseModuleBase):
                 obj[field] = parsed
 
             if address is not None or params.get("ipprotocol") is not None:
-                self.pfsense.check_ip_address(parsed.get("address"), ipprotocol, "rule")
+                self.pfsense.check_ip_address(parsed.get("address"), ipprotocol, "rule", allow_networks=True)
                 self.pfsense.check_ip_address(parsed.get("network"), ipprotocol, "rule", allow_networks=True)
 
         if protocol == "icmp":

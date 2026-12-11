@@ -210,7 +210,7 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
 
         # check tunnel_networks - can be network alias or non-strict IP CIDR network
         self.pfsense.validate_openvpn_tunnel_network(params.get("tunnel_network"), "ipv4")
-        self.pfsense.validate_openvpn_tunnel_network(params.get("tunnel_network6"), "ipv6")
+        self.pfsense.validate_openvpn_tunnel_network(params.get("tunnel_networkv6"), "ipv6")
 
         # Check auth clients
         if len(params["authmode"]) > 0:
