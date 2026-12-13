@@ -210,9 +210,12 @@ options:
         choices: [ 'md5', 'sha1', 'sha256', 'sha384', 'sha512', 'aesxcbc' ]
         type: str
       dhgroup:
-        description: DH group. DH groups 1, 2, 22, 23, and 24 provide weak security and should be avoided.
+        description: DH group. DH groups 1, 2, 22, 23, and 24 provide weak security and should be avoided. 35-37 are
+          ML-KEM (post-quantum). 2035-2037, 2135-2137, 3135-3137 and 3235-3237 are hybrids of DH group 20, 21, 31 or 32
+          with ML-KEM 512, 768 or 1024 (IKEv2 only), targeted for pfSense 26.10.
         required: True
-        choices: [ 1, 2, 5, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 28, 29, 30, 31, 32 ]
+        choices: [ 1, 2, 5, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 28, 29, 30, 31, 32, 35, 36, 37, 2035, 2036,
+          2037, 2135, 2136, 2137, 3135, 3136, 3137, 3235, 3236, 3237 ]
         type: int
       descr:
         description: The description of the IPsec tunnel on which to create/delete the proposal.
@@ -334,9 +337,13 @@ options:
         required: false
         type: bool
       pfsgroup:
-        description: PFS key group, 0 for off. DH groups 1, 2, 22, 23, and 24 provide weak security and should be avoided.
+        description: PFS key group, 0 for off. DH groups 1, 2, 22, 23, and 24 provide weak security and should be
+          avoided. 35-37 are ML-KEM (post-quantum). 2035-2037, 2135-2137, 3135-3137 and 3235-3237 are hybrids of DH
+          group 20, 21, 31 or 32 with ML-KEM 512, 768 or 1024 (IKEv2 only), targeted for pfSense 26.10.
         default: '14'
-        choices: [ '0', '1', '2', '5', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '28', '29', '30', '31', '32' ]
+        choices: [ '0', '1', '2', '5', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '28', '29',
+          '30', '31', '32', '35', '36', '37', '2035', '2036', '2037', '2135', '2136', '2137', '3135', '3136', '3137',
+          '3235', '3236', '3237' ]
         type: str
       lifetime:
         description: Specifies how often the connection must be rekeyed, in seconds
