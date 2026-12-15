@@ -1,0 +1,13 @@
+---
+- name: Require that Nexus is not serving the appliance configuration
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/php
+      - -r
+      - >-
+        require_once('/etc/inc/config.inc');
+        if (function_exists('pfnet_controller_ready') && pfnet_controller_ready() !== false) {
+            fwrite(STDERR, "The appliance must use local config.xml for the system tests.\n");
+            exit(1);
+        }
+  changed_when: false

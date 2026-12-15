@@ -117,7 +117,7 @@ Changing device order/subnets requires updating the prepared image as well.
 ## Prepare an image for each version
 
 Use a **dedicated disposable appliance**, with synthetic configuration only.
-Never use a backup of a deployed firewall. Install pfSense CE from the official
+Never use a backup of a deployed firewall. Install pfSense from the official
 [Netgate installer](https://docs.netgate.com/pfsense/en/latest/install/download-installer-image.html)
 in QEMU with the WAN and LAN VirtIO adapters above and a VirtIO disk, using BIOS boot.
 The installer download currently requires a Netgate account; CI therefore consumes
@@ -167,6 +167,10 @@ a prepared image rather than attempting an unattended account-based installation
    to redistribute. Record the pfSense version, image preparation, and SHA-256.
 
 The seed key is fresh for every run, and the disk overlay is discarded afterward.
+The suite exercises writes to local `config.xml`. When the Nexus service is
+installed, setup stops it and disables its startup inside the disposable overlay.
+The playbook checks for local configuration before the first write and after the
+persistence reboot.
 QEMU serial output and Ansible logs are retained, so the image must contain no
 production credentials or sensitive configuration.
 

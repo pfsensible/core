@@ -6,6 +6,26 @@
 - name: Wait for the initial appliance boot to finish
   ansible.builtin.include_tasks: "{{ playbook_dir }}/common/wait_ready.yml"
 
+- name: Stop Nexus and disable it on subsequent boots of the disposable appliance
+  ansible.builtin.shell: |
+    set -eu
+    controller=/usr/local/etc/rc.d/pfnet-controller
+    if [ -x "$controller" ]; then
+      if [ "$(/usr/sbin/sysrc -n pfnet_controller_enable 2>/dev/null || true)" != NO ]; then
+        /usr/sbin/sysrc pfnet_controller_enable=NO
+        echo nexus_disabled
+      fi
+      if "$controller" onestatus >/dev/null 2>&1; then
+        "$controller" onestop
+        echo nexus_stopped
+      fi
+    fi
+  register: nexus_service
+  changed_when: "'nexus_disabled' in nexus_service.stdout_lines or 'nexus_stopped' in nexus_service.stdout_lines"
+
+- name: Require the local configuration provider before testing writes
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/common/require_local_config.yml"
+
 - name: Confirm this is pfSense with PF enabled
   ansible.builtin.command: /sbin/pfctl -si
   register: pf_status
