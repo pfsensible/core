@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_interface - allow deleting interfaces when the appliance has an interface group with no members.

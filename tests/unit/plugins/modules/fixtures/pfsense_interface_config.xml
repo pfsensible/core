@@ -1608,6 +1608,10 @@
 	</wizardtemp>
         <ifgroups>
                 <ifgroupentry>
+                        <ifname>EMPTY_GROUP</ifname>
+                        <members/>
+                </ifgroupentry>
+                <ifgroupentry>
                         <ifname>IFGROUP1</ifname>
                         <descr></descr>
                         <members>opt1 opt3</members>
