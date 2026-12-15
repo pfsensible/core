@@ -1,2 +1,0 @@
-minor_changes:
-  - pfsense_setup - add nodnsrebindcheck and nohttpreferercheck parameters (https://github.com/pfsensible/core/pull/296)

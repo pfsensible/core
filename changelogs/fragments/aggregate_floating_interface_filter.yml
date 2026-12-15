@@ -1,2 +1,0 @@
-minor_changes:
-  - pfsense_aggregate - support ``floating:INTERFACE`` in ``interface_filter`` to manage floating rules assigned exclusively to that interface. Scoped selectors apply listed floating rule separators and keep unlisted floating rule separators.

@@ -6,6 +6,8 @@ plugins:
   callback: {}
   cliconf: {}
   connection: {}
+  eda_event_filter: {}
+  eda_event_source: {}
   filter: {}
   httpapi: {}
   inventory: {}
@@ -16,8 +18,7 @@ plugins:
       version_added: 0.1.0
   module:
     pfsense_aggregate:
-      description: Manage multiple pfSense firewall aliases, rules, and rule separators,
-        plus interfaces and VLANs
+      description: Manage multiple pfSense configuration entries in one task
       name: pfsense_aggregate
       namespace: ''
       version_added: 0.1.0
@@ -26,6 +27,11 @@ plugins:
       name: pfsense_alias
       namespace: ''
       version_added: 0.1.0
+    pfsense_alias_info:
+      description: List pfSense aliases, their contents, and usage status
+      name: pfsense_alias_info
+      namespace: ''
+      version_added: 0.8.0
     pfsense_authserver_ldap:
       description: Manage pfSense LDAP authentication servers
       name: pfsense_authserver_ldap
@@ -36,6 +42,11 @@ plugins:
       name: pfsense_authserver_radius
       namespace: ''
       version_added: 0.5.0
+    pfsense_autoconfigbackup:
+      description: Manage pfSense AutoConfigBackup settings
+      name: pfsense_autoconfigbackup
+      namespace: ''
+      version_added: 0.8.0
     pfsense_ca:
       description: Manage pfSense Certificate Authorities
       name: pfsense_ca
@@ -46,21 +57,62 @@ plugins:
       name: pfsense_cert
       namespace: ''
       version_added: 0.5.0
+    pfsense_cert_info:
+      description: List pfSense certificate authorities, certificates and revocation
+        lists
+      name: pfsense_cert_info
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_config_info:
+      description: Return parts of the pfSense configuration, without its secrets
+      name: pfsense_config_info
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_cron:
+      description: Manage pfSense cron entries
+      name: pfsense_cron
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_dashboard:
+      description: Manage pfSense dashboard configuration
+      name: pfsense_dashboard
+      namespace: ''
+      version_added: 0.8.0
     pfsense_default_gateway:
       description: Manage pfSense default gateway
       name: pfsense_default_gateway
       namespace: ''
       version_added: 0.6.0
+    pfsense_dhcp_ha:
+      description: Manage the high availability of the Kea DHCP server
+      name: pfsense_dhcp_ha
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_dhcp_relay:
+      description: Manage DHCP relay settings
+      name: pfsense_dhcp_relay
+      namespace: ''
+      version_added: 0.8.0
     pfsense_dhcp_server:
       description: Manage pfSense DHCP servers
       name: pfsense_dhcp_server
       namespace: ''
       version_added: 0.7.0
+    pfsense_dhcp_settings:
+      description: Manage the general settings of the Kea DHCP server
+      name: pfsense_dhcp_settings
+      namespace: ''
+      version_added: 0.8.0
     pfsense_dhcp_static:
       description: Manage pfSense DHCP static mapping
       name: pfsense_dhcp_static
       namespace: ''
       version_added: 0.5.0
+    pfsense_dhcpv6_server:
+      description: Manage pfSense DHCPv6 servers
+      name: pfsense_dhcpv6_server
+      namespace: ''
+      version_added: 0.8.0
     pfsense_dns_resolver:
       description: Manage pfSense DNS resolver (unbound) settings
       name: pfsense_dns_resolver
@@ -91,6 +143,11 @@ plugins:
       name: pfsense_haproxy_backend_server
       namespace: ''
       version_added: 0.1.0
+    pfsense_hasync:
+      description: Manage the high availability sync settings
+      name: pfsense_hasync
+      namespace: ''
+      version_added: 0.8.0
     pfsense_interface:
       description: Manage pfSense interfaces
       name: pfsense_interface
@@ -121,11 +178,31 @@ plugins:
       name: pfsense_ipsec_proposal
       namespace: ''
       version_added: 0.1.0
+    pfsense_ipsec_settings:
+      description: Manage the IPsec advanced settings
+      name: pfsense_ipsec_settings
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_lagg:
+      description: Manage pfSense LAGG interfaces
+      name: pfsense_lagg
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_log_file_settings:
+      description: Manage the settings of a single log
+      name: pfsense_log_file_settings
+      namespace: ''
+      version_added: 0.8.0
     pfsense_log_settings:
       description: Manage pfSense syslog settings
       name: pfsense_log_settings
       namespace: ''
       version_added: 0.4.2
+    pfsense_nat_1to1:
+      description: Manage pfSense NAT 1:1 rules
+      name: pfsense_nat_1to1
+      namespace: ''
+      version_added: 0.8.0
     pfsense_nat_outbound:
       description: Manage pfSense Outbound NAT (SNAT) rules
       name: pfsense_nat_outbound
@@ -136,6 +213,32 @@ plugins:
       name: pfsense_nat_port_forward
       namespace: ''
       version_added: 0.1.0
+    pfsense_nat_rule_separator:
+      description: Manage pfSense NAT port forward rule separators
+      name: pfsense_nat_rule_separator
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_notification_certexpire:
+      description: Manage pfSense certificate expiration notification settings
+      name: pfsense_notification_certexpire
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_notification_slack:
+      description: Manage pfSense Slack notification configuration
+      name: pfsense_notification_slack
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_notification_smtp:
+      description: Manage pfSense SMTP notification configuration
+      name: pfsense_notification_smtp
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_openvpn_aggregate:
+      description: Manage multiple pfSense OpenVPN servers, clients and client specific
+        overrides
+      name: pfsense_openvpn_aggregate
+      namespace: ''
+      version_added: 0.8.0
     pfsense_openvpn_client:
       description: Manage pfSense OpenVPN configuration
       name: pfsense_openvpn_client
@@ -161,6 +264,11 @@ plugins:
       name: pfsense_rewrite_config
       namespace: ''
       version_added: 0.5.3
+    pfsense_rfc2136:
+      description: Manage pfSense RFC 2136 dynamic DNS updates
+      name: pfsense_rfc2136
+      namespace: ''
+      version_added: 0.8.0
     pfsense_route:
       description: Manage pfSense routes
       name: pfsense_route
@@ -176,6 +284,11 @@ plugins:
       name: pfsense_rule_separator
       namespace: ''
       version_added: 0.1.0
+    pfsense_servicewatchdog:
+      description: Manage pfSense Service Watchdog entries
+      name: pfsense_servicewatchdog
+      namespace: ''
+      version_added: 0.8.0
     pfsense_setup:
       description: Manage pfSense general setup
       name: pfsense_setup
@@ -186,11 +299,56 @@ plugins:
       name: pfsense_shellcmd
       namespace: ''
       version_added: 0.7.0
+    pfsense_snmp:
+      description: Manage the SNMP daemon settings
+      name: pfsense_snmp
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_softflowd:
+      description: Manage pfSense softflowd configuration
+      name: pfsense_softflowd
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_system_patch:
+      description: Manage custom pfSense system patches
+      name: pfsense_system_patch
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_telegraf:
+      description: Manage pfSense Telegraf configuration
+      name: pfsense_telegraf
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_update_settings:
+      description: Manage pfSense update settings
+      name: pfsense_update_settings
+      namespace: ''
+      version_added: 0.8.0
     pfsense_user:
       description: Manage pfSense users
       name: pfsense_user
       namespace: ''
       version_added: 0.1.0
+    pfsense_virtual_ip_alias:
+      description: Manage an IP Alias virtual IP on pfSense
+      name: pfsense_virtual_ip_alias
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_virtual_ip_carp:
+      description: Manage a CARP virtual IP on pfSense
+      name: pfsense_virtual_ip_carp
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_virtual_ip_other:
+      description: Manage an Other virtual IP on pfSense
+      name: pfsense_virtual_ip_other
+      namespace: ''
+      version_added: 0.8.0
+    pfsense_virtual_ip_proxy_arp:
+      description: Manage a Proxy ARP virtual IP on pfSense
+      name: pfsense_virtual_ip_proxy_arp
+      namespace: ''
+      version_added: 0.8.0
     pfsense_vlan:
       description: Manage pfSense VLANs
       name: pfsense_vlan
@@ -201,4 +359,4 @@ plugins:
   strategy: {}
   test: {}
   vars: {}
-version: 0.7.2
+version: 0.8.0

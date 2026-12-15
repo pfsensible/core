@@ -1,2 +1,0 @@
-minor_changes:
-  - pfsense_setup - add the ``webguiport`` option (System > Advanced > Admin Access, TCP port of the webConfigurator). The module restarts the webConfigurator when the port changes, as the page does.

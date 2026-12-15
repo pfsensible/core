@@ -1,2 +1,0 @@
-minor_changes:
-  - pfsense_ipsec_p2 - support ``--diff``. The diff of a phase 2 creation or update was always empty.
