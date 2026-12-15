@@ -114,7 +114,7 @@ We control adapter models, PCI insertion order, MACs, subnets, and forwarding in
 TAP interfaces and Linux network namespaces for test clients on each side.
 Changing device order/subnets requires updating the prepared image as well.
 
-## Prepare an image once
+## Prepare an image for each version
 
 Use a **dedicated disposable appliance**, with synthetic configuration only.
 Never use a backup of a deployed firewall. Install pfSense CE from the official
@@ -172,19 +172,47 @@ production credentials or sensitive configuration.
 
 ## Enable GitHub Actions
 
-Set these repository **Actions variables**:
+To test multiple releases, set the repository **Actions variable**
+`PFSENSE_VM_MATRIX` to a JSON array with one entry per prepared image. For example,
+replace the URLs and checksum placeholders in the following array with your own.
+
+```json
+[
+  {
+    "version": "2.7.2-RELEASE",
+    "url": "https://images.example.org/pfsense-2.7.2.qcow2.xz",
+    "sha256": "<SHA-256 of the downloaded 2.7.2 image>"
+  },
+  {
+    "version": "2.8.1-RELEASE",
+    "url": "https://images.example.org/pfsense-2.8.1.qcow2.xz",
+    "sha256": "<SHA-256 of the downloaded 2.8.1 image>"
+  }
+]
+```
+
+Use a nonempty array and a unique `version` for each entry. Copy the value from
+`/etc/version` on the prepared guest, including its release suffix. Each job
+checks the booted guest against that value before running the playbook and
+uploads `pfsense-system-evidence-<version>`. A failure on one version leaves the
+other jobs running.
+
+The workflow uses these repository **Actions variables** for a single image when
+`PFSENSE_VM_MATRIX` is unset:
 
 * `PFSENSE_VM_IMAGE_URL`: HTTPS URL of a qcow2 image, optionally gzip- or xz-compressed.
 * `PFSENSE_VM_IMAGE_SHA256`: SHA-256 of the **downloaded file**, after compression
   if applicable (64 hexadecimal characters).
 
-CI verifies the download before decompressing it, detects compression from the file
-contents (so signed URLs and query strings work), and unpacks it to a qcow2 disk for
-QEMU. Verification or decompression failures stop the job. The local VM runner
-continues to accept an uncompressed qcow2 disk; decompress local downloads first.
+The same URL and checksum requirements apply to every matrix entry. CI verifies
+the download before decompressing it, detects compression from the file contents
+(so signed URLs and query strings work), and unpacks it to a qcow2 disk for QEMU.
+Verification or decompression failures stop the job. The local VM runner
+accepts an uncompressed qcow2 disk. Decompress local downloads first.
 
 `.github/workflows/system.yml` runs on pull requests, pushes to `main`, and manual
-dispatch. Until an image URL is configured, the VM job is explicitly skipped.
+dispatch. The VM job is skipped when both `PFSENSE_VM_MATRIX` and
+`PFSENSE_VM_IMAGE_URL` are unset.
 The hash is mandatory: a missing or incorrect hash fails the download step.
 The workflow uses no appliance password or persistent SSH secret, so a publicly
 downloadable image also permits fork PR testing without repository secrets.
@@ -222,6 +250,16 @@ host, then run from the collection checkout:
 
 ```sh
 python3 tests/system/run.py --image /path/to/pfsense-ci.qcow2
+```
+
+To compare releases locally, run the same suite with a separate output directory
+for each image. Use `--expected-version` to catch a mislabeled image.
+
+```sh
+python3 tests/system/run.py --image /path/to/pfsense-2.7.2.qcow2 \
+  --expected-version 2.7.2-RELEASE --output tests/output/system-2.7.2
+python3 tests/system/run.py --image /path/to/pfsense-2.8.1.qcow2 \
+  --expected-version 2.8.1-RELEASE --output tests/output/system-2.8.1
 ```
 
 Use `--output /path/to/empty-directory` for another run, `--ssh-port` to choose a

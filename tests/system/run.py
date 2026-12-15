@@ -101,6 +101,7 @@ def capture_monitor(path, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, type=Path, help="Prepared BIOS-bootable qcow2 appliance")
+    parser.add_argument("--expected-version", help="Require an exact match with the guest's /etc/version")
     parser.add_argument("--output", type=Path, default=ROOT / "tests/output/system")
     parser.add_argument("--ssh-port", type=int, default=2222)
     parser.add_argument("--boot-timeout", type=int, default=600)
@@ -255,6 +256,9 @@ def main():
         (output / "preflight.log").write_text("Exit code: {0}\n".format(preflight.returncode) + details)
         if preflight.returncode:
             raise RuntimeError("Appliance SSH is ready, but prerequisite checks failed:\n" + details)
+        actual_version = version.stdout.partition("\n")[0].strip()
+        if args.expected_version is not None and actual_version != args.expected_version:
+            raise RuntimeError(f"Expected pfSense {args.expected_version!r}, but the appliance reported {actual_version!r}")
         interpreters = [line.split("=", 1)[1] for line in preflight.stdout.splitlines() if line.startswith("PFSENSIBLE_PYTHON=")]
         if len(interpreters) != 1:
             raise RuntimeError("Unable to identify appliance Python; inspect preflight.log")
