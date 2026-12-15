@@ -12,12 +12,18 @@ permissions:
 jobs:
   appliance:
     # A downloadable, prepared appliance is needed; see tests/system/README.md.
-    if: vars.PFSENSE_VM_IMAGE_URL != ''
+    if: vars.PFSENSE_VM_MATRIX != '' || vars.PFSENSE_VM_IMAGE_URL != ''
+    name: ${{ matrix.version && format('appliance ({0})', matrix.version) || 'appliance' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(vars.PFSENSE_VM_MATRIX || '[{"version":""}]') }}
     env:
-      PFSENSE_VM_IMAGE_URL: ${{ vars.PFSENSE_VM_IMAGE_URL }}
-      PFSENSE_VM_IMAGE_SHA256: ${{ vars.PFSENSE_VM_IMAGE_SHA256 }}
+      PFSENSE_VERSION: ${{ matrix.version }}
+      PFSENSE_VM_IMAGE_URL: ${{ vars.PFSENSE_VM_MATRIX == '' && vars.PFSENSE_VM_IMAGE_URL || matrix.url }}
+      PFSENSE_VM_IMAGE_SHA256: ${{ vars.PFSENSE_VM_MATRIX == '' && vars.PFSENSE_VM_IMAGE_SHA256 || matrix.sha256 }}
     steps:
       - name: Checkout collection under test
         uses: actions/checkout@v7
@@ -78,7 +84,12 @@ jobs:
         env:
           APPLIANCE_IMAGE: ${{ runner.temp }}/pfsense-base.qcow2
           APPLIANCE_DOWNLOAD: ${{ runner.temp }}/pfsense-download
+          USE_APPLIANCE_MATRIX: ${{ vars.PFSENSE_VM_MATRIX != '' }}
         run: |
+          if [[ "$USE_APPLIANCE_MATRIX" == true && ! "$PFSENSE_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            echo "Each appliance entry needs a pfSense version suitable for an artifact name." >&2
+            exit 1
+          fi
           [[ "$PFSENSE_VM_IMAGE_URL" == https://* ]]
           [[ "$PFSENSE_VM_IMAGE_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]
           curl --fail --show-error --silent --location --retry 3 \
@@ -91,13 +102,18 @@ jobs:
       - name: Run tests against the disposable pfSense VM
         env:
           APPLIANCE_IMAGE: ${{ runner.temp }}/pfsense-base.qcow2
-        run: python tests/system/run.py --image "$APPLIANCE_IMAGE"
+        run: |
+          args=(--image "$APPLIANCE_IMAGE")
+          if [[ -n "$PFSENSE_VERSION" ]]; then
+            args+=(--expected-version "$PFSENSE_VERSION")
+          fi
+          python tests/system/run.py "${args[@]}"
 
       - name: Upload appliance test evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: pfsense-system-evidence
+          name: ${{ matrix.version && format('pfsense-system-evidence-{0}', matrix.version) || 'pfsense-system-evidence' }}
           if-no-files-found: ignore
           path: |
             tests/output/system/ansible.log
