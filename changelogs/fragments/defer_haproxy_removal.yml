@@ -1,0 +1,5 @@
+deprecated_features:
+  - >-
+    The removal of pfsense_haproxy_backend and pfsense_haproxy_backend_server from
+    pfsensible.core is now scheduled for 0.9.0. The replacements are available in
+    pfsensible.haproxy.

@@ -20,9 +20,9 @@ description:
   - Manage pfSense haproxy servers
 notes:
 deprecated:
-  removed_in: 0.8.0
+  removed_in: 0.9.0
   why: Moved to `pfsensible.haproxy`
-  alternative: Use M(pfsensible.haproxy.pfsense_haproxy_backend) instead.
+  alternative: Use M(pfsensible.haproxy.pfsense_haproxy_backend_server) instead.
 options:
   backend:
     description: The backend name.
