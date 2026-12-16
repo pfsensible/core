@@ -21,10 +21,11 @@
       fi
     fi
   register: nexus_service
+  when: not (system_nexus | default(false) | bool)
   changed_when: "'nexus_disabled' in nexus_service.stdout_lines or 'nexus_stopped' in nexus_service.stdout_lines"
 
-- name: Require the local configuration provider before testing writes
-  ansible.builtin.include_tasks: "{{ playbook_dir }}/common/require_local_config.yml"
+- name: Require the requested configuration provider before testing writes
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/common/require_provider.yml"
 
 - name: Confirm this is pfSense with PF enabled
   ansible.builtin.command: /sbin/pfctl -si

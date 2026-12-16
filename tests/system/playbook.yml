@@ -9,6 +9,10 @@
     - name: Prepare the disposable appliance
       ansible.builtin.import_tasks: common/setup.yml
 
+    - name: Test refusal to overwrite pending Nexus changes
+      ansible.builtin.include_tasks: scenarios/nexus_conflict.yml
+      when: system_nexus | default(false) | bool
+
     - name: Test configuring an interface with an upstream gateway
       ansible.builtin.include_tasks: modules/interface/main.yml
 

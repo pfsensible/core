@@ -1,0 +1,45 @@
+---
+- name: Check for a clean controller snapshot before staging a pending edit
+  pfsensible.core.pfsense_alias:
+    name: ci_nexus_conflict
+    state: absent
+  check_mode: true
+  register: clean_snapshot
+  failed_when: clean_snapshot.changed or clean_snapshot.failed
+
+- name: Exercise the pending-edit guard on the disposable controller
+  block:
+    - name: Stage a revision description in Nexus without saving
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/php
+          - -r
+          - >-
+            require_once('/etc/inc/config.lib.inc');
+            $mark = 'CI pending Nexus edit';
+            if (!($configProvider instanceof ControllerConfig) ||
+                $configProvider->set_path('revision/description', $mark) !== $mark) exit(1);
+
+    - name: Require refusal before applying an alias over the pending edit
+      pfsensible.core.pfsense_alias:
+        name: ci_nexus_conflict
+        type: host
+        address: 192.0.2.36
+      register: conflict
+      failed_when: >-
+        not conflict.failed or conflict.changed or
+        'differs from config.xml' not in (conflict.msg | default(''))
+
+  always:
+    - name: Verify the pending change survived and restore the saved description
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/php
+          - -r
+          - >-
+            require_once('/etc/inc/config.lib.inc');
+            $saved = parse_xml_config('/cf/conf/config.xml', ['pfsense'])['revision']['description'];
+            $mark = 'CI pending Nexus edit';
+            if (!($configProvider instanceof ControllerConfig) || $saved === $mark ||
+                $configProvider->get_path('revision/description') !== $mark ||
+                $configProvider->set_path('revision/description', $saved) !== $saved) exit(1);

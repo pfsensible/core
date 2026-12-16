@@ -54,7 +54,7 @@ XML parser and `dump_xml_config()` serializer, which check pfSense-specific list
 tags and duplicate entries. It does not load `config.inc`, recover the live
 configuration, or run package hooks during validation and formatting.
 
-Each write acquires pfSense's native `/tmp/config.lock`, checks that the file
+For local configuration, each write acquires pfSense's native `/tmp/config.lock`, checks that the file
 still matches the bytes read by the module, and rejects a stale snapshot. A
 conflict fails the task without replacing either the configuration or its backup;
 rerun the task/play from a fresh read after resolving overlapping writers.
@@ -119,6 +119,26 @@ returned because it may contain configuration secrets. The final
 native bytes are
 synced before replacement and used for subsequent conflict detection. Formatting
 does not run interface assignment, gateway creation, CARP changes, or apply hooks.
+
+### Netgate Nexus on pfSense Plus 26.10
+
+The shared writer automatically uses the active Nexus controller on 26.10.
+It checks that the native XML representation of the running configuration
+agrees with the saved file before using that file as the module's snapshot.
+If they differ, resolve pending edits in pfSense and rerun the task. Other
+versions with an active controller retain the write block.
+
+Nexus takes the native lock during a save, so Ansible serializes its own
+writers with `/tmp/config.lock.ansible`. The writer rechecks both snapshots,
+keeps the same protected backup, and sends only changed top-level sections
+to Nexus. Nexus manages the file and cache. The writer checks the staged
+configuration before saving and checks the running and saved result afterward.
+
+**Avoid concurrent GUI or API edits during a play.** The provider applies
+sections individually and offers no atomic multi-section commit through this
+interface. A competing edit can race the checks. If a task reports possible
+partial changes, compare the controller, saved configuration and backup before
+retrying. The writer does not automatically roll back another user's changes.
 
 ## Appliance integration tests
 

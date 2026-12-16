@@ -105,6 +105,7 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "tests/output/system")
     parser.add_argument("--ssh-port", type=int, default=2222)
     parser.add_argument("--boot-timeout", type=int, default=600)
+    parser.add_argument("--nexus", action="store_true", help="Require the running Nexus controller instead of stopping it")
     parser.add_argument("--ansible-playbook", default="ansible-playbook")
     args = parser.parse_args()
     if not 1024 <= args.ssh_port <= 65535:
@@ -263,6 +264,8 @@ def main():
         if len(interpreters) != 1:
             raise RuntimeError("Unable to identify appliance Python; inspect preflight.log")
         inventory["all"]["children"]["pfsense"]["hosts"]["appliance"]["ansible_python_interpreter"] = interpreters[0]
+        if args.nexus:
+            inventory["all"]["children"]["pfsense"]["vars"] = {"system_nexus": True}
         (output / "inventory.json").write_text(json.dumps(inventory, indent=2))
         with subprocess.Popen(["tee", str(output / "ansible.log")], stdin=subprocess.PIPE) as tee:
             try:

@@ -1,0 +1,15 @@
+---
+- name: Verify the active configuration provider
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/php
+      - -r
+      - >-
+        require_once('/etc/inc/config.inc');
+        $running = function_exists('pfnet_controller_ready') && pfnet_controller_ready() !== false;
+        if ($running !== ($argv[1] === 'nexus') || ($running && !($configProvider instanceof ControllerConfig))) {
+            fwrite(STDERR, "Unexpected pfSense configuration provider.\n");
+            exit(1);
+        }
+      - "{{ (system_nexus | default(false) | bool) | ternary('nexus', 'local') }}"
+  changed_when: false

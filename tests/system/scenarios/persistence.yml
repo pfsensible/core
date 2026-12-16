@@ -7,8 +7,8 @@
 - name: Wait for native startup to finish after reboot
   ansible.builtin.include_tasks: "{{ playbook_dir }}/common/wait_ready.yml"
 
-- name: Require the local configuration provider after reboot
-  ansible.builtin.include_tasks: "{{ playbook_dir }}/common/require_local_config.yml"
+- name: Require the requested configuration provider after reboot
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/common/require_provider.yml"
 
 - name: Restore observation tools cleared from /tmp by reboot
   ansible.builtin.include_tasks: "{{ playbook_dir }}/install_observer.yml"
