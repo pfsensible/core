@@ -24,7 +24,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
-from tempfile import mkstemp
+from tempfile import NamedTemporaryFile, mkstemp
 from xml.dom import minidom, Node
 from xml.parsers.expat import ExpatError, ParserCreate
 
@@ -39,6 +39,10 @@ class PFSenseConfigError(Exception):
         super(PFSenseConfigError, self).__init__(message)
         self.mismatch = mismatch
         self.native_validation = native_validation
+
+
+class NexusCommitError(PFSenseConfigError):
+    """Nexus may have applied some or all of a change."""
 
 
 # Return an element in node, but return an empty element instead of None if not found
@@ -68,6 +72,11 @@ class PFSenseModule(object):
             self.tree = self._parse_config(original, self._legacy_html_entities)
             self._validate_config(self.tree)
             self._config_digest = hashlib.sha256(original).digest()
+            self._nexus = self._controller_serves_config()
+            self._nexus_digest = ""
+            if self._nexus and self._supports_nexus():
+                # Use the disk snapshot only when it represents the running configuration.
+                self._nexus_digest = self._nexus_request()
             self._required_sections = {
                 tag: len(self.tree.getroot().find(tag)) > 0 for tag in ("system", "interfaces") if self.tree.getroot().find(tag) is not None
             }
@@ -267,11 +276,14 @@ class PFSenseModule(object):
                 raise PFSenseConfigError("Refusing to remove required configuration section: {0}".format(tag))
 
     @contextmanager
-    def _locked_config(self):
+    def _locked_config(self, nexus=False):
         # Match lock('config', LOCK_EX) in pfSense's util.inc. The lock file
         # must remain in place: unlinking it would allow locks on two inodes.
         flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
-        descriptor = os.open(self.config_lock, flags, 0o666)
+        # Nexus takes the native lock itself on save. Serialize our writers
+        # separately so a controller request never waits on its own caller.
+        path = self.config_lock + ".ansible" if nexus else self.config_lock
+        descriptor = os.open(path, flags, 0o666)
         try:
             deadline = time.monotonic() + 30
             while True:
@@ -282,7 +294,7 @@ class PFSenseModule(object):
                     if error.errno not in (errno.EACCES, errno.EAGAIN):
                         raise
                     if time.monotonic() >= deadline:
-                        raise PFSenseConfigError("Timed out waiting for the native config lock")
+                        raise PFSenseConfigError("Timed out waiting for the Ansible config lock" if nexus else "Timed out waiting for the native config lock")
                     time.sleep(0.1)
             yield
         finally:
@@ -349,6 +361,95 @@ class PFSenseModule(object):
         finally:
             client.close()
         return len(status) >= 2 and status[0].startswith(b"HTTP/") and status[1] == b"200"
+
+    @staticmethod
+    def _supports_nexus():
+        # Earlier releases also answer the ping but have different provider semantics.
+        with open("/etc/version", encoding="ascii") as version:
+            return re.match(r"^26\.10(?:[.\-]|$)", version.read().strip()) is not None
+
+    def _nexus_request(self, candidate=""):
+        # Never call config_set_path/config_write_file here: they can silently
+        # fall back to LocalConfig. Never put configuration data on argv/stdout.
+        command = r"""
+ini_set('display_errors', '0');
+$stage = 20;
+try {
+    [$script, $file, $digest, $expected, $candidate] = $argv;
+    // Provider initialization can reload from disk if the cache is missing.
+    if (!@filesize('/tmp/config.cache')) exit($stage);
+    require_once('/etc/inc/config.lib.inc');
+    if (!($configProvider instanceof ControllerConfig)) exit($stage);
+    $before = $configProvider->get_path('');
+    if (!is_array($before) || empty($before)) exit($stage);
+    $stage = 21;
+    $token = hash('sha256', serialize($before));
+    if ($expected !== '' && $token !== $expected) exit($stage);
+    $disk = parse_xml_config($file, ['pfsense']);
+    // Empty runtime lists can disappear during native XML serialization.
+    if (!is_array($disk) || hash_file('sha256', $file) !== $digest ||
+        dump_xml_config($disk, 'pfsense') !== dump_xml_config($before, 'pfsense')) exit($stage);
+    if ($candidate === '') {
+        echo $token;
+        exit(0);
+    }
+
+    $stage = 22;
+    $next = parse_xml_config($candidate, ['pfsense']);
+    if (!is_array($next) || empty($next) || isset($before['reset_factory_defaults'])) exit($stage);
+    // set_path('') rewrites every section, even those we did not edit.
+    $stage = 23;
+    $intended = $before;
+    foreach ($next as $key => $value) {
+        if (!array_key_exists($key, $disk) || $disk[$key] !== $value) {
+            $intended[$key] = $value;
+            if ($configProvider->set_path($key, $value) !== $value) exit($stage);
+        }
+    }
+    foreach (array_diff_key($disk, $next) as $key => $value) {
+        unset($intended[$key]);
+        if ($configProvider->del_path($key) === null) exit($stage);
+    }
+    // Check for another writer before persisting the staged sections.
+    $live = (new ControllerConfig())->get_path('');
+    if ($live !== $intended || hash_file('sha256', $file) !== $digest) exit($stage);
+    $stage = 24;
+    if ($configProvider->config_write() !== true) exit($stage);
+    $stage = 25;
+    $after = (new ControllerConfig())->get_path('');
+    $saved = parse_xml_config($file, ['pfsense']);
+    if (!is_array($after) || !is_array($saved) ||
+        dump_xml_config($after, 'pfsense') !== dump_xml_config($saved, 'pfsense')) exit($stage);
+    echo hash('sha256', serialize($after));
+} catch (\Throwable $error) {
+    exit($stage);
+}
+"""
+        args = ["/bin/timeout", "60", "/usr/local/bin/php", "-r", command, self.config, self._config_digest.hex(), self._nexus_digest, candidate]
+        result, stdout, _stderr = self.module.run_command(args)
+        if result or not re.fullmatch("[0-9a-f]{64}", stdout):
+            message = {
+                20: "Netgate Nexus configuration provider unavailable",
+                21: "Netgate Nexus configuration changed or differs from config.xml; resolve pending edits and retry",
+                22: "Invalid Netgate Nexus candidate or factory reset in progress",
+                23: "Netgate Nexus section update failed or staged configuration changed",
+                24: "Netgate Nexus save failed",
+                25: "Netgate Nexus running and saved configurations differ after save",
+                124: "Netgate Nexus configuration request timed out",
+            }.get(result, "Unexpected Netgate Nexus provider response")
+            if candidate and result not in (20, 21, 22):
+                raise NexusCommitError(message)
+            raise PFSenseConfigError(message)
+        return stdout
+
+    def _verify_nexus_save(self):
+        with open(self.config, "rb") as source:
+            saved = source.read()
+        actual = self._parse_config(saved, self._legacy_html_entities)
+        mismatch = self._config_difference(self.root, actual.getroot())
+        if mismatch:
+            raise NexusCommitError("Netgate Nexus saved an unexpected configuration", mismatch=mismatch)
+        self._config_digest = hashlib.sha256(saved).digest()
 
     def _validate_native_config(self, path):
         # Only load the standalone XML parser, not config.inc or pfSsh.php:
@@ -1488,7 +1589,7 @@ try {
         return result
 
     def write_config(self, descr="Updated by ansible pfsense module"):
-        """Validate and atomically commit a configuration snapshot."""
+        """Validate a snapshot and commit it through its original provider."""
         revision = self.get_element("revision", create_node=True)
         self.get_element("time", revision, create_node=True).text = "%d" % time.time()
         revdescr = revision.find("description")
@@ -1500,13 +1601,6 @@ try {
         self.get_element("username", revision, create_node=True).text = username
         committed = False
         try:
-            # config.xml is not what pfSense reads then: a write behind the controller can leave
-            # pfSense running on a configuration that matches neither.
-            if self._controller_serves_config():
-                raise PFSenseConfigError(
-                    "the Netgate Nexus controller serves this firewall's configuration, so config.xml is not written."
-                    " Stop the controller first (System > Advanced > Netgate Nexus)"
-                )
             self._validate_config(self.tree)
             serialized = self._serialize_config()
             validated = self._parse_config(serialized, self._legacy_html_entities)
@@ -1517,7 +1611,11 @@ try {
                     "Configuration text changed during XML serialization at {0} ({1})".format(mismatch["path"], mismatch["reason"]), mismatch=mismatch
                 )
 
-            with self._locked_config():
+            with self._locked_config(nexus=self._nexus):
+                if self._nexus and not self._nexus_digest:
+                    raise PFSenseConfigError("Unsupported Netgate Nexus controller version; stop the controller before writing config.xml")
+                if self._controller_serves_config() != self._nexus:
+                    raise PFSenseConfigError("Netgate Nexus controller changed state; rerun the task from a fresh read")
                 with open(self.config, "rb") as source:
                     current = source.read()
                     metadata = os.fstat(source.fileno())
@@ -1526,10 +1624,21 @@ try {
                         "Configuration changed since this module read it; no config or backup was written. Rerun the task from a fresh read"
                     )
 
+                if self._nexus:
+                    self._nexus_request()
                 # Keep one protected, byte-for-byte pre-change configuration.
                 # Failure to persist the backup aborts before replacing config.
                 self._atomic_replace(self.config + ".ansible.bak", current, metadata, 0o600)
                 self._sync_config_directory()
+                if self._nexus:
+                    with NamedTemporaryFile() as candidate:
+                        candidate.write(serialized)
+                        candidate.flush()
+                        self._validate_native_config(candidate.name)
+                        self._nexus_digest = self._nexus_request(candidate.name)
+                        committed = True
+                    self._verify_nexus_save()
+                    return
                 serialized = self._atomic_replace(self.config, serialized, metadata, stat.S_IMODE(metadata.st_mode), validate=self._validate_native_config)
                 committed = True
                 self._config_digest = hashlib.sha256(serialized).digest()
@@ -1545,12 +1654,17 @@ try {
                     self._sync_config_directory()
         except (OSError, ValueError, UnicodeError, ET.ParseError, ExpatError, PFSenseConfigError) as error:
             details = {}
+            if isinstance(error, NexusCommitError):
+                committed = True
             if isinstance(error, PFSenseConfigError) and error.mismatch is not None:
                 details["config_mismatch"] = error.mismatch
             if isinstance(error, PFSenseConfigError) and error.native_validation is not None:
                 details["native_validation"] = error.native_validation
+            summary = "Configuration was replaced, but finalization failed" if committed else "Refusing to write pfSense configuration"
+            if committed and self._nexus:
+                summary = "Netgate Nexus may have applied partial changes; check running and saved configuration before retrying"
             self.module.fail_json(
-                msg="{0}: {1}".format("Configuration was replaced, but finalization failed" if committed else "Refusing to write pfSense configuration", error),
+                msg="{0}: {1}".format(summary, error),
                 changed=committed,
                 backup_file=self.config + ".ansible.bak",
                 **details,

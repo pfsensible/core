@@ -1,0 +1,2 @@
+minor_changes:
+  - pfsense - use the running Netgate Nexus configuration provider on pfSense Plus 26.10 to save changed configuration sections and verify the result. Refuse edits when the controller and config.xml disagree.

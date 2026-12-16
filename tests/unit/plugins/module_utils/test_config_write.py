@@ -779,7 +779,95 @@ class ConfigWriteTests(unittest.TestCase):
         result = subprocess.run([PHP_BINARY, "-r", command, XMLPARSE, str(self.path)], check=True, capture_output=True, text=True)
         self.assertEqual(json.loads(result.stdout), value)
 
-    def test_refuses_to_write_while_the_nexus_controller_serves_the_configuration(self):
+    def nexus_helper(self):
+        for method in ("_controller_serves_config", "_supports_nexus"):
+            mocked = patch.object(pfsense.PFSenseModule, method, return_value=True)
+            mocked.start()
+            self.addCleanup(mocked.stop)
+        with patch.object(Module, "run_command", return_value=(0, "a" * 64, "")):
+            return self.helper()
+
+    def test_nexus_commit_uses_private_candidate_and_keeps_controller_cache(self):
+        helper = self.nexus_helper()
+        candidates = []
+
+        def provider(args):
+            # The controller takes the native lock itself while saving.
+            with self.lock.open("r+") as native, Path(str(self.lock) + ".ansible").open("r+") as writers:
+                fcntl.flock(native, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(writers, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual(args[-2], helper._nexus_digest)
+            if not args[-1]:
+                return 0, args[-2], ""
+            candidate = Path(args[-1])
+            candidates.append(candidate)
+            self.assertEqual(stat.S_IMODE(candidate.stat().st_mode), 0o600)
+            self.assertEqual(self.backup.read_bytes(), self.path.read_bytes())
+            self.path.write_bytes(candidate.read_bytes())
+            return 0, str(len(candidates)) * 64, ""
+
+        with patch.object(helper.module, "run_command", side_effect=provider), patch.object(helper, "_validate_native_config") as validate:
+            for hostname in ("one", "two"):
+                helper.root.find("system/hostname").text = hostname
+                helper.write_config()
+                self.assertEqual(ET.parse(self.path).findtext("system/hostname"), hostname)
+                self.assertFalse(candidates[-1].exists())
+        self.assertEqual(validate.call_count, 2)
+        self.assertEqual(helper._nexus_digest, "2" * 64)
+        self.assertEqual(self.cache.read_bytes(), b"old cache")
+
+    def test_nexus_stale_controller_snapshot_preserves_previous_backup(self):
+        helper = self.nexus_helper()
+        self.backup.write_bytes(b"previous")
+        with patch.object(helper.module, "run_command", return_value=(21, "sensitive", "sensitive")):
+            with self.assertRaises(ModuleFailure) as failure:
+                helper.write_config()
+        self.assertFalse(failure.exception.result["changed"])
+        self.assertNotIn("sensitive", str(failure.exception.result))
+        self.assertEqual(self.backup.read_bytes(), b"previous")
+        self.assert_original()
+
+    def test_nexus_disconnect_does_not_fall_back_to_local_write(self):
+        helper = self.nexus_helper()
+        with patch.object(helper, "_controller_serves_config", return_value=False):
+            with self.assertRaises(ModuleFailure) as failure:
+                helper.write_config()
+        self.assertFalse(failure.exception.result["changed"])
+        self.assertFalse(self.backup.exists())
+        self.assert_original()
+
+    def test_nexus_reports_possible_partial_changes_after_mutation(self):
+        helper = self.nexus_helper()
+        helper.root.find("system/hostname").text = "changed"
+        for code in (20, 21, 22, 23, 24, 25, 124, 255, 0):
+            # A nominal success without a corresponding saved change must fail too.
+            responses = [(0, "a" * 64, ""), (code, "b" * 64, "sensitive")]
+            with self.subTest(code=code), patch.object(helper.module, "run_command", side_effect=responses), patch.object(helper, "_validate_native_config"):
+                with self.assertRaises(ModuleFailure) as failure:
+                    helper.write_config()
+                self.assertEqual(failure.exception.result["changed"], code not in (20, 21, 22))
+                self.assertNotIn("sensitive", str(failure.exception.result))
+                self.assertEqual(self.backup.read_bytes(), CONFIG)
+                self.assert_original()
+
+    def test_nexus_version_gate(self):
+        for version, supported in (("26.10-BETA", True), ("26.10", True), ("26.10.1-RELEASE", True), ("26.07", False), ("26.100", False), ("2.9.2", False)):
+            with self.subTest(version=version), patch("builtins.open", unittest.mock.mock_open(read_data=version + "\n")):
+                self.assertEqual(pfsense.PFSenseModule._supports_nexus(), supported)
+
+    def test_older_nexus_remains_write_protected(self):
+        with (
+            patch.object(pfsense.PFSenseModule, "_controller_serves_config", return_value=True),
+            patch.object(pfsense.PFSenseModule, "_supports_nexus", return_value=False),
+        ):
+            helper = self.helper()
+            with self.assertRaises(ModuleFailure):
+                helper.write_config()
+        self.assert_original()
+        self.assertFalse(self.backup.exists())
+
+    def test_nexus_start_during_local_edit_aborts_write(self):
         helper = self.helper()
         helper.root.find("system/hostname").text = "changed"
         with patch.object(pfsense.PFSenseModule, "_controller_serves_config", return_value=True):

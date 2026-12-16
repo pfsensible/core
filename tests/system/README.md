@@ -167,10 +167,22 @@ a prepared image rather than attempting an unattended account-based installation
    to redistribute. Record the pfSense version, image preparation, and SHA-256.
 
 The seed key is fresh for every run, and the disk overlay is discarded afterward.
-The suite exercises writes to local `config.xml`. When the Nexus service is
+By default the suite exercises writes to local `config.xml`. When the Nexus service is
 installed, setup stops it and disables its startup inside the disposable overlay.
 The playbook checks for local configuration before the first write and after the
 persistence reboot.
+
+For a prepared pfSense Plus 26.10 image with Nexus already running and enabled
+at boot, keep the controller active throughout the suite with
+
+```sh
+python3 tests/system/run.py --nexus --image /path/to/pfsense-plus-26.10.qcow2
+```
+
+This mode checks the active PHP provider before and after reboot. It stages
+an unsaved edit, checks that the collection refuses to overwrite it, restores
+the original value, and exercises the same configuration and runtime tests.
+
 QEMU serial output and Ansible logs are retained, so the image must contain no
 production credentials or sensitive configuration.
 
