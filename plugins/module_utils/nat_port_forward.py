@@ -246,10 +246,9 @@ class PFSenseNatPortForwardModule(PFSenseModuleBase):
         target = self.obj["target"]
         interface = self._target_interface_id(target)
         params["destination"] = f"IP:{interface}" if interface is not None else target
-        if self.pfsense.is_ipv6_address(target):
+        # The port goes in its own option, whatever the target: the ":port" suffix is deprecated.
+        if self.translated_port:
             params["destination_port"] = self.translated_port
-        elif self.translated_port:
-            params["destination"] += ":" + self.translated_port
         params["disabled"] = self.params["disabled"]
         params["protocol"] = self.params["protocol"]
         return params
