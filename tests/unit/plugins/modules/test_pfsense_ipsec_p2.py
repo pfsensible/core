@@ -10,6 +10,7 @@ from ansible_collections.pfsensible.core.plugins.modules import pfsense_ipsec_p2
 from ansible_collections.pfsensible.core.plugins.module_utils.ipsec_p2 import PFSenseIpsecP2Module
 from ansible_collections.pfsensible.core.plugins.module_utils.pfsense import PFSenseModule
 from .pfsense_module import TestPFSenseModule
+from parameterized import parameterized
 
 
 class TestPFSenseIpsecP2Module(TestPFSenseModule):
@@ -211,6 +212,32 @@ class TestPFSenseIpsecP2Module(TestPFSenseModule):
             "aes=True, aes_len='auto', sha256=True, pfsgroup='14', lifetime=3600"
         )
         self.do_module_test(phase2, command=command)
+
+    # ML-KEM (35-37) and hybrid PFS groups, pfSense #17390
+    @parameterized.expand(
+        [["35"], ["36"], ["37"], ["2035"], ["2036"], ["2037"], ["2135"], ["2136"], ["2137"], ["3135"], ["3136"], ["3137"], ["3235"], ["3236"], ["3237"]]
+    )
+    def test_phase2_create_tunnel_mlkem_pfs(self, pfsgroup):
+        """test creation of a phase2 with an ML-KEM or hybrid PFS group, then a repeat run that changes nothing"""
+        phase2 = dict(
+            p1_descr="test_tunnel",
+            descr="test_p2",
+            mode="tunnel",
+            local="lan_100",
+            remote="1.2.3.4/24",
+            aes="True",
+            aes_len="auto",
+            sha256="True",
+            pfsgroup=pfsgroup,
+        )
+        command = (
+            "create ipsec_p2 'test_p2' on 'test_tunnel', disabled=False, mode='tunnel', local='lan_100', remote='1.2.3.4/24', "
+            "aes=True, aes_len='auto', sha256=True, pfsgroup='%s', lifetime=3600" % pfsgroup
+        )
+        self.do_module_test(phase2, command=command)
+
+        with set_module_args(self.args_from_var(phase2)):
+            self.assertEqual(self.changed(False)["commands"], [])
 
     def test_phase2_create_diff(self):
         """test the diff of a phase2 creation"""

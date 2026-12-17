@@ -1,0 +1,7 @@
+minor_changes:
+  - >-
+    pfsense_ipsec_proposal, pfsense_ipsec_p2 and pfsense_ipsec_aggregate - add the
+    ML-KEM (post-quantum) DH groups 35, 36 and 37, and the hybrid groups
+    2035-2037, 2135-2137, 3135-3137 and 3235-3237 (DH group 20, 21, 31 or 32
+    with an ML-KEM additional key exchange), added to pfSense IPsec in
+    https://redmine.pfsense.org/issues/17390.

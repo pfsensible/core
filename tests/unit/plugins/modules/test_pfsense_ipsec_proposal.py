@@ -83,6 +83,20 @@ class TestPFSenseIpsecProposalModule(TestPFSenseModule):
         command = "create ipsec_proposal 'test_tunnel', encryption='aes128gcm', key_length=128, hash='sha256', dhgroup='21', prf='sha256'"
         self.do_module_test(proposal, command=command)
 
+    # ML-KEM (35-37) and hybrid DH groups, pfSense #17390
+    @parameterized.expand(
+        [["35"], ["36"], ["37"], ["2035"], ["2036"], ["2037"], ["2135"], ["2136"], ["2137"], ["3135"], ["3136"], ["3137"], ["3235"], ["3236"], ["3237"]]
+    )
+    def test_ipsec_proposal_create_mlkem(self, dhgroup):
+        """test creation of a proposal with an ML-KEM or hybrid DH group, then a repeat run that changes nothing"""
+        self.get_version.return_value = "2.5.2"
+        proposal = dict(descr="test_tunnel", encryption="aes", key_length=256, hash="sha256", dhgroup=int(dhgroup))
+        command = "create ipsec_proposal 'test_tunnel', encryption='aes', key_length=256, hash='sha256', dhgroup='%s', prf='sha256'" % dhgroup
+        self.do_module_test(proposal, command=command)
+
+        with set_module_args(self.args_from_var(proposal)):
+            self.assertEqual(self.changed(False)["commands"], [])
+
     @parameterized.expand([["2.5.0"], ["2.5.2"]])
     def test_ipsec_proposal_create_nokeylen(self, pfsense_version):
         """test creation of a new proposal"""
