@@ -7,6 +7,8 @@ __metaclass__ = type
 
 import xml.etree.ElementTree as ET
 
+from ansible.module_utils import basic
+from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_nat_port_forward
 from ansible_collections.pfsensible.core.plugins.module_utils.nat_port_forward import PFSenseNatPortForwardModule
@@ -252,14 +254,14 @@ class TestPFSenseNatPortForwardModule(TestPFSenseModule):
     def test_nat_port_forward_create_associated(self):
         """test"""
         obj = dict(descr="test_pf", interface="lan", source="any:443", destination="1.2.3.4:443", target="2.3.4.5:443", associated_rule="associated")
-        cmd1 = "create rule 'NAT test_pf' on 'lan', source='any:443', destination='2.3.4.5:443', protocol='tcp'"
+        cmd1 = "create rule 'NAT test_pf' on 'lan', source='any:443', destination='2.3.4.5', destination_port='443', protocol='tcp'"
         cmd2 = "create nat_port_forward 'test_pf', interface='lan', source='any:443', destination='1.2.3.4:443', target='2.3.4.5:443'"
         self.do_module_test(obj, command=[cmd1, cmd2], target_idx=3)
 
     def test_nat_port_forward_create_unassociated(self):
         """test"""
         obj = dict(descr="test_pf", interface="lan", source="any:443", destination="1.2.3.4:443", target="2.3.4.5:443", associated_rule="unassociated")
-        cmd1 = "create rule 'NAT test_pf' on 'lan', source='any:443', destination='2.3.4.5:443', protocol='tcp'"
+        cmd1 = "create rule 'NAT test_pf' on 'lan', source='any:443', destination='2.3.4.5', destination_port='443', protocol='tcp'"
         cmd2 = (
             "create nat_port_forward 'test_pf', interface='lan', source='any:443', destination='1.2.3.4:443', target='2.3.4.5:443', "
             "associated_rule='unassociated'"
@@ -270,12 +272,21 @@ class TestPFSenseNatPortForwardModule(TestPFSenseModule):
         obj = dict(
             descr="test_pf", interface="lan", source="any", source_port="5000-5002", destination="1.2.3.4", destination_port="8443", target="2.3.4.5:443"
         )
-        cmd1 = "create rule 'NAT test_pf' on 'lan', source='any', source_port='5000-5002', destination='2.3.4.5:443', protocol='tcp'"
+        cmd1 = "create rule 'NAT test_pf' on 'lan', source='any', source_port='5000-5002', destination='2.3.4.5', destination_port='443', protocol='tcp'"
         cmd2 = (
             "create nat_port_forward 'test_pf', interface='lan', source='any', source_port='5000-5002', "
             "destination='1.2.3.4', destination_port='8443', target='2.3.4.5:443'"
         )
         self.do_module_test(obj, command=[cmd1, cmd2], target_idx=3)
+
+    def test_nat_port_forward_associated_rule_no_deprecation_warning(self):
+        """the linked rule gets the target port in destination_port, not in the deprecated :ports syntax"""
+        obj = dict(descr="test_pf", interface="lan", source="any", destination="1.2.3.4", destination_port="8443", target="2.3.4.5:443")
+        cmd1 = "create rule 'NAT test_pf' on 'lan', source='any', destination='2.3.4.5', destination_port='443', protocol='tcp'"
+        cmd2 = "create nat_port_forward 'test_pf', interface='lan', source='any', destination='1.2.3.4', destination_port='8443', target='2.3.4.5:443'"
+        with patch.object(basic.AnsibleModule, "warn") as warn:
+            self.do_module_test(obj, command=[cmd1, cmd2], target_idx=3)
+        warn.assert_not_called()
 
     def test_nat_port_forward_update_separate_ports_with_associated_rule(self):
         obj = dict(
@@ -491,7 +502,7 @@ class TestPFSenseNatPortForwardModule(TestPFSenseModule):
         """test"""
         obj = dict(descr="last", interface="lan_100", source="any", destination="IP:wan:22022", target="10.255.1.20:22", associated_rule="associated")
         cmd1 = "delete rule 'NAT last' on 'wan'"
-        cmd2 = "create rule 'NAT last' on 'lan_100', source='any', destination='10.255.1.20:22', protocol='tcp'"
+        cmd2 = "create rule 'NAT last' on 'lan_100', source='any', destination='10.255.1.20', destination_port='22', protocol='tcp'"
         cmd3 = "update nat_port_forward 'last' set interface='lan_100'"
         self.do_module_test(obj, command=[cmd1, cmd2, cmd3], target_idx=2)
 

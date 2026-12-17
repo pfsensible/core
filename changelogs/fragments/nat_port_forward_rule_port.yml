@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_nat_port_forward - set the port of the associated filter rule with ``destination_port``, so that creating or updating a port forward no longer warns that the ``:ports`` syntax is deprecated.
