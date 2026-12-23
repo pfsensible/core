@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_user - do not ignore ``authorizedkeys`` that are base64 encoded or that have no ``ssh-`` in them, such as ECDSA keys.
