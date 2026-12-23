@@ -124,6 +124,34 @@ class TestPFSenseUserModule(TestPFSenseModule):
         self.assertNotIn("user-psk", repr(result))
         self.assertEqual(result["diff"]["before"]["ipsecpsk"], REDACTED)
 
+    def do_authorizedkeys_test(self, value, key):
+        """test that the ssh key is stored base64 encoded"""
+        with set_module_args(dict(name="testdel", authorizedkeys=value)):
+            self.execute_module(changed=True)
+        self.load_xml_result()
+        stored = self.get_target_elt(dict(name="testdel")).findtext("authorizedkeys")
+        self.assertEqual(base64.b64decode(stored, validate=True).decode(), key)
+
+    def test_user_authorizedkeys_ed25519(self):
+        """test setting a clear Ed25519 key"""
+        key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ me@pc"
+        self.do_authorizedkeys_test(key, key)
+
+    def test_user_authorizedkeys_ecdsa(self):
+        """test setting a clear ECDSA key"""
+        key = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY= admin@laptop"
+        self.do_authorizedkeys_test(key, key)
+
+    def test_user_authorizedkeys_encoded(self):
+        """test setting a base64 encoded key"""
+        key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ me@pc"
+        self.do_authorizedkeys_test(base64.b64encode(key.encode()).decode(), key)
+
+    def test_user_authorizedkeys_invalid(self):
+        """test that a value that is neither a clear nor an encoded key is refused"""
+        with set_module_args(dict(name="testdel", authorizedkeys="abcde")):
+            self.execute_module(failed=True, msg="authorizedkeys must be SSH public keys, clear or base64 encoded.")
+
     ##############
     # plain_password
     #

@@ -188,9 +188,16 @@ def parse_groups(self, name, params, obj):
 
 
 def p2o_ssh_pub_key(self, name, params, obj):
-    # Allow ssh keys to be clear or base64 encoded
-    if params[name] is not None and "ssh-" in params[name]:
-        obj[name] = base64.b64encode(params[name].encode()).decode()
+    # Allow ssh keys to be clear or base64 encoded. The names of all key types have a hyphen, which is not in the base64 alphabet.
+    value = params[name]
+    if "-" in value:
+        value = base64.b64encode(value.encode()).decode()
+    else:
+        try:
+            base64.b64decode(value)
+        except ValueError:
+            self.module.fail_json(msg="authorizedkeys must be SSH public keys, clear or base64 encoded.")
+    obj[name] = value
 
 
 def validate_password(self, password):
