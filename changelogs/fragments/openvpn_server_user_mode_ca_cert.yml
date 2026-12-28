@@ -1,0 +1,6 @@
+bugfixes:
+  - >-
+    pfsense_openvpn_server - write the CA, certificate, DH length and ECDH curve
+    for mode=server_user, which needs them just like the TLS server modes. Without
+    them the generated configuration contains an empty ``dh`` option and OpenVPN
+    refuses to start.

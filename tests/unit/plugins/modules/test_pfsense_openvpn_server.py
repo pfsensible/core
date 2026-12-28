@@ -217,6 +217,23 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, tls="generate")
         self.do_module_test(obj, command="create openvpn_server 'ovpns3', description='ovpns3'")
 
+    def test_openvpn_server_user_mode_keeps_ca_and_cert(self):
+        """mode=server_user needs a CA, a certificate and DH parameters as well"""
+        obj = dict(
+            name="ovpns4",
+            mode="server_user",
+            ca="OpenVPN CA",
+            cert="webConfigurator default (62083679cd3d4)",
+            local_port=1197,
+        )
+        with set_module_args(obj):
+            result = self.execute_module(changed=True)
+        after = result["diff"]["after"]
+        self.assertIn("caref", after)
+        self.assertIn("certref", after)
+        self.assertIn("dh_length", after)
+        self.assertIn("ecdh_curve", after)
+
     def test_openvpn_server_bind_to_vip_description(self):
         obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, interface="Backup WAN IP")
         with set_module_args(obj):
