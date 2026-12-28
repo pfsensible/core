@@ -208,7 +208,9 @@ class PFSenseOpenVPNServerModule(PFSenseModuleBase):
             if "user" in self.params["mode"]:
                 obj["authmode"] = ",".join(self.params["authmode"])
 
-            if "tls" in self.params["mode"]:
+            # Every mode except p2p_shared_key needs a CA, a server certificate
+            # and DH parameters, including server_user (Remote Access, User Auth).
+            if self.params["mode"] != "p2p_shared_key":
                 # Find the caref id for the named CA
                 if self.params is not None:
                     ca_elt = self.pfsense.find_ca_elt(self.params["ca"])
