@@ -108,7 +108,9 @@ class PFSenseRouteModule(PFSenseModuleBase):
 
         if target_elt is not None:
             old_network = target_elt.find("network").text
-            if params["state"] == "absent" or old_network != params["network"]:
+            # system_routing_configure() leaves disabled routes alone, so delete the route here as the toggle in system_routes.php does
+            disabling = params["disabled"] and target_elt.find("disabled") is None
+            if params["state"] == "absent" or old_network != params["network"] or disabling:
                 for network in sorted(self._get_targets(old_network), key=str):
                     family = "-inet" if network.version == 4 else "-inet6"
                     self.route_cmd.append("/sbin/route delete {0} {1}".format(family, network))

@@ -124,6 +124,27 @@ class TestPFSenseRouteModule(TestPFSenseModule):
         obj = dict(descr="GW_WAN route", network="10.3.0.0/16", gateway="GW_LAN")
         command = "update route 'GW_WAN route' set gateway='GW_LAN'"
         self.do_module_test(obj, command=command)
+        self.run_command.assert_not_called()
+
+    def test_route_update_disable(self):
+        """test: disabling a route removes it from the routing table once"""
+        self.load_fixtures()
+        args = dict(descr="GW_WAN route", network="10.3.0.0/16", gateway="GW_WAN", disabled=True)
+        with set_module_args(dict(args, _ansible_check_mode=True)):
+            self.changed(True)
+        self.run_command.assert_not_called()
+        with set_module_args(args):
+            result = self.changed(True)
+            self.assertEqual(result["commands"], ["update route 'GW_WAN route' set disabled=True"])
+            self.changed(False)
+        self.run_command.assert_called_once_with("/sbin/route delete -inet 10.3.0.0/16")
+
+    def test_route_update_already_disabled(self):
+        """test: updating a disabled route does not touch the routing table"""
+        self.add_route(network="10.5.0.0/16", gateway="GW_WAN", descr="disabled route", disabled=None)
+        with set_module_args(dict(descr="disabled route", network="10.5.0.0/16", gateway="GW_LAN", disabled=True)):
+            self.changed(True)
+        self.run_command.assert_not_called()
 
     def test_route_delete(self):
         """test"""
