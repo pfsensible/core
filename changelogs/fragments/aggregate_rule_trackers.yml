@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_aggregate - generate different tracker IDs for rules created in the same run, and reject a tracker ID given to two of them (https://github.com/pfsensible/core/issues/222).
