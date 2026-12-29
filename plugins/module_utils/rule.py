@@ -108,7 +108,6 @@ class PFSenseRuleModule(PFSenseModuleBase):
         self._match_floating_interface = False
 
         self._position_changed = False
-        self.trackers = set()
 
     ##############################
     # params processing
@@ -375,23 +374,17 @@ class PFSenseRuleModule(PFSenseModuleBase):
 
     def _check_tracker(self, tracker, fail=False):
         """check the tracking used is unique and change it if required"""
-        if not self.trackers:
-            tracker_elts = self.root_elt.findall("rule/tracker")
-            for t_elt in tracker_elts:
-                self.trackers.add(t_elt.text)
-
-        if tracker in self.trackers:
+        # read the current rules each time, as pfsense_aggregate adds, changes and deletes rules between calls
+        trackers = {t_elt.text for t_elt in self.root_elt.findall("rule/tracker") if t_elt.text}
+        if tracker in trackers:
             if fail:
                 self.module.fail_json(msg=f"tracker {tracker} is not unique")
 
-            trackers_int = {int(x) for x in self.trackers}
+            trackers_int = {int(x) for x in trackers}
             t = int(tracker)
             while t in trackers_int:
                 t += 1
             tracker = str(t)
-
-            # keep the tracker for future calls if module is used with aggregate
-            self.trackers.add(tracker)
 
         return tracker
 

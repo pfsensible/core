@@ -10,6 +10,7 @@ import json
 import re
 import xml.etree.ElementTree as ET
 
+from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_aggregate
 from .pfsense_module import TestPFSenseModule
@@ -473,6 +474,55 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
             self.assert_not_find_rule("any2any_ssh", "opt1")
             self.assert_find_rule("any2any_http", "opt1")
             self.assert_find_rule("any2any_https", "opt1")
+
+    @patch("ansible_collections.pfsensible.core.plugins.module_utils.rule.time.time", return_value=1600000000)
+    def test_aggregate_rules_unique_trackers(self, _mock_time):
+        """test rules created in the same second get different trackers"""
+        names = ["first", "second", "third"]
+        args = dict(aggregated_rules=[dict(name=name, source="any", destination="any", interface="lan") for name in names])
+        with set_module_args(args):
+            self.execute_module(changed=True)
+        trackers = [self.assert_find_rule(name, "lan").findtext("tracker") for name in names]
+        self.assertEqual(trackers, ["1600000000", "1600000001", "1600000002"])
+
+    def test_aggregate_rules_duplicate_tracker(self):
+        """test two new rules with the same tracker"""
+        args = dict(
+            aggregated_rules=[
+                dict(name="first", source="any", destination="any", interface="lan", tracker="1600000000"),
+                dict(name="second", source="any", destination="any", interface="lan", tracker="1600000000"),
+            ]
+        )
+        with set_module_args(args):
+            self.execute_module(failed=True, msg="tracker 1600000000 is not unique")
+
+    def test_aggregate_rules_reuse_deleted_tracker(self):
+        """test a rule can take the tracker of a rule deleted before it"""
+        args = dict(
+            aggregated_rules=[
+                dict(name="first", source="any", destination="any", interface="lan", tracker="1600000000"),
+                dict(name="first", interface="lan", state="absent"),
+                dict(name="second", source="any", destination="any", interface="lan", tracker="1600000000"),
+            ]
+        )
+        with set_module_args(args):
+            self.execute_module(changed=True)
+        self.assert_not_find_rule("first", "lan")
+        self.assertEqual(self.assert_find_rule("second", "lan").findtext("tracker"), "1600000000")
+
+    def test_aggregate_rules_reuse_changed_tracker(self):
+        """test a rule can take the tracker another rule had before"""
+        args = dict(
+            aggregated_rules=[
+                dict(name="first", source="any", destination="any", interface="lan", tracker="1600000000"),
+                dict(name="first", source="any", destination="any", interface="lan", tracker="1600000005"),
+                dict(name="second", source="any", destination="any", interface="lan", tracker="1600000000"),
+            ]
+        )
+        with set_module_args(args):
+            self.execute_module(changed=True)
+        self.assertEqual(self.assert_find_rule("first", "lan").findtext("tracker"), "1600000005")
+        self.assertEqual(self.assert_find_rule("second", "lan").findtext("tracker"), "1600000000")
 
     def test_aggregate_floating_interface_list(self):
         args = dict(
