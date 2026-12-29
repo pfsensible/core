@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_route - remove a route from the routing table when it is disabled.
