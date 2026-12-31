@@ -510,6 +510,19 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
         self.assert_not_find_rule("first", "lan")
         self.assertEqual(self.assert_find_rule("second", "lan").findtext("tracker"), "1600000000")
 
+    def test_aggregate_rules_reuse_existing_tracker(self):
+        """Changing an existing rule's tracker frees its original ID in the same run."""
+        args = dict(
+            aggregated_rules=[
+                dict(name="any2any_ssh", source="any", destination="any:port_ssh", interface="lan", protocol="tcp", tracker="1600000000"),
+                dict(name="replacement", source="any", destination="any", interface="lan", tracker="1545574417"),
+            ]
+        )
+        with set_module_args(args):
+            self.execute_module(changed=True)
+        self.assertEqual(self.assert_find_rule("any2any_ssh", "lan").findtext("tracker"), "1600000000")
+        self.assertEqual(self.assert_find_rule("replacement", "lan").findtext("tracker"), "1545574417")
+
     def test_aggregate_rules_reuse_changed_tracker(self):
         """test a rule can take the tracker another rule had before"""
         args = dict(
