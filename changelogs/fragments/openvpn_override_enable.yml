@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_openvpn_override - enable a disabled override again when ``disable`` is false, which is the default.

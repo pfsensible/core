@@ -204,7 +204,8 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
 
     def _get_params_to_remove(self):
         """returns the list of params to remove if they are not set"""
-        params_to_remove = []
+        # openvpn.inc only checks that the disable element exists
+        params_to_remove = ["disable"]
         if self.pfsense.config_version >= 23.4:
             params_to_remove.append("push_reset")
         return params_to_remove
