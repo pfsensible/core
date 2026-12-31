@@ -1,3 +1,6 @@
+# Git worktrees
+.worktrees/
+
 # test output
 tests/output/
 
