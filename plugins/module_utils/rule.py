@@ -8,6 +8,7 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+from collections import Counter
 import time
 import re
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
@@ -107,6 +108,10 @@ class PFSenseRuleModule(PFSenseModuleBase):
         self._before = None  # insert/move before
         self._match_floating_interface = False
 
+        self._tracker_counts = None
+        self._numeric_tracker_counts = Counter()
+        self._tracker_timestamp = None
+        self._next_tracker = None
         self._position_changed = False
 
     ##############################
@@ -372,21 +377,45 @@ class PFSenseRuleModule(PFSenseModuleBase):
                 elif idx > start_idx:
                     row_elt.text = "fr" + str(idx - 1)
 
+    def _record_tracker(self, tracker, delta):
+        """Count duplicate IDs separately so removing one rule does not free a shared ID."""
+        if not tracker or self._tracker_counts is None:
+            return
+
+        self._tracker_counts[tracker] += delta
+        if not self._tracker_counts[tracker]:
+            del self._tracker_counts[tracker]
+
+        # Explicit IDs compare as strings, but collision searches also skip zero-padded IDs.
+        try:
+            number = int(tracker)
+        except ValueError:
+            return  # Ignore nonnumeric IDs in existing XML during numeric searches.
+        self._numeric_tracker_counts[number] += delta
+        if not self._numeric_tracker_counts[number]:
+            del self._numeric_tracker_counts[number]
+            if self._tracker_timestamp is not None and self._tracker_timestamp <= number < self._next_tracker:
+                self._next_tracker = number
+
     def _check_tracker(self, tracker, fail=False):
-        """check the tracking used is unique and change it if required"""
-        # read the current rules each time, as pfsense_aggregate adds, changes and deletes rules between calls
-        trackers = {t_elt.text for t_elt in self.root_elt.findall("rule/tracker") if t_elt.text}
-        if tracker in trackers:
-            if fail:
-                self.module.fail_json(msg=f"tracker {tracker} is not unique")
+        """Validate an explicit ID or find a free ID starting at the creation timestamp."""
+        if self._tracker_counts is None:
+            self._tracker_counts = Counter()
+            for element in self.root_elt.iterfind("rule/tracker"):
+                self._record_tracker(element.text, 1)
 
-            trackers_int = {int(x) for x in trackers}
-            t = int(tracker)
-            while t in trackers_int:
-                t += 1
-            tracker = str(t)
+        if not self._tracker_counts[tracker]:
+            return tracker
+        if fail:
+            self.module.fail_json(msg=f"tracker {tracker} is not unique")
 
-        return tracker
+        timestamp = int(tracker)
+        if timestamp != self._tracker_timestamp:
+            self._tracker_timestamp = timestamp
+            self._next_tracker = timestamp
+        while self._numeric_tracker_counts[self._next_tracker]:
+            self._next_tracker += 1
+        return str(self._next_tracker)
 
     def _copy_and_add_target(self):
         """create the XML target_elt"""
@@ -404,6 +433,7 @@ class PFSenseRuleModule(PFSenseModuleBase):
         self.pfsense.copy_dict_to_element(self.obj, self.target_elt)
         self.diff["after"] = self._rule_element_to_dict()
         self._insert(self.target_elt)
+        self._record_tracker(self.obj["tracker"], 1)
         self.result["added"].append(self.obj)
 
     def _copy_and_update_target(self):
@@ -440,6 +470,9 @@ class PFSenseRuleModule(PFSenseModuleBase):
                 updated_elt.find("time").text = timestamp
                 updated_elt.find("username").text = self.pfsense.get_username()
             after = self._rule_element_to_dict()
+            if before.get("tracker") != after.get("tracker"):
+                self._record_tracker(before.get("tracker"), -1)
+                self._record_tracker(after.get("tracker"), 1)
             self.diff["after"].update(after)
             self.result["modified"].append(after)
 
@@ -631,6 +664,9 @@ class PFSenseRuleModule(PFSenseModuleBase):
         self._adjust_separators(self._get_rule_position(), add=False)
         self.diff["before"] = self._rule_element_to_dict()
         self.result["deleted"].append(self._rule_element_to_dict())
+
+    def _post_remove_target_elt(self):
+        self._record_tracker(self.target_elt.findtext("tracker"), -1)
 
     def _rule_element_to_dict(self):
         """convert rule_elt to dictionary like module arguments"""

@@ -1,0 +1,2 @@
+minor_changes:
+  - pfsense_aggregate - speed up firewall rule creation by indexing existing tracker IDs once and reusing the search position for rules created in the same second.
