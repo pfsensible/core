@@ -26,6 +26,17 @@ require_once("interfaces.inc");
 {0}
 interface_group_setup($ifgroupentry);"""
 
+# interface_group_setup() only adds members
+INTERFACE_GROUP_REMOVE_PHP_COMMAND = """
+require_once("interfaces.inc");
+foreach (explode(" ", "{0}") as $interface) {{
+    $realif = get_real_interface($interface);
+    if ($realif) {{
+        mwexec("/sbin/ifconfig " . escapeshellarg($realif) . " -group " . escapeshellarg("{1}"));
+    }}
+}}
+"""
+
 
 class PFSenseInterfaceGroupModule(PFSenseModuleBase):
     """module managing pfsense interfaces"""
@@ -152,7 +163,17 @@ class PFSenseInterfaceGroupModule(PFSenseModuleBase):
 
     def _update(self):
         """make the target pfsense reload interfaces"""
-        return self.pfsense.phpshell(INTERFACE_GROUP_PHP_COMMAND.format(self.pfsense.dict_to_php(self.obj, "ifgroupentry")))
+        members = [] if self.params["state"] == "absent" else self.obj["members"].split()
+        removed = [member for member in (self.diff["before"].get("members") or "").split() if member not in members]
+
+        command = ""
+        if removed:
+            command += INTERFACE_GROUP_REMOVE_PHP_COMMAND.format(" ".join(removed), self.obj["ifname"])
+        if members:
+            command += INTERFACE_GROUP_PHP_COMMAND.format(self.pfsense.dict_to_php(self.obj, "ifgroupentry"))
+        if not command:
+            return ("", "", "")
+        return self.pfsense.phpshell(command)
 
     ##############################
     # Logging

@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_interface_group - remove the interfaces from the group on the system when they are no longer members or the group is deleted.
