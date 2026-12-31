@@ -155,3 +155,42 @@ class TestPFSenseInterfaceGroupModule(TestPFSenseModule):
             self.changed(True)
             self.changed(False)
         self.assertIsNone(ET.parse(self.tmp_file).find("ifgroups/ifgroupentry[ifname='WAN']"))
+
+    def assert_removed_members(self, members):
+        """check the members the last php command takes out of IFGROUP1"""
+        command = self.phpshell.call_args[0][0]
+        if members is None:
+            self.assertNotIn("-group", command)
+        else:
+            self.assertIn('explode(" ", "{0}")'.format(members), command)
+            self.assertIn('" -group " . escapeshellarg("IFGROUP1")', command)
+
+    def test_interface_group_update_removes_members(self):
+        """test taking an interface out of the group on the system too"""
+        self.load_fixtures()
+        with set_module_args(dict(name="IFGROUP1", members=["opt1", "opt2"], _ansible_check_mode=True)):
+            self.changed(True)
+        self.phpshell.assert_not_called()
+
+        with set_module_args(dict(name="IFGROUP1", members=["opt1", "opt2"])):
+            self.changed(True)
+            self.assert_removed_members("opt3")
+            self.assertIn("interface_group_setup($ifgroupentry);", self.phpshell.call_args[0][0])
+            self.changed(False)
+        self.phpshell.assert_called_once()
+
+    def test_interface_group_update_only_adds_members(self):
+        """test that nothing is taken out when no member is removed"""
+        self.load_fixtures()
+        with set_module_args(dict(name="IFGROUP1", members=["opt1", "opt3", "opt2"])):
+            self.changed(True)
+        self.assert_removed_members(None)
+
+    def test_interface_group_delete_removes_members(self):
+        """test taking all the interfaces out of a deleted group"""
+        self.load_fixtures()
+        with set_module_args(dict(name="IFGROUP1", state="absent")):
+            self.changed(True)
+            self.assert_removed_members("opt1 opt3")
+            self.changed(False)
+        self.phpshell.assert_called_once()
