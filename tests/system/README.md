@@ -32,6 +32,13 @@ gateway, the address on the live adapter, and the gateway in pfSense's native
 gateway inventory. It also verifies check mode, an unchanged repeat apply,
 a gateway address update, and cleanup.
 
+Before the gateway address changes, the static route scenario installs
+`203.0.113.128/27` through that gateway and checks the exact prefix and next
+hop in `netstat -rnW -f inet`. A check-mode disable must leave the route live.
+Disabling it must keep the saved route marked disabled while removing the
+prefix from the kernel. The scenario then repeats the disable and deletes
+the saved route.
+
 The VLAN scenario checks the saved VLAN entry and the live FreeBSD interface,
 including its parent, tag, and priority. It verifies creation, a priority
 update, deletion, idempotence, and check mode for both creation and deletion.
@@ -151,7 +158,8 @@ a prepared image rather than attempting an unattended account-based installation
    seed CD this helper cannot authorize a CI key; prepare via console as needed.
 4. Ensure PF is enabled and leave `vtnet2` unassigned if it is present. Keep the
    names `ci_urltable`, `CI URL table test`, `CI NAT port forward test`, `CI_UPLINK`,
-   and `CI_UPLINK_GW` available. Leave loopback port 18080 and the fixture's redirect
+   `CI_UPLINK_GW`, and `CI static route` available. Reserve `203.0.113.128/27`
+   for the static route. Leave loopback port 18080 and the fixture's redirect
    target `192.168.100.80` unused. Reserve loopback UDP port 21194 and tunnel
    subnet `10.84.0.0/24` for OpenVPN and loopback TCP port 15353 for the RFC 2136
    DNS fixture. The RFC 2136 scenario uses pfSense's bundled `nsupdate`.
@@ -291,6 +299,7 @@ cleanup. The files are organized by responsibility:
 | `modules/nat_port_forward/` | NAT match and translated ports, associated filter rule, idempotence, check mode, and deletion |
 | `modules/nat_1to1/` | Subnet translation in saved configuration and live PF, interface and destination changes, disabling, exclusion, check mode, and deletion |
 | `modules/openvpn/` | OpenVPN TLS connections and live tunnel addresses assigned by client-specific overrides |
+| `modules/route/` | Static route installation, check mode, live removal on disable, idempotence, and deletion using the interface suite's gateway |
 | `modules/rule/` | Rule apply/verification, idempotence, action changes, and deletion |
 | `modules/virtual_ip/` | Saved VIP entries, interface addresses, CARP VHIDs, Proxy ARP registrations, and deletion |
 | `scenarios/persistence.yml` | Reboot and verify without reapplying configuration |

@@ -190,6 +190,21 @@ def nat_converged(state, ports=None):
     return len(redirects) == len(filters) == 1 and re.search(redirect, redirects[0]) is not None and re.search(rule, filters[0]) is not None
 
 
+def observe_route(description, network):
+    """Read the saved route and all next hops for the exact IPv4 prefix."""
+    config = Path("/cf/conf/config.xml").read_bytes()
+    root = ET.fromstring(config)
+    table = subprocess.run(["/usr/bin/netstat", "-rnW", "-f", "inet"], capture_output=True, text=True, check=True)
+    rows = [line.split() for line in table.stdout.splitlines()]
+    if not any(row[:2] == ["Destination", "Gateway"] for row in rows):
+        raise ValueError("Missing IPv4 routing table header")
+    return {
+        "config_sha256": hashlib.sha256(config).hexdigest(),
+        "routes": [{child.tag: child.text for child in route} for route in root.findall("staticroutes/route") if route.findtext("descr") == description],
+        "next_hops": [row[1] for row in rows if row and row[0] == network],
+    }
+
+
 def observe_interface(description, port, gateway_name):
     """Read the saved assignment, native gateway inventory, and live IPv4 addresses."""
     config = Path("/cf/conf/config.xml").read_bytes()
@@ -276,6 +291,7 @@ if __name__ == "__main__":
     parser.add_argument("--expect-action", choices=("pass", "block", "absent"))
     parser.add_argument("--expect-entry")
     parser.add_argument("--interface-gateway", nargs=3, metavar=("DESCRIPTION", "PORT", "GATEWAY"))
+    parser.add_argument("--route", nargs=2, metavar=("DESCRIPTION", "NETWORK"))
     parser.add_argument("--nat-rule")
     parser.add_argument("--nat-target")
     parser.add_argument("--binat-rule", nargs=2, metavar=("DESCRIPTION", "SOURCE"))
@@ -287,6 +303,9 @@ if __name__ == "__main__":
     nat_expectation.add_argument("--expect-nat-ports", nargs=3, metavar=("SOURCE", "DESTINATION", "TARGET"))
     nat_expectation.add_argument("--expect-nat-absent", action="store_true")
     arguments = parser.parse_args()
+    if arguments.route is not None:
+        print(json.dumps(observe_route(*arguments.route)))
+        sys.exit(0)
     if arguments.vlan is not None:
         print(json.dumps(observe_vlan(*arguments.vlan)))
         sys.exit(0)

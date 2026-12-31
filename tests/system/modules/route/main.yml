@@ -1,0 +1,42 @@
+---
+- name: Exercise static route disabling
+  vars:
+    system_apply_tasks: "{{ playbook_dir }}/modules/route/apply.yml"
+    system_verify_tasks: "{{ playbook_dir }}/modules/route/verify.yml"
+    route_args:
+      descr: CI static route
+      # Use a nonzero last octet so netstat prints the full prefix.
+      network: 203.0.113.128/27
+      gateway: "{{ interface_args.ipv4_gateway }}"
+    disabled_route_args: "{{ route_args | combine({'disabled': true}) }}"
+  block:
+    - name: Apply and verify static route cases
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/common/change_apply_verify.yml"
+      loop_control:
+        loop_var: system_case
+        label: "{{ system_case.name }}"
+      loop:
+        - name: Install the static route through the test gateway
+          args: "{{ route_args }}"
+          changed: true
+          expected: enabled
+        - name: Preview disabling without removing the running route
+          args: "{{ disabled_route_args }}"
+          changed: true
+          check_mode: true
+          expected: enabled
+        - name: Disable the route and remove it from the kernel
+          args: "{{ disabled_route_args }}"
+          changed: true
+          expected: disabled
+        - name: Repeat the disabled configuration
+          args: "{{ disabled_route_args }}"
+          changed: false
+          unchanged_config: true
+          expected: disabled
+        - name: Delete the disabled route
+          args:
+            descr: "{{ route_args.descr }}"
+            state: absent
+          changed: true
+          expected: absent
