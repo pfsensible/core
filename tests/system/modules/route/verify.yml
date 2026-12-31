@@ -1,0 +1,33 @@
+---
+- name: Read the saved static route and the live IPv4 routing table
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_python_interpreter }}"
+      - /tmp/pfsensible-system/observe.py
+      - --route
+      - "{{ route_args.descr }}"
+      - "{{ route_args.network }}"
+  register: route_observed
+  changed_when: false
+
+- name: Decode the observed route state
+  ansible.builtin.set_fact:
+    appliance: "{{ route_observed.stdout | from_json }}"
+
+- name: Record the saved and live route state
+  ansible.builtin.debug:
+    var: appliance
+
+- name: Verify only the enabled route is installed in the kernel
+  ansible.builtin.assert:
+    that:
+      - appliance.next_hops == ([interface_args.ipv4_gateway_address] if system_case.expected == 'enabled' else [])
+      - appliance.routes | length == (0 if system_case.expected == 'absent' else 1)
+
+- name: Verify the saved destination, gateway and disabled marker
+  ansible.builtin.assert:
+    that:
+      - appliance.routes[0].network == route_args.network
+      - appliance.routes[0].gateway == route_args.gateway
+      - "('disabled' in appliance.routes[0]) == (system_case.expected == 'disabled')"
+  when: system_case.expected != 'absent'

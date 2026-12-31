@@ -32,7 +32,15 @@
           args: "{{ interface_args }}"
           changed: false
           unchanged_config: true
-        - name: Change the gateway address on the same interface
+
+    - name: Test static routes through the configured uplink
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/modules/route/main.yml"
+
+    - name: Apply and verify the gateway address update
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/common/change_apply_verify.yml"
+      vars:
+        system_case:
+          name: Change the gateway address on the same interface
           args: "{{ interface_args | combine({'ipv4_gateway_address': '198.51.100.254'}) }}"
           changed: true
 
