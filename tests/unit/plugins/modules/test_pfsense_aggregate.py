@@ -485,6 +485,52 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
         trackers = [self.assert_find_rule(name, "lan").findtext("tracker") for name in names]
         self.assertEqual(trackers, ["1600000000", "1600000001", "1600000002"])
 
+    @patch("ansible_collections.pfsensible.core.plugins.module_utils.rule.time.time", return_value=1600000000)
+    def test_aggregate_rules_tracker_gap(self, _mock_time):
+        """An automatic allocation can reuse an ID freed behind the search position."""
+        rule = dict(source="any", destination="any", interface="lan")
+        args = dict(
+            aggregated_rules=[
+                dict(rule, name="first"),
+                dict(rule, name="second"),
+                dict(rule, name="third"),
+                dict(name="second", interface="lan", state="absent"),
+                dict(rule, name="replacement"),
+            ]
+        )
+        with set_module_args(args):
+            self.execute_module(changed=True)
+        self.assertEqual(self.assert_find_rule("third", "lan").findtext("tracker"), "1600000002")
+        self.assertEqual(self.assert_find_rule("replacement", "lan").findtext("tracker"), "1600000001")
+
+    @patch("ansible_collections.pfsensible.core.plugins.module_utils.rule.time.time", return_value=1600000000)
+    def test_aggregate_rules_padded_tracker(self, _mock_time):
+        """Preserve an explicit leading zero and skip its numeric value on collision."""
+        rule = dict(source="any", destination="any", interface="lan")
+        args = dict(
+            aggregated_rules=[
+                dict(rule, name="first"),
+                dict(rule, name="padded", tracker="01600000001"),
+                dict(rule, name="third"),
+            ]
+        )
+        with set_module_args(args):
+            self.execute_module(changed=True)
+        self.assertEqual(self.assert_find_rule("padded", "lan").findtext("tracker"), "01600000001")
+        self.assertEqual(self.assert_find_rule("third", "lan").findtext("tracker"), "1600000002")
+
+    def test_aggregate_rules_shared_tracker(self):
+        """Deleting one of several existing owners must leave the tracker in use."""
+        args = dict(
+            aggregated_rules=[
+                dict(name="first", source="any", destination="any", interface="lan", tracker="1600000000"),
+                dict(name="any2any_http", interface="lan", state="absent"),
+                dict(name="second", source="any", destination="any", interface="lan", tracker="1545574416"),
+            ]
+        )
+        with set_module_args(args):
+            self.execute_module(failed=True, msg="tracker 1545574416 is not unique")
+
     def test_aggregate_rules_duplicate_tracker(self):
         """test two new rules with the same tracker"""
         args = dict(
