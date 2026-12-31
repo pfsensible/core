@@ -28,6 +28,53 @@
         lifetime: 1
       diff: false
 
+    - name: Install the OpenVPN runtime observer
+      ansible.builtin.copy:
+        src: files/observe_openvpn.py
+        dest: /tmp/pfsensible-system/observe_openvpn.py
+        mode: '0600'
+
+    # Start with a fresh entry so a TLS server cannot supply missing certificate fields.
+    - name: Exercise a user-authenticated OpenVPN server
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/common/change_apply_verify.yml"
+      vars:
+        system_apply_tasks: "{{ playbook_dir }}/modules/openvpn/apply_server.yml"
+        system_verify_tasks: "{{ playbook_dir }}/modules/openvpn/verify_user_server.yml"
+        user_server_args:
+          name: "{{ openvpn_server_name }}"
+          mode: server_user
+          authmode: [Local Database]
+          interface: lo0
+          local_port: "{{ openvpn_server_port }}"
+          ca: "{{ openvpn_ca_name }}"
+          cert: ci-openvpn-server
+          dh_length: 2048
+          ecdh_curve: prime256v1
+          tunnel_network: 10.84.0.0/24
+          topology: subnet
+      loop_control:
+        loop_var: system_case
+        label: "{{ system_case.name }}"
+      loop:
+        - name: Preview user-authenticated server creation
+          args: "{{ user_server_args }}"
+          changed: true
+          check_mode: true
+          expect_absent: true
+        - name: Create the user-authenticated server
+          args: "{{ user_server_args }}"
+          changed: true
+        - name: Repeat user-authenticated server creation
+          args: "{{ user_server_args }}"
+          changed: false
+          unchanged_config: true
+        - name: Delete the user-authenticated server
+          args:
+            name: "{{ openvpn_server_name }}"
+            state: absent
+          changed: true
+          expect_absent: true
+
     - name: Generate a client certificate for each override
       pfsensible.core.pfsense_cert:
         name: "{{ item.cn }}"
@@ -57,12 +104,6 @@
           - "{{ openvpn_server_name }}"
         tunnel_network: "{{ item.address }}/24"
       loop: "{{ openvpn_overrides }}"
-
-    - name: Install the OpenVPN runtime observer
-      ansible.builtin.copy:
-        src: files/observe_openvpn.py
-        dest: /tmp/pfsensible-system/observe_openvpn.py
-        mode: '0600'
 
     - name: Connect with each identity and verify its override
       ansible.builtin.include_tasks: connect.yml

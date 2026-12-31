@@ -12,6 +12,7 @@ import re
 import socket
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 
 def management_status(instance, command):
@@ -51,22 +52,55 @@ def daemon_pid(instance):
         return None
 
 
+def observe_user_server(args, server_instance):
+    """Resolve the fixture references independently of the module result."""
+    config = Path("/cf/conf/config.xml").read_bytes()
+    root = ET.fromstring(config)
+    ca, cert = args.user_server
+    server = root.find("openvpn/openvpn-server[vpnid='{0}']".format(args.server_id))
+    fields = ("description", "mode", "authmode", "caref", "certref", "dh_length", "ecdh_curve")
+    status = management_status(server_instance, "status 3")
+    addresses = interface_addresses("ovpns{0}".format(args.server_id))
+    pid = daemon_pid(server_instance)
+    print(
+        json.dumps(
+            {
+                "config_sha256": sha256(config).hexdigest(),
+                "ca_ref": root.findtext("ca[descr='{0}']/refid".format(ca)),
+                "cert_ref": root.findtext("cert[descr='{0}']/refid".format(cert)),
+                "server": {field: server.findtext(field) for field in fields} if server is not None else None,
+                "pid": pid,
+                "status": status,
+                "addresses": addresses,
+            }
+        )
+    )
+    responding = any(line.startswith("TITLE\t") for line in status)
+    if server is None:
+        return 0 if not (pid or responding or args.server_address in addresses) else 1
+    return 0 if pid and responding and args.server_address in addresses else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("server_id", type=int)
-    parser.add_argument("client_id", type=int)
-    parser.add_argument("common_name")
     parser.add_argument("server_address")
-    parser.add_argument("client_address")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--user-server", nargs=2, metavar=("CA", "CERT"))
+    mode.add_argument("--client", nargs=3, metavar=("ID", "CN", "ADDRESS"))
     args = parser.parse_args()
 
     server_instance = "server{0}".format(args.server_id)
-    client_instance = "client{0}".format(args.client_id)
+    if args.user_server:
+        return observe_user_server(args, server_instance)
+
+    client_id, common_name, client_address = args.client
+    client_instance = "client{0}".format(int(client_id))
     server = management_status(server_instance, "status 3")
     client = management_status(client_instance, "state 1")
     pids = {"server": daemon_pid(server_instance), "client": daemon_pid(client_instance)}
     server_addresses = interface_addresses("ovpns{0}".format(args.server_id))
-    client_addresses = interface_addresses("ovpnc{0}".format(args.client_id))
+    client_addresses = interface_addresses("ovpnc{0}".format(int(client_id)))
     # The server reports the certificate common name and virtual IPv4 address.
     sessions = [line.split("\t") for line in server if line.startswith("CLIENT_LIST\t")]
     states = [line.split(",") for line in client]
@@ -83,11 +117,9 @@ def main():
             indent=2,
         )
     )
-    server_has_session = any(row[1] == args.common_name and row[3] == args.client_address for row in sessions)
-    client_connected = any(row[1:4] == ["CONNECTED", "SUCCESS", args.client_address] for row in states)
-    ready = (
-        server_has_session and client_connected and all(pids.values()) and args.server_address in server_addresses and args.client_address in client_addresses
-    )
+    server_has_session = any(row[1] == common_name and row[3] == client_address for row in sessions)
+    client_connected = any(row[1:4] == ["CONNECTED", "SUCCESS", client_address] for row in states)
+    ready = server_has_session and client_connected and all(pids.values()) and args.server_address in server_addresses and client_address in client_addresses
     return 0 if ready else 1
 
 

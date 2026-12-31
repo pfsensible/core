@@ -1,0 +1,37 @@
+---
+- name: Wait for the OpenVPN daemon and tunnel address to match the saved server
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_python_interpreter }}"
+      - /tmp/pfsensible-system/observe_openvpn.py
+      - "{{ system_change_result.vpnid | string }}"
+      - "{{ openvpn_server_address }}"
+      - --user-server
+      - "{{ user_server_args.ca }}"
+      - "{{ user_server_args.cert }}"
+  register: openvpn_observed
+  changed_when: false
+  until: openvpn_observed.rc != 1 or (openvpn_observed.stdout | trim | length == 0)
+  retries: 60
+  delay: 1
+
+- name: Decode the saved and live OpenVPN server state
+  ansible.builtin.set_fact:
+    appliance: "{{ openvpn_observed.stdout | from_json }}"
+
+- name: Verify no server was saved
+  ansible.builtin.assert:
+    that: appliance.server is none
+  when: system_case.expect_absent | default(false)
+
+- name: Verify user authentication, certificate references and key exchange settings
+  ansible.builtin.assert:
+    that:
+      - appliance.server.description == user_server_args.name
+      - appliance.server.mode == 'server_user'
+      - appliance.server.authmode == 'Local Database'
+      - appliance.ca_ref and appliance.server.caref == appliance.ca_ref
+      - appliance.cert_ref and appliance.server.certref == appliance.cert_ref
+      - appliance.server.dh_length == user_server_args.dh_length | string
+      - appliance.server.ecdh_curve == user_server_args.ecdh_curve
+  when: not (system_case.expect_absent | default(false))

@@ -47,7 +47,12 @@ the saved CARP entry, and verifies check mode, idempotence, and joint deletion.
 It also checks that a LAN-scoped purge removes the CARP VIP and its aliases
 while preserving a saved and active loopback alias.
 
-The OpenVPN scenario connects an appliance client to a certificate-authenticated
+The OpenVPN scenario creates a user-authenticated server on loopback and checks
+its saved CA and certificate references, DH length, and ECDH curve. It waits for
+the management socket to answer and the tunnel address to appear, then checks
+idempotence and deletion. It also previews creation in check mode.
+
+The scenario then connects an appliance client to a certificate-authenticated
 server on loopback. It connects with two certificate identities in turn and
 checks that both daemons report each session with the address assigned by its
 client-specific override. It also checks the addresses on both live tunnel

@@ -5,9 +5,10 @@
       - "{{ ansible_python_interpreter }}"
       - /tmp/pfsensible-system/observe_openvpn.py
       - "{{ openvpn_server.vpnid | string }}"
+      - "{{ openvpn_server_address }}"
+      - --client
       - "{{ openvpn_client.vpnid | string }}"
       - "{{ openvpn_override.cn }}"
-      - "{{ openvpn_server_address }}"
       - "{{ openvpn_override.address }}"
   register: openvpn_observed
   changed_when: false
