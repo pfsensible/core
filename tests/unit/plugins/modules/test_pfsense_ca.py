@@ -123,6 +123,19 @@ class TestPFSenseCAModule(TestPFSenseModule):
         obj = dict(name="ca1", certificate=CERTIFICATE)
         self.do_module_test(obj, command="create ca 'ca1'")
 
+    def test_ca_import_and_crl_apply_failures(self):
+        for stage in (1, 2):
+            with self.subTest(stage=stage):
+                self.load_fixtures()
+                self.phpshell.reset_mock()
+                self.phpshell.side_effect = [(0, "", "")] * (stage - 1) + [(12, "private output", "apply failed")]
+                with set_module_args(dict(name="ca1", certificate=CERTIFICATE, crl=CRL1)):
+                    result = self.failed()
+                self.assertEqual(self.phpshell.call_count, stage)
+                self.assertEqual(result["rc"], 12)
+                self.assertTrue(result["changed"])
+                self.assertNotIn("private output", repr(result))
+
     def test_ca_add_crl(self):
         """test adding a CRL"""
         obj = dict(name="ca1", certificate=CERTIFICATE, crl=CRL1)

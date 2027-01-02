@@ -428,8 +428,19 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
             result = self.execute_module(changed=True)
         self.assertEqual(result["diff"]["before"]["tls"], REDACTED)
 
+    def test_key_generation_failed_without_stderr(self):
+        self.load_fixtures()
+        self.run_command.return_value = (5, "incomplete key", "")
+        with set_module_args(dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, tls="generate")):
+            result = self.failed()
+        self.assertEqual(result["rc"], 5)
+        self.assertNotIn("incomplete key", repr(result))
+        self.assertFalse(self.load_xml_result())
+        self.phpshell.assert_not_called()
+
     def test_openvpn_server_generated_key_returned(self):
-        """a generated key is returned, and hidden in the diff"""
+        """a generated key is returned, and hidden in the diff, even with a warning"""
+        self.run_command.return_value = (0, base64.b64decode(TLSKEY).decode(), "deprecation warning")
         obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, tls="generate")
         with set_module_args(obj):
             result = self.execute_module(changed=True)

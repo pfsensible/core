@@ -192,7 +192,8 @@ echo json_encode(get_possible_listen_ips(true));
 
 # What the Save button of the page does
 SNMP_PHP_COMMAND = """require_once("services.inc");
-services_snmpd_configure();
+$retval = services_snmpd_configure();
+if ($retval != 0) exit(1);
 """
 
 REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"

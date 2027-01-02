@@ -1166,7 +1166,7 @@ class PFSenseSetupModule(PFSenseModuleConfigBase):
         """make the target pfsense reload: what the page of each changed setting runs on save"""
         changed = self._changed_params()
         for cmd in self.route_cmds:
-            self.module.run_command(cmd)
+            self.pfsense.delete_route(cmd)
 
         header = """
 require_once("auth.inc");
@@ -1219,8 +1219,8 @@ $retval |= system_ntp_configure();
             cmd += "console_configure();\n"
         # Admin Access restarts the DNS server for the DNS rebinding check. The General Setup steps above restart it already.
         if "nodnsrebindcheck" in changed and not general_setup:
-            cmd += "if (config_path_enabled('dnsmasq')) {\n    services_dnsmasq_configure();\n} elseif (config_path_enabled('unbound')) {\n"
-            cmd += "    services_unbound_configure();\n}\n"
+            cmd += "if (config_path_enabled('dnsmasq')) {\n    $retval |= services_dnsmasq_configure();\n} elseif (config_path_enabled('unbound')) {\n"
+            cmd += "    $retval |= services_unbound_configure();\n}\n"
 
         # What System > Advanced > Notifications and Miscellaneous do when these change. The state policy and the
         # gateway state killing need only the filter reload above.
@@ -1261,8 +1261,9 @@ $retval |= system_ntp_configure();
 
         # Nothing to apply, as for a session timeout: the web GUI reads it on each request
         if cmd == header:
-            return ("", "", "")
+            return (0, "", "")
 
+        cmd += "if ($retval != 0) exit(1);\n"
         self.result["cmd"] = cmd
         return self.pfsense.phpshell(cmd)
 

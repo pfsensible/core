@@ -453,7 +453,8 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
     def _update(self):
         """make the target pfsense reload"""
         return self.pfsense.phpshell("""require_once("filter.inc");
-if (filter_configure() == 0) { clear_subsystem_dirty('natconf'); clear_subsystem_dirty('filter'); }""")
+if (filter_configure() != 0) exit(1);
+clear_subsystem_dirty('natconf'); clear_subsystem_dirty('filter');""")
 
     ##############################
     # Logging

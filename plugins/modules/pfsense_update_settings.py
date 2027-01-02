@@ -159,7 +159,7 @@ class PFSenseUpdateSettingsModule(PFSenseModuleConfigBase):
         """switch the package repository when the branch changed, as the page does"""
         if self.obj.get("pkg_repo_conf_path") != self.diff["before"].get("pkg_repo_conf_path"):
             return self.pfsense.phpshell(SWITCH_REPO_PHP_COMMAND)
-        return ("", "", "")
+        return (0, "", "")
 
     ##############################
     # Logging

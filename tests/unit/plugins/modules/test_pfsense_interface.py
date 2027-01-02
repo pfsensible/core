@@ -128,6 +128,36 @@ class TestPFSenseInterfaceModule(TestPFSenseModule):
     ##############
     # tests
     #
+    def test_pre_update_failure_stops_before_save(self):
+        self.load_fixtures()
+        self.phpshell.return_value = (7, "private pre-update output", "prepare failed")
+        with set_module_args(dict(descr="vt1", state="absent")):
+            result = self.failed()
+        self.assertFalse(result["changed"])
+        self.assertEqual(result["rc"], 7)
+        self.assertEqual(result["stderr"], "prepare failed")
+        self.assertNotIn("private pre-update output", repr(result))
+        self.assertFalse(self.load_xml_result())
+        self.phpshell.assert_called_once()
+
+    def test_apply_failure_after_save(self):
+        self.load_fixtures()
+        self.phpshell.side_effect = [(0, "prepare", "notice"), (42, "private apply output", "")]
+        with set_module_args(dict(descr="VOICE", interface="vmx0.100")):
+            result = self.failed()
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["rc"], 42)
+        self.assertNotIn("private apply output", repr(result))
+        self.assertTrue(self.load_xml_result())
+        self.assertIsNotNone(self.get_target_elt(dict(descr="VOICE")))
+
+    def test_warnings_preserve_both_hooks_output(self):
+        self.phpshell.side_effect = [(0, "prepare", "notice"), (0, "apply", "warning")]
+        with set_module_args(dict(descr="VOICE", interface="vmx0.100")):
+            result = self.execute_module(changed=True)
+        self.assertEqual(result["stdout"], "prepareapply")
+        self.assertEqual(result["stderr"], "noticewarning")
+
     def test_interface_create_no_address(self):
         """test creation of a new interface with no address"""
         interface = dict(descr="VOICE", interface="vmx0.100")

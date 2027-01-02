@@ -65,6 +65,21 @@ class TestPFSenseIpsecAggregateModule(TestPFSenseModule):
     # as we rely on sub modules for modifying the xml
     # we dont perform checks on the xml modifications
     # we just test the output
+    def test_apply_failure(self):
+        args = dict(aggregated_ipsecs=[dict(descr="test_tunnel2", state="absent")])
+        self.phpshell.return_value = (9, "private output", "reload failed")
+        with set_module_args(dict(args, apply=False)):
+            self.execute_module(changed=True)
+        self.phpshell.assert_not_called()
+        self.load_fixtures()
+        with set_module_args(args):
+            result = self.failed()
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["rc"], 9)
+        self.assertEqual(result["stderr"], "reload failed")
+        self.assertNotIn("private output", repr(result))
+        self.assertIn("$ipsec_dynamic_hosts < 0", self.phpshell.call_args[0][0])
+
     def test_create_without_dpd_or_reauth(self):
         tunnel = dict(descr="t1", interface="wan", remote_gateway="1.3.3.1", iketype="ikev2", authentication_method="pre_shared_key", preshared_key="azerty123")
         with set_module_args(dict(aggregated_ipsecs=[dict(tunnel, enable_dpd=False, dpd_delay=15, dpd_maxfail=3, disable_reauth=True)])):

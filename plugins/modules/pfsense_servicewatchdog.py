@@ -110,6 +110,9 @@ servicewatchdog_cron_job();
 class PFSenseServicewatchdogAddModule(PFSenseModuleBase):
     """Manage pfSense Service Watchdog entries."""
 
+    apply_error = "Failed to update the Service Watchdog cron job"
+    include_apply_stdout = True
+
     @staticmethod
     def get_argument_spec():
         return SERVICEWATCHDOG_ARGUMENT_SPEC
@@ -181,10 +184,7 @@ class PFSenseServicewatchdogAddModule(PFSenseModuleBase):
         super()._add()
 
     def _update(self):
-        rc, stdout, stderr = self.pfsense.phpshell(self.update_php, debug=False)
-        if rc:
-            self.module.fail_json(msg="Failed to update the Service Watchdog cron job", changed=True, rc=rc, stdout=stdout, stderr=stderr)
-        return rc, stdout, stderr
+        return self.pfsense.phpshell(self.update_php, debug=False)
 
 
 def main():

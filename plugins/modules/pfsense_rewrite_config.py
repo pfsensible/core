@@ -62,13 +62,16 @@ class PFSenseRewriteConfigModule(PFSenseModuleBase):
         self.result["stdout"] = ""
         self.result["stderr"] = ""
         if self.result["changed"] and not self.module.check_mode:
-            (dummy, self.result["stdout"], self.result["stderr"]) = self._update()
+            self.result["stdout"], self.result["stderr"] = self.pfsense.check_apply_result(
+                self._update(), "pfSense could not rewrite the configuration", changed=False
+            )
 
         self.module.exit_json(**self.result)
 
     def _update(self):
         """make the target pfsense rewrite the config.xml file"""
-        cmd = """write_config('pfsense_rewrite_config');"""
+        cmd = """$result = write_config('pfsense_rewrite_config');
+if ($result === false || $result === -1) exit(1);"""
         return self.pfsense.phpshell(cmd)
 
 

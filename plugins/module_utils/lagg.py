@@ -90,6 +90,9 @@ if (isset($change["remove"])) {
 class PFSenseLaggModule(PFSenseModuleBase):
     """module managing pfSense LAGG interfaces"""
 
+    apply_error = "LAGG configuration was saved, but pfSense could not apply it"
+    include_apply_stdout = True
+
     @staticmethod
     def get_argument_spec():
         """return argument spec"""
@@ -265,10 +268,7 @@ class PFSenseLaggModule(PFSenseModuleBase):
         if self.lagg_change is None:
             # Nothing that pfSense applies changed.
             return 0, "", ""
-        rc, stdout, stderr = self.pfsense.phpshell(self.get_update_cmds(), debug=False)
-        if rc != 0:
-            self.module.fail_json(msg="LAGG configuration was saved, but pfSense could not apply it", changed=True, rc=rc, stdout=stdout, stderr=stderr)
-        return rc, stdout, stderr
+        return self.pfsense.phpshell(self.get_update_cmds(), debug=False)
 
     ##############################
     # Logging

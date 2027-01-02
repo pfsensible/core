@@ -335,7 +335,7 @@ class PFSenseCAModule(PFSenseModuleBase):
                 12: "The submitted private key does not match the submitted certificate data.",
                 13: "The submitted certificate does not appear to be a Certificate Authority.",
             }.get(rc, "Unable to validate CA import data with pfSense.")
-            self.module.fail_json(msg=message)
+            self.module.fail_json(msg=message, rc=rc)
 
     def _params_to_obj(self):
         """return a dict from module params"""
@@ -467,28 +467,29 @@ class PFSenseCAModule(PFSenseModuleBase):
         self.diff["before"], self.diff["after"] = before, after
 
     def _update(self):
-        (dummy, stdout, stderr) = ("", "", "")
+        rc, stdout, stderr = 0, "", ""
         if self.params["state"] == "present":
             if self.params["method"] == "existing":
                 # ca_import will base64 encode the cert + key and will fix 'caref' for CAs that reference each other
                 # $ca needs to be an existing reference (particularly 'refid' must be set) before calling ca_import
-                (dummy, stdout, stderr) = self.pfsense.phpshell(
+                rc, stdout, stderr = self.pfsense.phpshell(
                     """
                     require_once("certs.inc");
                     $caent =& lookup_ca('{refid}');
                     $ca =& $caent['item'];
-                    ca_import($ca, base64_decode($ca['crt']), base64_decode($ca['prv'] ?? ''), $ca['serial'] ?? '');
+                    if (ca_import($ca, base64_decode($ca['crt']), base64_decode($ca['prv'] ?? ''), $ca['serial'] ?? '') === false) exit(1);
                     config_set_path("ca/{{$caent['idx']}}", $ca);
-                    write_config('Update CA reference');
+                    $written = write_config('Update CA reference');
+                    if ($written === false || $written === -1) exit(1);
                     ca_setup_trust_store();
                     cert_restart_services(ca_get_all_services('{refid}'));""".format(refid=self.target_elt.find("refid").text)
                 )
-                if self.refresh_crls:
-                    (dummy, crl_stdout, crl_stderr) = self.pfsense.phpshell("""
+                if rc == 0 and self.refresh_crls:
+                    rc, crl_stdout, crl_stderr = self.pfsense.phpshell("""
                         require_once("openvpn.inc");
                         openvpn_refresh_crls();
                         require_once("vpn.inc");
-                        ipsec_configure();""")
+                        if (ipsec_configure() < 0) exit(1);""")
                     stdout += crl_stdout
                     stderr += crl_stderr
 
@@ -506,7 +507,7 @@ class PFSenseCAModule(PFSenseModuleBase):
                 options = {param: self.params[param] for param in ("keylen", "lifetime", "digest_alg", "keytype", "ecname")}
                 options["dn"] = dn
                 encoded = base64.b64encode(json.dumps(options).encode("utf-8")).decode("ascii")
-                (dummy, stdout, stderr) = self.pfsense.phpshell(
+                rc, stdout, stderr = self.pfsense.phpshell(
                     """
                     $caent =& lookup_ca('{refid}');
                     $ca =& $caent['item'];
@@ -522,17 +523,19 @@ class PFSenseCAModule(PFSenseModuleBase):
                             }}
                         }}
                         print_r($input_errors);
+                        exit(1);
                     }}
                     $savemsg = sprintf(gettext("Created internal Certificate Authority %s"), $ca['descr']);
                     config_set_path("ca/{{$caent['idx']}}", $ca);
-                    write_config($savemsg);
+                    $written = write_config($savemsg);
+                    if ($written === false || $written === -1) exit(1);
                     ca_setup_trust_store();""".format(
                         refid=self.target_elt.find("refid").text,
                         encoded=encoded,
                     )
                 )
 
-        return (dummy, stdout, stderr)
+        return rc, stdout, stderr
 
     def _pre_remove_target_elt(self):
         self.diff["after"] = {}

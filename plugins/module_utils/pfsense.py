@@ -55,6 +55,7 @@ class PFSenseModule(object):
 
     def __init__(self, module, config="/cf/conf/config.xml", config_lock="/tmp/config.lock", config_cache="/tmp/config.cache"):
         self.module = module
+        self.config_written = False
         self.config = config
         self.config_lock = config_lock
         self.config_cache = config_cache
@@ -1401,7 +1402,9 @@ try {
 
     def find_active_gateways(self):
         """returns list of active gateways"""
-        (retcode, raw_output, error) = self.phpshell("playback gatewaystatus")
+        rc, raw_output, stderr = self.phpshell("playback gatewaystatus")
+        if rc != 0:
+            self.module.fail_json(msg="Unable to read gateway status", rc=rc, stderr=stderr)
 
         write = False
         output = []
@@ -1461,6 +1464,24 @@ try {
 
         return prefix + "{0:x}{1:05x}".format(int(time.time()), int(time.time() * 1000000) % 0x100000)
 
+    def delete_route(self, command):
+        """Remove an old route after saving, including when no matching route was installed."""
+        rc, stdout, stderr = self.module.run_command(command)
+        # FreeBSD route(8) reports ESRCH on stdout, including for a previously disabled route.
+        if rc == 1 and stdout.rstrip().endswith(": not in table"):
+            return
+        if rc != 0:
+            self.module.fail_json(msg="Configuration was saved, but route deletion failed", changed=True, rc=rc, stdout=stdout, stderr=stderr)
+
+    def check_apply_result(self, result, msg, *, changed=True, include_stdout=False):
+        """Check a configuration hook's exit status and return its output on success."""
+        rc, stdout, stderr = result
+        if rc != 0:
+            # pfSsh echoes the script and can print credentials from the saved configuration.
+            details = {"stdout": stdout} if include_stdout else {}
+            self.module.fail_json(msg=msg, changed=changed, rc=rc, stderr=stderr, **details)
+        return stdout, stderr
+
     def phpshell(self, command, debug=True):
         """Run a command in the php developer shell"""
         phpshell = "global $config;\n"
@@ -1475,16 +1496,18 @@ try {
         cmd = "<?php\n"
         cmd += command
         cmd += "\n?>\n"
-        (dummy, stdout, stderr) = self.module.run_command("/usr/local/bin/php", data=cmd)
+        rc, stdout, stderr = self.module.run_command("/usr/local/bin/php", data=cmd)
+        if rc != 0:
+            # The command and its JSON result may contain secrets.
+            self.module.fail_json(msg="pfSense PHP command failed", rc=rc, changed=self.config_written, stderr=stderr)
         # If /var/run/booting is in place, various requires will emit a "."
         (stdout, nsubs) = re.subn(r"^\.+", "", stdout)
         if nsubs > 0:
             self.module.warn("/var/run/booting appears to be present, confirm successful boot and remove if appropriate.")
-        # TODO: check stderr for errors
         try:
             result = json.loads(stdout)
         except json.JSONDecodeError as e:
-            self.module.fail_json(msg=f"{e}", cmd=cmd, stdout=stdout, stderr=stderr)
+            self.module.fail_json(msg=f"{e}", cmd=cmd, stdout=stdout, stderr=stderr, changed=self.config_written, rc=rc)
         return result
 
     def write_config(self, descr="Updated by ansible pfsense module"):
@@ -1532,6 +1555,7 @@ try {
                 self._sync_config_directory()
                 serialized = self._atomic_replace(self.config, serialized, metadata, stat.S_IMODE(metadata.st_mode), validate=self._validate_native_config)
                 committed = True
+                self.config_written = True
                 self._config_digest = hashlib.sha256(serialized).digest()
                 try:
                     try:
@@ -1607,8 +1631,8 @@ try {
             "require_once('vpn.inc');"
             "$ipsec_dynamic_hosts = ipsec_configure();"
             "ipsec_reload_package_hook();"
-            "$retval = 0;"
-            "$retval |= filter_configure();"
-            "if ($ipsec_dynamic_hosts >= 0 && is_subsystem_dirty('ipsec'))"
+            # ipsec_configure returns a count of dynamic hosts, not an exit status.
+            "if (filter_configure() != 0 || $ipsec_dynamic_hosts < 0) exit(1);"
+            "if (is_subsystem_dirty('ipsec'))"
             "    clear_subsystem_dirty('ipsec');"
         )

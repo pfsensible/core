@@ -144,7 +144,8 @@ install_cron_job("/usr/bin/nice -n20 /usr/local/bin/php /usr/local/sbin/execacb.
 if (file_exists("/usr/local/sbin/acbupload.php")) {
     install_cron_job("/usr/bin/nice -n20 /usr/local/bin/php /usr/local/sbin/acbupload.php", ($acb["enable"] ?? "") == "yes", "*");
 }
-write_config("AutoConfigBackup settings updated");
+$written = write_config("AutoConfigBackup settings updated");
+if ($written === false || $written === -1) exit(1);
 """
 
 REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"

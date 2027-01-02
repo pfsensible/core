@@ -51,6 +51,9 @@ def move_dict_key(obj, src, dst):
 class PFSenseModuleBase(object):
     """class providing base services for pfSense modules"""
 
+    apply_error = "Configuration was saved, but pfSense could not apply it"
+    include_apply_stdout = False
+
     ##############################
     # unit tests
     #
@@ -444,12 +447,14 @@ class PFSenseModuleBase(object):
         self.result["stderr"] = ""
         if self.result["changed"] and not self.module.check_mode:
             if self.apply:
-                (dummy, self.result["stdout"], self.result["stderr"]) = self._pre_update()
+                self.result["stdout"], self.result["stderr"] = self.pfsense.check_apply_result(
+                    self._pre_update(), "pfSense preparation failed before saving the configuration", changed=False
+                )
 
             self.pfsense.write_config(descr=self.change_descr)
 
             if self.apply:
-                (dummy, stdout, stderr) = self._update()
+                stdout, stderr = self.pfsense.check_apply_result(self._update(), self.apply_error, include_stdout=self.include_apply_stdout)
                 self.result["stdout"] += stdout
                 self.result["stderr"] += stderr
 
@@ -475,14 +480,14 @@ class PFSenseModuleBase(object):
     @staticmethod
     def _pre_update():
         """tasks to run before making config changes"""
-        return ("", "", "")
+        return (0, "", "")
 
     def _update(self):
         """make the target pfsense reload"""
         if self.update_php is not None:
             return self.pfsense.phpshell(self.update_php)
         else:
-            return ("", "", "")
+            return (0, "", "")
 
     def _run_post(self):
         """used to do some post-processing like adding results or decoding diff entries"""

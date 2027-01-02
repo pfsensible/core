@@ -8,7 +8,7 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
-from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_apply import apply_openvpn, cleanup_php
+from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_apply import OPENVPN_APPLY_ERROR, apply_openvpn, cleanup_php
 from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_netbios import (
     OPENVPN_NETBIOS_ARGUMENT_SPEC,
     OPENVPN_NETBIOS_FIELDS,
@@ -48,6 +48,8 @@ openvpn_resync_csc($csc);
 
 class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
     """module managing pfSense OpenVPN Client Specific Overrides"""
+
+    apply_error = OPENVPN_APPLY_ERROR
 
     @staticmethod
     def get_argument_spec():

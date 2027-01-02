@@ -1,0 +1,5 @@
+bugfixes:
+  - Report nonzero exit codes from pfSense configuration commands, including aggregate updates. Stop before writing the configuration if preparation fails and report changed=true if applying a saved configuration fails.
+  - Preserve the first failure when importing a certificate authority and refreshing its certificate revocation list.
+minor_changes:
+  - pfsense_phpshell - A command that exits successfully now succeeds even if it writes warnings to stderr. Use failed_when to treat stderr output as a failure.

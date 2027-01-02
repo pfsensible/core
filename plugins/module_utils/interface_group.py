@@ -172,7 +172,7 @@ class PFSenseInterfaceGroupModule(PFSenseModuleBase):
         if members:
             command += INTERFACE_GROUP_PHP_COMMAND.format(self.pfsense.dict_to_php(self.obj, "ifgroupentry"))
         if not command:
-            return ("", "", "")
+            return (0, "", "")
         return self.pfsense.phpshell(command)
 
     ##############################

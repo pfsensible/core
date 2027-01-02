@@ -457,7 +457,7 @@ class PFSenseModuleIpsecAggregate(object):
         if self.pfsense_ipsec.result["changed"] or self.pfsense_ipsec_proposal.result["changed"] or self.pfsense_ipsec_p2.result["changed"]:
             return self.pfsense.apply_ipsec_changes()
 
-        return ("", "", "")
+        return (0, "", "")
 
     @staticmethod
     def want_ipsec(ipsec_elt, ipsecs):
@@ -634,7 +634,7 @@ class PFSenseModuleIpsecAggregate(object):
         if changed and not self.module.check_mode:
             self.pfsense.write_config(descr="aggregated change")
             if self.module.params["apply"]:
-                (dummy, stdout, stderr) = self._update()
+                stdout, stderr = self.pfsense.check_apply_result(self._update(), "IPsec configuration was saved, but pfSense could not apply it")
 
         result = {}
         result["result_ipsecs"] = self.pfsense_ipsec.result["commands"]

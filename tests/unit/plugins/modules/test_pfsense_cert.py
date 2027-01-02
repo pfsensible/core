@@ -223,6 +223,7 @@ class TestPFSenseCertModule(TestPFSenseModule):
             with set_module_args(dict(name="cert1", method="import", certificate=WEB_CRT, key=key)):
                 result = self.execute_module(changed=True)
             self.assert_keys_hidden(result, NEW_KEY_BASE64)
+            self.assertIn("if ($imported === false) exit(1);", result["stdout"])
             self.assertIn("cert_import($cert, base64_decode($cert['crt']), base64_decode($cert['prv'] ?? ''));", result["stdout"])
 
         # An update with no key in the task imports the stored key again

@@ -146,6 +146,23 @@ class TestPFSenseRouteModule(TestPFSenseModule):
             self.changed(True)
         self.run_command.assert_not_called()
 
+    def test_route_delete_error_after_save(self):
+        self.load_fixtures()
+        self.run_command.return_value = (1, "delete net 10.3.0.0/16: entry in use", "")
+        with set_module_args(dict(descr="GW_WAN route", state="absent")):
+            result = self.failed()
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["rc"], 1)
+        self.assertIn("entry in use", result["stdout"])
+        self.phpshell.assert_not_called()
+
+    def test_route_delete_already_absent_from_kernel(self):
+        self.run_command.return_value = (1, "delete net 10.3.0.0/16: not in table\n", "")
+        with set_module_args(dict(descr="GW_WAN route", state="absent")):
+            self.execute_module(changed=True)
+        self.phpshell.assert_called_once()
+        self.assertIn("if ($retval != 0) exit(1);", self.phpshell.call_args[0][0])
+
     def test_route_delete(self):
         """test"""
         obj = dict(descr="GW_WAN route")

@@ -53,7 +53,8 @@ ALIAS_CREATE_DEFAULT = dict(
 ALIAS_PHP_COMMAND_SET = """
 require_once("filter.inc");
 alias_make_table();
-if (filter_configure() == 0) { clear_subsystem_dirty('aliases'); }
+if (filter_configure() != 0) exit(1);
+clear_subsystem_dirty('aliases');
 """
 
 
@@ -241,10 +242,11 @@ echo json_encode(array('failed_aliases' => $failed, 'updated_aliases' => $update
         code, stdout, unused_stderr = self.module.run_command(["/sbin/pfctl", "-s", "Tables"])
         if code != 0:
             self.module.fail_json(
-                msg="Unable to inspect PF tables after URL table download; filter reload was not attempted", failed_aliases=names, changed=True
+                msg="Unable to inspect PF tables after URL table download; filter reload was not attempted", failed_aliases=names, changed=True, rc=code
             )
         existing = set(line.strip() for line in stdout.splitlines())
         failed = []
+        first_rc = 0
         for name in names:
             # A new/unreferenced alias may not have a PF table yet. The normal
             # filter reload creates it. Port aliases use macros, not PF tables.
@@ -254,9 +256,13 @@ echo json_encode(array('failed_aliases' => $failed, 'updated_aliases' => $update
             code, unused_stdout, unused_stderr = self.module.run_command(["/sbin/pfctl", "-t", name, "-T", "replace", "-f", path])
             if code != 0:
                 failed.append(name)
+                first_rc = first_rc or code
         if failed:
             self.module.fail_json(
-                msg="URL table download succeeded, but PF table replacement failed; filter reload was not attempted", failed_aliases=failed, changed=True
+                msg="URL table download succeeded, but PF table replacement failed; filter reload was not attempted",
+                failed_aliases=failed,
+                changed=True,
+                rc=first_rc,
             )
 
     def _update(self):

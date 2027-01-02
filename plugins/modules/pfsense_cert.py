@@ -437,10 +437,12 @@ class PFSenseCertModule(PFSenseModuleBase):
                     require_once('certs.inc');
                     $certent = lookup_cert('{refid}');
                     $cert = $certent['item'];
-                    cert_import($cert, base64_decode($cert['crt']), base64_decode($cert['prv'] ?? ''));
+                    $imported = cert_import($cert, base64_decode($cert['crt']), base64_decode($cert['prv'] ?? ''));
+                    if ($imported === false) exit(1);
                     config_set_path("cert/{{$certent['idx']}}", $cert);
                     $savemsg = sprintf(gettext("Imported certificate %s"), $cert['descr']);
-                    write_config($savemsg);
+                    $written = write_config($savemsg);
+                    if ($written === false || $written === -1) exit(1);
                     cert_restart_services(cert_get_all_services('{refid}'));
                     """.format(refid=self.target_elt.find("refid").text)
                 )
@@ -497,10 +499,12 @@ class PFSenseCertModule(PFSenseModuleBase):
                             }}
                         }}
                         print_r($input_errors);
+                        exit(1);
                     }}
                     config_set_path("cert/${{certent['idx']}}", $cert);
                     $savemsg = sprintf(gettext("Created internal certificate %s"), $cert['descr']);
-                    write_config($savemsg);
+                    $written = write_config($savemsg);
+                    if ($written === false || $written === -1) exit(1);
                     cert_restart_services(cert_get_all_services('{refid}'));
                     """.format(
                         refid=self.target_elt.find("refid").text,
@@ -521,7 +525,7 @@ class PFSenseCertModule(PFSenseModuleBase):
                     )
                 )
         else:
-            return (None, "", "")
+            return (0, "", "")
 
     def _pre_remove_target_elt(self):
         self.diff["after"] = {}

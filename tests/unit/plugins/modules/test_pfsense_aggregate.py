@@ -140,6 +140,18 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
     # as we rely on sub modules for modifying the xml
     # we dont perform extensive checks on the xml modifications
     # we just test if elements are created or deleted, and the respective output
+    def test_alias_only_apply_failure(self):
+        self.phpshell.return_value = (13, "private output", "filter failed")
+        self.load_fixtures()
+        with set_module_args(dict(aggregated_aliases=[dict(name="one_host", type="host", address="10.9.8.7")])):
+            result = self.failed()
+        self.assert_find_alias("one_host")
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["rc"], 13)
+        self.assertEqual(result["stderr"], "filter failed")
+        self.assertNotIn("private output", repr(result))
+        self.assertIn("else { exit(1); }", self.phpshell.call_args[0][0])
+
     def test_aggregate_aliases(self):
         """test creation of a some aliases"""
         args = dict(

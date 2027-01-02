@@ -298,7 +298,6 @@ class PFSenseLogSettingsModule(PFSenseModuleBase):
         self.obj = dict()
         self.before = None
         self.before_elt = None
-        self.route_cmds = list()
         self.params_to_delete = list()
 
     ##############################
@@ -459,9 +458,6 @@ class PFSenseLogSettingsModule(PFSenseModuleBase):
 
     def _update(self):
         """make the target pfsense reload"""
-        for cmd in self.route_cmds:
-            self.module.run_command(cmd)
-
         cmd = """
 require_once("filter.inc");
 $retval = 0;
@@ -483,6 +479,7 @@ $retval |= system_syslogd_start();"""
         restart = self.params.get("nologipoptions") is not None and self.params["nologipoptions"] != ("nologipoptions" in self.before)
         cmd += "$retval |= filter_pflog_start({0});\n".format("true" if restart else "false")
 
+        cmd += "if ($retval != 0) exit(1);\n"
         return self.pfsense.phpshell(cmd)
 
     ##############################

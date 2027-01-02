@@ -18,7 +18,7 @@ version_added: 0.7.0
 author: Geno (@genofire)
 short_description: PHP Shell
 description:
-  - Run PHP code in the pfSense shell.
+  - Run PHP code in the pfSense shell. A nonzero exit status fails the task. Output on C(stderr) alone does not fail it.
   - Successful runs report C(changed=true) by default. The code can set C($ansible_changed = false;) when it changed nothing, or
     the task can set C(changed_when) to report changes according to the script's behavior.
   - For read-only scripts, set C(changed_when=false) on the task.
@@ -93,7 +93,7 @@ changed:
   returned: success
   type: bool
 failed:
-  description: rc is not 0 or stderr contains output (you still could overwrite with failed_when)
+  description: PHP exited with a nonzero status
   returned: failure
   type: bool
 """
@@ -148,8 +148,8 @@ class PFSensePHPShellModule(PFSenseModuleBase):
             }
         )
 
-        if int(rc) != 0 or len(stderr) > 0:
-            self.module.fail_json(msg="rc is not 0 or stderr contains output (you still could overwrite with failed_when)", **self.result)
+        if rc != 0:
+            self.module.fail_json(msg="PHP exited with a nonzero status", **self.result)
         else:
             self.module.exit_json(**self.result)
 

@@ -362,7 +362,8 @@ setup_gateways_monitor();
 /* Dynamic DNS on gw groups may have changed */
 send_event("service reload dyndnsall");
 
-if ($retval == 0) clear_subsystem_dirty('staticroutes');
+if ($retval != 0) exit(1);
+clear_subsystem_dirty('staticroutes');
 """
 
     def _update(self):
