@@ -115,7 +115,7 @@ options:
     type: str
     version_added: 0.5.2
   disable_reauth:
-    description: (IKEv2 only) Whether rekeying of an IKE_SA should also reauthenticate the peer. In IKEv1, reauthentication is always done.
+    description: For IKEv2, true sets C(reauth_time) to zero and rejects nonzero values. To re-enable, set false and supply a positive timer.
     default: false
     type: bool
   mobike:
@@ -148,7 +148,7 @@ options:
     choices: [ 'on', 'force' ]
     type: str
   enable_dpd:
-    description: Enable dead peer detection
+    description: Enable dead peer detection. When false, both DPD timers are removed even if supplied.
     default: True
     type: bool
   dpd_delay:

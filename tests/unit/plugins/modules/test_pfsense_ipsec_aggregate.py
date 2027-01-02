@@ -65,6 +65,17 @@ class TestPFSenseIpsecAggregateModule(TestPFSenseModule):
     # as we rely on sub modules for modifying the xml
     # we dont perform checks on the xml modifications
     # we just test the output
+    def test_create_without_dpd_or_reauth(self):
+        tunnel = dict(descr="t1", interface="wan", remote_gateway="1.3.3.1", iketype="ikev2", authentication_method="pre_shared_key", preshared_key="azerty123")
+        with set_module_args(dict(aggregated_ipsecs=[dict(tunnel, enable_dpd=False, dpd_delay=15, dpd_maxfail=3, disable_reauth=True)])):
+            self.execute_module(changed=True)
+            self.changed(False)
+        self.assert_find_ipsec("t1")
+        phase1 = self.xml_result.find("ipsec/phase1[descr='t1']")
+        self.assertEqual(phase1.findtext("reauth_time"), "0")
+        for field in ("disable_reauth", "reauth_enable", "dpd_delay", "dpd_maxfail"):
+            self.assertIsNone(phase1.find(field))
+
     @parameterized.expand([["2.5.2"]])
     def test_ipsec_aggregate_ipsecs(self, pfsense_version):
         """test creation of a some tunnels"""

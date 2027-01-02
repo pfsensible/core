@@ -1,0 +1,3 @@
+bugfixes:
+  - pfsense_ipsec and pfsense_ipsec_aggregate - Remove both dead peer detection timers when ``enable_dpd=false``.
+  - pfsense_ipsec and pfsense_ipsec_aggregate - Set ``reauth_time`` to zero for IKEv2 when ``disable_reauth=true`` and reject conflicting nonzero timers.

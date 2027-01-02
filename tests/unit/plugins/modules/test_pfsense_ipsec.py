@@ -90,10 +90,8 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
         if obj.get("closeaction"):
             self.assert_xml_elt_equal(target_elt, "closeaction", obj["closeaction"])
 
-        if obj.get("disable_reauth"):
-            self.assert_xml_elt_is_none_or_empty(target_elt, "reauth_enable")
-        else:
-            self.assert_not_find_xml_elt(target_elt, "reauth_enable")
+        self.assert_not_find_xml_elt(target_elt, "reauth_enable")
+        self.assert_not_find_xml_elt(target_elt, "disable_reauth")
 
         if obj.get("splitconn"):
             self.assert_xml_elt_is_none_or_empty(target_elt, "splitconn")
@@ -440,6 +438,64 @@ class TestPFSenseIpsecModule(TestPFSenseModule):
         self.assertNotIn("token-pin", repr(result))
         self.assertEqual(result["diff"]["before"]["pkcs11pin"], REDACTED)
         self.assertEqual(result["diff"]["after"]["pkcs11pin"], REDACTED)
+
+    def test_disable_and_restore_dpd(self):
+        ipsec = dict(
+            descr="test_tunnel", interface="lan_100", remote_gateway="1.2.4.8", iketype="ikev2", authentication_method="pre_shared_key", preshared_key="1234"
+        )
+        path = "ipsec/phase1[descr='test_tunnel']"
+        with set_module_args(dict(ipsec, enable_dpd=False, _ansible_check_mode=True)):
+            preview = self.execute_module(changed=True)
+            self.assertNotIn("dpd_delay", preview["diff"]["after"])
+            self.assertEqual(ET.parse(self.tmp_file).find(path).findtext("dpd_delay"), "10")
+            self.phpshell.assert_not_called()
+
+        with set_module_args(dict(ipsec, enable_dpd=False)):
+            result = self.changed(True)
+            self.assertEqual(result["commands"], ["update ipsec 'test_tunnel' set enable_dpd=False"])
+            self.changed(False)
+        phase1 = ET.parse(self.tmp_file).find(path)
+        for field in ("dpd_delay", "dpd_maxfail", "enable_dpd"):
+            self.assertIsNone(phase1.find(field))
+        with set_module_args(ipsec):
+            self.changed(True)
+            self.changed(False)
+        phase1 = ET.parse(self.tmp_file).find(path)
+        self.assertEqual(phase1.findtext("dpd_delay"), "10")
+        self.assertEqual(phase1.findtext("dpd_maxfail"), "5")
+
+    def test_disable_ikev2_reauth(self):
+        ipsec = dict(
+            descr="test_tunnel", interface="lan_100", remote_gateway="1.2.4.8", iketype="ikev2", authentication_method="pre_shared_key", preshared_key="1234"
+        )
+        self.load_fixtures()
+        path = "ipsec/phase1[descr='test_tunnel']"
+        tree = ET.parse(self.tmp_file)
+        phase1 = tree.find(path)
+        phase1.find("reauth_time").text = "300"
+        ET.SubElement(phase1, "disable_reauth").text = "yes"
+        ET.SubElement(phase1, "reauth_enable")
+        tree.write(self.tmp_file)
+        with set_module_args(dict(ipsec, disable_reauth=True)):
+            self.changed(True)
+            self.changed(False)
+        phase1 = ET.parse(self.tmp_file).find(path)
+        self.assertEqual(phase1.findtext("reauth_time"), "0")
+        self.assertIsNone(phase1.find("disable_reauth"))
+        self.assertIsNone(phase1.find("reauth_enable"))
+        with set_module_args(dict(ipsec, reauth_time=300)):
+            self.changed(True)
+        with set_module_args(ipsec):
+            self.changed(False)
+        self.assertEqual(ET.parse(self.tmp_file).find(path).findtext("reauth_time"), "300")
+
+    def test_conflicting_reauth_time(self):
+        ipsec = dict(
+            descr="test_tunnel", interface="lan_100", remote_gateway="1.2.4.8", iketype="ikev2", authentication_method="pre_shared_key", preshared_key="1234"
+        )
+        with set_module_args(dict(ipsec, disable_reauth=True, reauth_time=300)):
+            self.execute_module(failed=True, msg="disable_reauth cannot be used with a nonzero reauth_time.")
+        self.phpshell.assert_not_called()
 
     def test_ipsec_create_prfselect_enable(self):
         """test creation of a new ipsec tunnel with manual PRF selection"""
