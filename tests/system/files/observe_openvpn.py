@@ -81,16 +81,40 @@ def observe_user_server(args, server_instance):
     return 0 if pid and responding and args.server_address in addresses else 1
 
 
+def observe_override(common_name, server_instance):
+    """Read the saved override and the file OpenVPN uses on client connection."""
+    config = Path("/cf/conf/config.xml").read_bytes()
+    entries = [entry for entry in ET.fromstring(config).findall("openvpn/openvpn-csc") if entry.findtext("common_name") == common_name]
+    path = Path("/var/etc/openvpn") / server_instance / "csc" / common_name
+    try:
+        lines = path.read_text().splitlines()
+    except FileNotFoundError:
+        lines = None
+    print(
+        json.dumps(
+            {
+                "config_sha256": sha256(config).hexdigest(),
+                "overrides": [{"disable": entry.findtext("disable"), "server_list": entry.findtext("server_list")} for entry in entries],
+                "runtime": lines,
+            }
+        )
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("server_id", type=int)
     parser.add_argument("server_address")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--user-server", nargs=2, metavar=("CA", "CERT"))
+    mode.add_argument("--override", metavar="CN")
     mode.add_argument("--client", nargs=3, metavar=("ID", "CN", "ADDRESS"))
     args = parser.parse_args()
 
     server_instance = "server{0}".format(args.server_id)
+    if args.override:
+        observe_override(args.override, server_instance)
+        return 0
     if args.user_server:
         return observe_user_server(args, server_instance)
 

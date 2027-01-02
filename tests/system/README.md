@@ -60,11 +60,18 @@ the management socket to answer and the tunnel address to appear, then checks
 idempotence and deletion. It also previews creation in check mode.
 
 The scenario then connects an appliance client to a certificate-authenticated
-server on loopback. It connects with two certificate identities in turn and
-checks that both daemons report each session with the address assigned by its
+server on loopback. Before connecting, it disables and re-enables one override,
+checking the saved `<disable/>` marker and the removal and restoration of the
+server's client-specific configuration file. It checks both changes in check mode
+and on repeat runs.
+
+The client connects with two certificate identities in turn. The test checks
+that both daemons report each session with the address assigned by its
 client-specific override. It also checks the addresses on both live tunnel
 interfaces. A check-mode deletion of each running instance must report a change
 while preserving the saved configuration, daemon PIDs, and active session.
+Deleting the overrides must remove both the saved entries and their runtime
+files before the server is deleted.
 
 The RFC 2136 scenario receives TSIG-signed DNS UPDATE messages on appliance
 loopback. It checks saved settings, the interface address and TTL on the wire,
