@@ -172,7 +172,8 @@ class PFSenseHaproxyBackendServerModule(PFSenseModuleBase):
     def _update(self):
         """make the target pfsense reload"""
         return self.pfsense.phpshell("""require_once("haproxy/haproxy.inc");
-$result = haproxy_check_and_run($savemsg, true); if ($result) unlink_if_exists($d_haproxyconfdirty_path);""")
+if (!haproxy_check_and_run($savemsg, true)) exit(1);
+unlink_if_exists($d_haproxyconfdirty_path);""")
 
     ##############################
     # Logging

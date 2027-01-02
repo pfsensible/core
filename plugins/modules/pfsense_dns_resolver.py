@@ -786,9 +786,10 @@ require_once("unbound.inc");
 require_once("pfsense-utils.inc");
 require_once("system.inc");
 
-services_unbound_configure();
-system_resolvconf_generate();
+$retval = services_unbound_configure();
+$retval |= system_resolvconf_generate();
 system_dhcpleases_configure();
+if ($retval != 0) exit(1);
 clear_subsystem_dirty("unbound");
 """)
 

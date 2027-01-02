@@ -420,7 +420,7 @@ class PFSenseHASyncModule(PFSenseModuleConfigBase):
             command += FILTER_PHP_COMMAND
         if command:
             return self.pfsense.phpshell(command)
-        return ("", "", "")
+        return (0, "", "")
 
     ##############################
     # Logging

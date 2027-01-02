@@ -5,6 +5,9 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 
+OPENVPN_APPLY_ERROR = "OpenVPN configuration was saved, but pfSense could not apply it"
+
+
 def php_string(value):
     """Return value as a single-quoted PHP string."""
     return "'" + (value or "").replace("\\", "\\\\").replace("'", "\\'") + "'"
@@ -31,7 +34,4 @@ def apply_openvpn(pfsense, commands):
     """Apply the saved entries and regenerate Unbound's automatic tunnel ACLs once."""
     cmd = "require_once('openvpn.inc');\nrequire_once('services.inc');\n" + commands
     cmd += "\nif (services_unbound_configure(false) != 0) { exit(1); }\n"
-    rc, stdout, stderr = pfsense.phpshell(cmd)
-    if rc:
-        pfsense.module.fail_json(msg="OpenVPN configuration was saved, but pfSense could not apply it", changed=True, rc=rc, stderr=stderr)
-    return rc, stdout, stderr
+    return pfsense.phpshell(cmd)

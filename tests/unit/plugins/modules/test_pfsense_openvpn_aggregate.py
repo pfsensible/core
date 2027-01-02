@@ -67,6 +67,17 @@ class TestPFSenseOpenVPNAggregateModule(TestPFSenseModule):
         self.assertEqual(len(self.calls), 1, self.calls)
         return self.calls[0]
 
+    def test_apply_failure(self):
+        self.load_fixtures()
+        self.phpshell.side_effect = None
+        self.phpshell.return_value = (3, "private output", "resolver failed")
+        with set_module_args(dict(aggregated_openvpn_clients=[dict(name="ovpnc3", state="absent")])):
+            result = self.failed()
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["rc"], 3)
+        self.assertEqual(result["stderr"], "resolver failed")
+        self.assertNotIn("private output", repr(result))
+
     def test_noop(self):
         result = self.run_aggregate(changed=False, aggregated_openvpn_servers=[SERVER2], aggregated_openvpn_overrides=[OVERRIDE], _ansible_diff=True)
         self.assertEqual(self.calls, [])

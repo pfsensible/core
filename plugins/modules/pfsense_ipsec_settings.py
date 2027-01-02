@@ -302,9 +302,10 @@ require_once("ipsec.inc");
 require_once("vpn.inc");
 $retval = 0;
 $retval |= filter_configure();
-ipsec_configure({restart}, {filterdns_restart});
+$ipsec_dynamic_hosts = ipsec_configure({restart}, {filterdns_restart});
 system_setup_sysctl();
 clear_subsystem_dirty('sysctl');
+if ($retval != 0 || $ipsec_dynamic_hosts < 0) exit(1);
 """
 
 

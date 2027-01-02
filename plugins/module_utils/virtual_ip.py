@@ -123,6 +123,8 @@ def run_virtual_ip(mode):
 class PFSenseVirtualIPModule(PFSenseModuleBase):
     """Manage one mode in the shared pfSense VIP list."""
 
+    apply_error = "VIP configuration was saved, but pfSense could not apply it"
+
     def __init__(self, module, mode, pfsense=None):
         super(PFSenseVirtualIPModule, self).__init__(
             module,
@@ -316,6 +318,4 @@ class PFSenseVirtualIPModule(PFSenseModuleBase):
         cmd = 'require_once("filter.inc");\n' + vip_apply_cmds([self.apply_change]) + "exit(filter_configure() == 0 ? 0 : 1);"
         # Leave stdout out: with pfSense debugging enabled, it echoes the CARP commands with the VIP password.
         code, _stdout, stderr = self.pfsense.phpshell(cmd, debug=False)
-        if code != 0:
-            self.module.fail_json(msg="VIP configuration was saved, but pfSense could not apply it", changed=True, rc=code, stderr=stderr)
         return code, "", stderr

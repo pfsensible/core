@@ -180,7 +180,8 @@ ROTATION_FIELDS = ["logfilesize", "rotatecount"]
 
 SYSLOGD_PHP_COMMAND = """
 require_once("syslog.inc");
-system_syslogd_start();
+$retval = system_syslogd_start();
+if ($retval != 0) exit(1);
 """
 
 

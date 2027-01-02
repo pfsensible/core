@@ -12,7 +12,7 @@ import base64
 import re
 
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
-from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_apply import apply_openvpn, cleanup_php
+from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_apply import OPENVPN_APPLY_ERROR, apply_openvpn, cleanup_php
 
 OPENVPN_CLIENT_ARGUMENT_SPEC = dict(
     name=dict(required=True, type="str"),
@@ -83,6 +83,8 @@ REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
 
 class PFSenseOpenVPNClientModule(PFSenseModuleBase):
     """module managing pfSense OpenVPN configuration"""
+
+    apply_error = OPENVPN_APPLY_ERROR
 
     ##############################
     # init
@@ -295,9 +297,9 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
             current_elt = self.pfsense.get_element(param, target_elt)
             if self.params[param] == "generate":
                 if current_elt is None:
-                    (dummy, key, stderr) = self.module.run_command("/usr/local/sbin/openvpn --genkey secret /dev/stdout")
-                    if stderr != "":
-                        self.module.fail_json(msg='generate for "{0}" secret key: {1}'.format(param, stderr))
+                    rc, key, stderr = self.module.run_command("/usr/local/sbin/openvpn --genkey secret /dev/stdout")
+                    if rc != 0 or not key.strip():
+                        self.module.fail_json(msg='Failed to generate the "{0}" secret key'.format(param), rc=rc, stderr=stderr)
                     self.obj[param] = base64.b64encode(key.encode()).decode()
                     self.result[param] = self.obj[param]
                 else:

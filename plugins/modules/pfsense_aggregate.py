@@ -1198,16 +1198,15 @@ class PFSenseModuleAggregate(object):
         ):
             run = True
             cmd += "clear_subsystem_dirty('filter');\n"
-        cmd += "}"
+        cmd += "} else { exit(1); }"
         if self.vip_changes:
-            cmd += " else { exit(1); }"
             # Native CARP debug output can contain credentials from the saved config.
             rc, _stdout, stderr = self.pfsense.phpshell(cmd, debug=False)
             return rc, "", stderr
         if run:
             return self.pfsense.phpshell(cmd)
 
-        return ("", "", "")
+        return (0, "", "")
 
     def _parse_floating_interfaces(self, interfaces):
         """parse interfaces"""
@@ -1776,9 +1775,7 @@ class PFSenseModuleAggregate(object):
 
         if changed and not self.module.check_mode:
             self.pfsense.write_config(descr="aggregated change")
-            (rc, stdout, stderr) = self._update()
-            if rc and (self.pfsense_vlans.result["changed"] or self.vip_changes):
-                self.module.fail_json(msg="Aggregate configuration was saved, but pfSense could not apply it", changed=True, rc=rc, stderr=stderr)
+            stdout, stderr = self.pfsense.check_apply_result(self._update(), "Aggregate configuration was saved, but pfSense could not apply it")
 
         result = {}
         result["result_aliases"] = self.pfsense_aliases.result["commands"]

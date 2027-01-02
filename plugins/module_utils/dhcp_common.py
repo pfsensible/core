@@ -61,16 +61,14 @@ DHCP_DNS_APPLY_PHP = """
 require_once("util.inc");
 require_once("services.inc");
 if (config_path_enabled("dnsmasq")) {
-    if (services_dnsmasq_configure() == 0) {
-        clear_subsystem_dirty("hosts");
-        clear_subsystem_dirty("dhcpd");
-    }
+    if (services_dnsmasq_configure() != 0) exit(1);
+    clear_subsystem_dirty("hosts");
+    clear_subsystem_dirty("dhcpd");
 } elseif (config_path_enabled("unbound")) {
-    if (services_unbound_configure() == 0) {
-        clear_subsystem_dirty("unbound");
-        clear_subsystem_dirty("hosts");
-        clear_subsystem_dirty("dhcpd");
-    }
+    if (services_unbound_configure() != 0) exit(1);
+    clear_subsystem_dirty("unbound");
+    clear_subsystem_dirty("hosts");
+    clear_subsystem_dirty("dhcpd");
 } else {
     services_dhcpd_configure();
     clear_subsystem_dirty("dhcpd");
@@ -82,15 +80,13 @@ DHCP6_DNS_APPLY_PHP = """
 require_once("util.inc");
 require_once("services.inc");
 if (config_path_enabled("dnsmasq")) {
-    if (services_dnsmasq_configure() == 0) {
-        clear_subsystem_dirty("hosts");
-        clear_subsystem_dirty("dhcpd6");
-    }
+    if (services_dnsmasq_configure() != 0) exit(1);
+    clear_subsystem_dirty("hosts");
+    clear_subsystem_dirty("dhcpd6");
 } elseif (config_path_enabled("unbound")) {
-    if (services_unbound_configure() == 0) {
-        clear_subsystem_dirty("unbound");
-        clear_subsystem_dirty("dhcpd6");
-    }
+    if (services_unbound_configure() != 0) exit(1);
+    clear_subsystem_dirty("unbound");
+    clear_subsystem_dirty("dhcpd6");
 } else {
     services_dhcpd_configure();
     clear_subsystem_dirty("dhcpd6");

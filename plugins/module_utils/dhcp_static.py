@@ -333,9 +333,8 @@ class PFSenseDHCPStaticModule(PFSenseModuleBase):
             require_once("util.inc");
             require_once("services.inc");
             $retvaldhcp = services_dhcpd_configure();
-            if ($retvaldhcp == 0) {
-              clear_subsystem_dirty('dhcpd');
-            }"""
+            if ($retvaldhcp != 0) exit(1);
+            clear_subsystem_dirty('dhcpd');"""
 
     def _update(self):
         """make the target pfsense reload"""

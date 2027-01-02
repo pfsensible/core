@@ -122,6 +122,9 @@ configure_cron();
 class PFSenseCronModule(PFSenseModuleBase):
     """Manage pfSense cron entries."""
 
+    apply_error = "Failed to reload cron after saving the configuration"
+    include_apply_stdout = True
+
     @staticmethod
     def get_argument_spec():
         return CRON_ARGUMENT_SPEC
@@ -210,10 +213,7 @@ class PFSenseCronModule(PFSenseModuleBase):
         return "".join(self.format_cli_field(self.obj, field) for field in CRON_FIELDS if field not in self.match_fields)
 
     def _update(self):
-        rc, stdout, stderr = self.pfsense.phpshell(self.update_php, debug=False)
-        if rc:
-            self.module.fail_json(msg="Failed to reload cron after saving the configuration", changed=True, rc=rc, stdout=stdout, stderr=stderr)
-        return rc, stdout, stderr
+        return self.pfsense.phpshell(self.update_php, debug=False)
 
 
 def main():

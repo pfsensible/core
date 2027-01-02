@@ -13,6 +13,7 @@ from ansible_collections.pfsensible.core.plugins.module_utils.pfsense import PFS
 from ansible_collections.pfsensible.core.tests.unit.plugins.modules.pfsense_module import TestPFSenseModule
 
 # Keep the real methods for tests that exercise them directly.
+PHP = PFSenseModule.php
 PHPSHELL = PFSenseModule.phpshell
 GET_VERSION = PFSenseModule.get_version
 
@@ -146,3 +147,14 @@ class TestPFSense(TestPFSenseModule):
         for debug, prefix in ((True, "global $config;\nglobal $debug;\n$debug = 1;\n"), (False, "global $config;\n")):
             PHPSHELL(self.pfsense, "filter_configure();", debug=debug)
             self.pfsense.module.run_command.assert_called_with("/usr/local/sbin/pfSsh.php dummy", data=prefix + "filter_configure();\nexec\nexit")
+
+    def test_php_nonzero_status_with_valid_json(self):
+        module = self.pfsense.module = Mock()
+        module.run_command.return_value = (4, '{"private": true}', "PHP error")
+        module.fail_json.side_effect = RuntimeError
+        with self.assertRaises(RuntimeError):
+            PHP(self.pfsense, "private script")
+        details = module.fail_json.call_args[1]
+        self.assertEqual(details["rc"], 4)
+        self.assertFalse(details["changed"])
+        self.assertNotIn("private", repr(details))

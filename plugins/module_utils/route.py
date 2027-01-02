@@ -184,7 +184,7 @@ class PFSenseRouteModule(PFSenseModuleBase):
     def _update(self):
         """make the target pfsense reload"""
         for cmd in self.route_cmd:
-            self.module.run_command(cmd)
+            self.pfsense.delete_route(cmd)
 
         return self.pfsense.phpshell("""
 require_once("filter.inc");
@@ -201,7 +201,8 @@ $retval |= filter_configure();
 /* reconfigure our gateway monitor */
 setup_gateways_monitor();
 
-if ($retval == 0) clear_subsystem_dirty('staticroutes');
+if ($retval != 0) exit(1);
+clear_subsystem_dirty('staticroutes');
 """)
 
     ##############################

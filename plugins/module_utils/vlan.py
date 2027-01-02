@@ -50,6 +50,8 @@ foreach (json_decode(base64_decode("%s"), true) as $change) {
 class PFSenseVlanModule(PFSenseModuleBase):
     """module managing pfsense vlans"""
 
+    apply_error = "VLAN configuration was saved, but pfSense could not apply it"
+
     @staticmethod
     def get_argument_spec():
         """return argument spec"""
@@ -184,10 +186,7 @@ class PFSenseVlanModule(PFSenseModuleBase):
         if not self.vlan_changes:
             # Nothing that pfSense applies changed.
             return 0, "", ""
-        rc, stdout, stderr = self.pfsense.phpshell(self.get_update_cmds(), debug=False)
-        if rc != 0:
-            self.module.fail_json(msg="VLAN configuration was saved, but pfSense could not apply it", changed=True, rc=rc, stderr=stderr)
-        return rc, stdout, stderr
+        return self.pfsense.phpshell(self.get_update_cmds(), debug=False)
 
     ##############################
     # Logging

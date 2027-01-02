@@ -94,4 +94,4 @@ class TestPFSensePHPShellModule(TestPFSenseModule):
 
     def test_stderr(self):
         self.shell(stderr="Warning: something")
-        self.assertEqual(self.fail_module()["stderr"], "Warning: something")
+        self.assertEqual(self.run_module()["stderr"], "Warning: something")

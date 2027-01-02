@@ -875,7 +875,7 @@ diff:
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.pfsensible.core.plugins.module_utils.pfsense import PFSenseModule
-from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_apply import apply_openvpn, cleanup_php, php_string
+from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_apply import OPENVPN_APPLY_ERROR, apply_openvpn, cleanup_php, php_string
 from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_client import (
     PFSenseOpenVPNClientModule,
     OPENVPN_CLIENT_ARGUMENT_SPEC,
@@ -1003,7 +1003,7 @@ class PFSenseModuleOpenVPNAggregate(object):
 
         if changed and not self.module.check_mode:
             self.pfsense.write_config(descr="aggregated change")
-            (dummy, stdout, stderr) = self._update()
+            stdout, stderr = self.pfsense.check_apply_result(self._update(), OPENVPN_APPLY_ERROR)
 
         result = {}
         result["result_openvpn_servers"] = self.pfsense_servers.result["commands"]
