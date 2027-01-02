@@ -5,5 +5,9 @@
     server_list: ["{{ openvpn_server_name }}"]
     tunnel_network: "{{ openvpn_override.address }}/24"
     disable: "{{ system_case.disable }}"
+    netbios_enable: "{{ system_case.netbios | default(omit) }}"
+    netbios_ntype: "{{ 'h-node' if system_case.netbios | default(false) else omit }}"
+    wins_server1: "{{ '192.0.2.11' if system_case.netbios | default(false) else omit }}"
+    nbdd_server2: "{{ '192.0.2.12' if system_case.netbios | default(false) else omit }}"
   check_mode: "{{ system_case.check_mode | default(false) }}"
   register: system_change_result

@@ -1,0 +1,5 @@
+bugfixes:
+  - pfsense_openvpn_override and pfsense_openvpn_aggregate - disable NetBIOS when explicitly requested, store numeric node types and avoid sending a literal ``None`` scope. Omitting ``netbios_enable`` preserves existing settings.
+  - pfsense_openvpn_override and pfsense_openvpn_aggregate - match the web GUI's XML for gateway redirection and version-specific push reset settings.
+minor_changes:
+  - pfsense_openvpn_override and pfsense_openvpn_aggregate - support WINS and NetBIOS datagram distribution server addresses. The existing ``wins_server_enable`` checkbox is no longer written to XML.

@@ -63,7 +63,8 @@ The scenario then connects an appliance client to a certificate-authenticated
 server on loopback. Before connecting, it disables and re-enables one override,
 checking the saved `<disable/>` marker and the removal and restoration of the
 server's client-specific configuration file. It checks both changes in check mode
-and on repeat runs.
+and on repeat runs. It also verifies that enabling and disabling NetBIOS adds
+and removes the node type, WINS and NBDD options in the runtime file.
 
 The client connects with two certificate identities in turn. The test checks
 that both daemons report each session with the address assigned by its

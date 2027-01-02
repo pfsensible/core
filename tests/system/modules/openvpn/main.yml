@@ -143,6 +143,16 @@
           changed: false
           unchanged_config: true
           expect_disabled: false
+        - name: Push NetBIOS options to the client
+          disable: false
+          changed: true
+          expect_disabled: false
+          netbios: true
+        - name: Stop pushing NetBIOS options
+          disable: false
+          changed: true
+          expect_disabled: false
+          netbios: false
 
     - name: Connect with each identity and verify its override
       ansible.builtin.include_tasks: connect.yml

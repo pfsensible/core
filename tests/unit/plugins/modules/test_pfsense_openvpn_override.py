@@ -90,6 +90,72 @@ class TestPFSenseOpenVPNOverrideModule(TestPFSenseModule):
                     self.changed(False)
                 self.assertIsNone(self.stored_disable())
 
+    def apply_override(self, changed=True, **params):
+        """Apply twice and read the persisted override."""
+        with set_module_args(dict(name="test-user", **params)):
+            self.changed(changed)
+            self.changed(False)
+        return ET.parse(self.tmp_file).find("openvpn/openvpn-csc[common_name='test-user']")
+
+    def test_override_boolean_styles(self):
+        """Only newer versions check for the presence of push_reset."""
+        for version, enabled, disabled in [("21.7", "yes", ""), ("23.4", "", None)]:
+            with self.subTest(version=version):
+                self.load_fixtures()
+                tree = ET.parse(self.tmp_file)
+                tree.find("version").text = version
+                tree.write(self.tmp_file)
+                entry = self.apply_override(block=True, gwredir=True, push_reset=True)
+                self.assertEqual(entry.findtext("block"), "yes")
+                self.assertEqual(entry.findtext("gwredir"), "yes")
+                self.assertEqual(entry.findtext("push_reset"), enabled)
+                entry = self.apply_override(block=False, gwredir=False, push_reset=False)
+                self.assertEqual(entry.findtext("block"), "")
+                self.assertIsNone(entry.find("gwredir"))
+                self.assertEqual(entry.findtext("push_reset"), disabled)
+
+    def test_override_netbios(self):
+        self.load_fixtures()
+        entry = self.apply_override(netbios_enable=True, netbios_ntype="h-node", wins_server1="192.0.2.1", nbdd_server2="2001:db8::1")
+        self.assertEqual(entry.findtext("netbios_enable"), "yes")
+        self.assertEqual(entry.findtext("netbios_ntype"), "8")
+        self.assertEqual(entry.findtext("netbios_scope"), "")
+        self.assertEqual(entry.findtext("wins_server1"), "192.0.2.1")
+        self.assertEqual(entry.findtext("wins_server2"), "")
+        self.assertEqual(entry.findtext("nbdd_server1"), "")
+        self.assertEqual(entry.findtext("nbdd_server2"), "2001:db8::1")
+        self.assertIsNone(entry.find("wins_server_enable"))
+        self.apply_override(changed=False)
+        with set_module_args(dict(name="test-user", netbios_enable=False, _ansible_check_mode=True)):
+            self.changed(True)
+        self.apply_override(changed=False)
+        entry = self.apply_override(netbios_enable=False)
+        self.assertEqual(entry.findtext("netbios_enable"), "")
+        for field in ("netbios_ntype", "netbios_scope", "wins_server1", "wins_server2", "nbdd_server1", "nbdd_server2"):
+            self.assertIsNone(entry.find(field))
+
+    def test_override_legacy_wins_checkbox(self):
+        self.load_fixtures()
+        self.apply_override(netbios_enable=True, wins_server2="192.0.2.2")
+        tree = ET.parse(self.tmp_file)
+        ET.SubElement(tree.find("openvpn/openvpn-csc[common_name='test-user']"), "wins_server_enable").text = "yes"
+        tree.write(self.tmp_file)
+        entry = self.apply_override(netbios_enable=True, wins_server_enable=True)
+        self.assertIsNone(entry.find("wins_server_enable"))
+        self.assertEqual(entry.findtext("wins_server2"), "192.0.2.2")
+        entry = self.apply_override(wins_server_enable=False)
+        self.assertIsNone(entry.find("wins_server1"))
+        self.assertIsNone(entry.find("wins_server2"))
+        self.assertEqual(entry.findtext("netbios_enable"), "yes")
+
+    def test_override_invalid_netbios(self):
+        for options, message in [
+            (dict(wins_server1="192.0.2.1"), "wins_server1 requires netbios_enable."),
+            (dict(netbios_enable=True, nbdd_server1="bad"), "nbdd_server1 must be an IP address."),
+            (dict(netbios_enable=True, wins_server_enable=False, wins_server2="192.0.2.2"), "WINS addresses cannot be used with wins_server_enable=false."),
+        ]:
+            self.do_module_test(dict(name="test-user", **options), failed=True, msg=message)
+
     ##############
     # misc
     #

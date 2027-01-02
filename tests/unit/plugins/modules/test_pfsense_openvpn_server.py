@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_openvpn_server
-from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_server import OPENVPN_NETBIOS_FIELDS
+from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_netbios import OPENVPN_NETBIOS_FIELDS
 from .pfsense_module import TestPFSenseModule, load_fixture
 from ansible_collections.community.internal_test_tools.tests.unit.compat.mock import patch
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import AnsibleExitJson, set_module_args

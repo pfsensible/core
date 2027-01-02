@@ -33,3 +33,15 @@
       - system_case.expect_disabled or ('ifconfig-push ' ~ openvpn_override.address ~ ' 255.255.255.0') in appliance.runtime
     fail_msg: "Observed override state was {{ appliance }}"
   when: not (system_case.expect_absent | default(false))
+
+- name: Verify the NetBIOS options sent to the client
+  ansible.builtin.assert:
+    that:
+      - appliance.runtime | select('search', 'dhcp-option (NBT|NBS|WINS|NBDD) ') | sort == (expected_options | sort if system_case.netbios else [])
+    fail_msg: "Observed override state was {{ appliance }}"
+  vars:
+    expected_options:
+      - 'push "dhcp-option NBT 8"'
+      - 'push "dhcp-option WINS 192.0.2.11"'
+      - 'push "dhcp-option NBDD 192.0.2.12"'
+  when: system_case.netbios is defined
