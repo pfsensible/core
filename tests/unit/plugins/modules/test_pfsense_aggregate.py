@@ -394,7 +394,10 @@ class TestPFSenseAggregateModule(TestPFSenseModule):
         self.assertEqual(self.xml_result.findtext("interfaces/lan/track6-interface"), "wan")
         self.assertEqual(self.xml_result.findtext("interfaces/lan/track6-prefix-id"), "0")
         php = self.phpshell.call_args.args[0]
-        self.assertLess(php.index("interface_configure('lan', true)"), php.index("interface_dhcpv6_configure('wan', $track_parent)"))
+        dhcp6 = php.index("if (interface_dhcpv6_configure('wan', $track_parent) !== 0) exit(1);")
+        self.assertLess(php.index("interface_configure('lan', true)"), dhcp6)
+        self.assertLess(dhcp6, php.index("reset_dhcp6client_process(get_real_interface('wan', 'inet6'));"))
+        self.assertLess(php.index("if (services_snmpd_configure() != 0) exit(1);"), php.index("clear_subsystem_dirty('interfaces');"))
 
         self.phpshell.reset_mock()
         with set_module_args(args):

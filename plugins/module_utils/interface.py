@@ -834,10 +834,11 @@ class PFSenseInterfaceModule(PFSenseModuleBase):
             if parent.tag in self.track6_parents and parent.findtext("ipaddrv6") == "dhcp6" and parent.find("enable") is not None:
                 cmd += (
                     "$track_parent = function_exists('config_get_path') ? config_get_path('interfaces/{0}', []) : $config['interfaces']['{0}'];\n"
-                    "if (interface_dhcpv6_configure('{0}', $track_parent) === 0) reset_dhcp6client_process(get_real_interface('{0}', 'inet6'));\n"
+                    "if (interface_dhcpv6_configure('{0}', $track_parent) !== 0) exit(1);\n"
+                    "reset_dhcp6client_process(get_real_interface('{0}', 'inet6'));\n"
                 ).format(parent.tag)
 
-        cmd += "services_snmpd_configure();\n"
+        cmd += "if (services_snmpd_configure() != 0) exit(1);\n"
         if not self.gateways_changed:
             cmd += "setup_gateways_monitor();\n"
         cmd += "clear_subsystem_dirty('interfaces');\n"

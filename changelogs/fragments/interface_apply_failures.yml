@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_interface and pfsense_aggregate - Report failures when regenerating a tracked interface's upstream DHCPv6 configuration or reconfiguring SNMP after interface changes.

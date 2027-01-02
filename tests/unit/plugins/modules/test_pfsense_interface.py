@@ -147,6 +147,8 @@ class TestPFSenseInterfaceModule(TestPFSenseModule):
             result = self.failed()
         self.assertTrue(result["changed"])
         self.assertEqual(result["rc"], 42)
+        php = self.phpshell.call_args.args[0]
+        self.assertLess(php.index("if (services_snmpd_configure() != 0) exit(1);"), php.index("clear_subsystem_dirty('interfaces');"))
         self.assertNotIn("private apply output", repr(result))
         self.assertTrue(self.load_xml_result())
         self.assertIsNotNone(self.get_target_elt(dict(descr="VOICE")))
