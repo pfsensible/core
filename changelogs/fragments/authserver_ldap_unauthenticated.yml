@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_authserver_ldap - Honor ``ldap_allow_unauthenticated=false`` when creating an LDAP server on the first run.

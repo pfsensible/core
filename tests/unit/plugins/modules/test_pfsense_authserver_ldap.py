@@ -5,6 +5,7 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_authserver_ldap
 from .pfsense_module import TestPFSenseModule
 
@@ -60,6 +61,25 @@ class TestPFSenseAuthserverLDAPModule(TestPFSenseModule):
         """test creation of a new authserver"""
         obj = dict(name="authserver1", host="ldap.example.com", transport="tcp", scope="one", authcn="CN=Users")
         self.do_module_test(obj, command="create authserver_ldap 'authserver1', host='ldap.example.com'")
+
+    def test_create_without_unauthenticated_bind(self):
+        obj = dict(name="authserver1", host="ldap.example.com", transport="tcp", scope="one", authcn="CN=Users", ldap_allow_unauthenticated=False)
+        with set_module_args(dict(obj, _ansible_check_mode=True)):
+            result = self.execute_module(changed=True)
+            self.assertNotIn("ldap_allow_unauthenticated", result["diff"]["after"])
+            self.assertFalse(self.load_xml_result())
+            self.phpshell.assert_not_called()
+
+        with set_module_args(obj):
+            self.changed(True)
+            self.assertTrue(self.load_xml_result())
+            self.assertIsNone(self.get_target_elt(obj).find("ldap_allow_unauthenticated"))
+            self.changed(False)
+
+        # Omitting the option on an update must preserve the disabled setting.
+        del obj["ldap_allow_unauthenticated"]
+        with set_module_args(obj):
+            self.changed(False)
 
     def test_authserver_delete(self):
         """test deletion of a authserver"""
