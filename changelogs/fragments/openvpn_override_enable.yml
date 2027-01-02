@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_openvpn_override and pfsense_openvpn_aggregate - re-enable a disabled client-specific override when ``disable`` is false or omitted.
