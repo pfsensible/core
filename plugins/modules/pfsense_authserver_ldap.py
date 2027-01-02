@@ -112,7 +112,7 @@ options:
     description: Shell Authentication Group DN.
     type: str
   ldap_allow_unauthenticated:
-    description: Allow unauthenticated bind. Defaults to true.
+    description: Allow unauthenticated bind. Defaults to true on creation. Omit to preserve the current setting on updates.
     type: bool
 """
 
@@ -174,8 +174,6 @@ PFSENSE_AUTHSERVER_LDAP_SPEC = {
     "ldap_allow_unauthenticated": {"required": False, "type": "bool"},
 }
 
-AUTHSERVER_LDAP_CREATE_DEFAULT = dict(ldap_allow_unauthenticated=None)
-
 AUTHSERVER_LDAP_PHP_COMMAND = """
 require_once('auth.inc');
 if (config_path_enabled('system/webgui', 'shellauth') &&
@@ -235,7 +233,7 @@ class PFSenseAuthserverLDAPModule(PFSenseModuleBase):
                 "bindpw": {"parse": PFSenseAuthserverLDAPModule._parse_bind_argument},
             },
             have_refid=True,
-            create_default=AUTHSERVER_LDAP_CREATE_DEFAULT,
+            create_default={"ldap_allow_unauthenticated": ""} if module.params.get("ldap_allow_unauthenticated") is None else {},
         )
 
     ##############################
