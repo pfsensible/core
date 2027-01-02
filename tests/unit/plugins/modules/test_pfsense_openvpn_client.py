@@ -46,6 +46,62 @@ class TestPFSenseOpenVPNClientModule(TestPFSenseModule):
         with set_module_args(obj):
             self.execute_module(failed=True, msg="192.0.2.0/24 is not a valid IPv6 network")
 
+    def test_client_flags_and_device_change(self):
+        params = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"])
+        flags = ("strictusercn", "gwredir", "gwredir6", "compression_push", "client2client", "dynamic_ip", "push_register_dns", "passtos")
+        with set_module_args(dict(params, **dict.fromkeys(flags, True))):
+            result = self.execute_module(changed=True)
+            self.changed(False)
+        client = ET.parse(self.tmp_file).find("openvpn/openvpn-client")
+        for field in flags:
+            self.assertEqual(client.findtext(field), "yes", field)
+        self.assertIsNone(client.find("gwredirr6"))
+        self.assertNotIn("openvpn_delete(", self.phpshell.call_args[0][0])
+        self.phpshell.reset_mock()
+        with set_module_args(dict(params, **dict.fromkeys(flags, False))):
+            self.changed(True)
+            self.changed(False)
+        client = ET.parse(self.tmp_file).find("openvpn/openvpn-client")
+        for field in flags:
+            self.assertFalse(client.findtext(field), field)
+        self.assertEqual(client.findtext("passtos"), "")
+        self.assertNotIn("openvpn_delete(", self.phpshell.call_args[0][0])
+        with set_module_args(dict(params, dev_mode="tap")):
+            self.changed(True)
+            self.changed(False)
+        cmd = self.phpshell.call_args[0][0]
+        delete = "openvpn_delete('client', array('vpnid' => '{0}'));".format(result["vpnid"])
+        self.assertLess(cmd.index(delete), cmd.index("openvpn_resync("))
+        self.assertLess(cmd.index("openvpn_resync("), cmd.index("services_unbound_configure(false)"))
+
+    def test_client_ncp(self):
+        params = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"])
+        self.get_version.return_value = "2.6.0"
+        with set_module_args(dict(params, ncp_enable=True)):
+            self.execute_module(changed=True)
+        tree = ET.parse(self.tmp_file)
+        client = tree.find("openvpn/openvpn-client")
+        self.assertEqual(client.findtext("ncp_enable"), "enabled")
+        self.assertIsNone(client.find("enabled"))
+        ET.SubElement(client, "enabled").text = "yes"
+        tree.write(self.tmp_file)
+        with set_module_args(dict(params, ncp_enable=False)):
+            self.changed(True)
+            self.changed(False)
+        with set_module_args(params):
+            self.changed(False)
+        client = ET.parse(self.tmp_file).find("openvpn/openvpn-client")
+        self.assertEqual(client.findtext("ncp_enable"), "disabled")
+        self.assertIsNone(client.find("enabled"))
+        for version in ("2.7.2", "24.03"):
+            self.get_version.return_value = version
+            with self.subTest(version=version), set_module_args(dict(params, ncp_enable=True)):
+                self.execute_module(changed=True)
+                self.changed(False)
+                client = ET.parse(self.tmp_file).find("openvpn/openvpn-client")
+                self.assertIsNone(client.find("ncp_enable"))
+                self.assertIsNone(client.find("enabled"))
+
     def test_openvpn_client_authentication(self):
         self.assertTrue(pfsense_openvpn_client.OPENVPN_CLIENT_ARGUMENT_SPEC["auth_pass"]["no_log"])
         params = dict(name="c1", ca="OpenVPN CA", server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"])

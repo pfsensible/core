@@ -1,0 +1,6 @@
+bugfixes:
+  - pfsense_openvpn_client and pfsense_openvpn_aggregate - Clear client flags when disabled, write ``gwredir6`` under its correct name and store explicit ``ncp_enable`` values on legacy clients. Omission preserves existing cipher negotiation settings.
+  - pfsense_openvpn_server and pfsense_openvpn_aggregate - Clear ``strictusercn`` when disabled and use the web GUI's presence flag for ``remote_cert_tls``.
+  - pfsense_openvpn_override and pfsense_openvpn_aggregate - Remove stale client-specific override files when the server list changes.
+  - pfsense_openvpn_server, pfsense_openvpn_client and pfsense_openvpn_aggregate - Recreate the OpenVPN interface when switching between TUN and TAP.
+  - pfsense_openvpn_server, pfsense_openvpn_client, pfsense_openvpn_override and pfsense_openvpn_aggregate - Refresh DNS Resolver access lists after changes and report PHP apply failures.

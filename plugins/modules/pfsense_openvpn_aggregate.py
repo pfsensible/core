@@ -21,6 +21,8 @@ description:
   - Manage multiple pfSense OpenVPN servers, clients and client specific overrides, and delete the ones not listed.
   - config.xml is written once. Then the deleted servers and clients are stopped, and the created or updated ones restarted.
 notes:
+  - For clients, C(strictusercn), C(client2client), C(gwredir), C(gwredir6) and C(push_register_dns) are stored for compatibility.
+    pfSense uses these options on the server side.
   - aggregated_* use the same options definitions than pfsense corresponding module
   - A purge deletes entries in scope that no listed item resolves to, including copies of a listed name. Servers and clients are
     found by their description, overrides by their common name.
@@ -568,8 +570,7 @@ options:
         type: list
         elements: str
       ncp_enable:
-        description: Enable data encryption negotiation.
-        default: false
+        description: Set cipher negotiation on legacy clients. Omit to preserve it. OpenVPN 2.6 and later use C(data_ciphers) and ignore this option.
         type: bool
       digest:
         description:
@@ -874,6 +875,7 @@ diff:
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.pfsensible.core.plugins.module_utils.pfsense import PFSenseModule
+from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_apply import apply_openvpn, cleanup_php, php_string
 from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_client import (
     PFSenseOpenVPNClientModule,
     OPENVPN_CLIENT_ARGUMENT_SPEC,
@@ -883,7 +885,6 @@ from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_override i
     PFSenseOpenVPNOverrideModule,
     OPENVPN_OVERRIDE_ARGUMENT_SPEC,
     OPENVPN_OVERRIDE_REQUIRED_IF,
-    php_string,
 )
 from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_server import (
     PFSenseOpenVPNServerModule,
@@ -912,7 +913,7 @@ class PFSenseModuleOpenVPNAggregate(object):
         self.pfsense_clients = PFSenseOpenVPNClientModule(module, self.pfsense)
         self.pfsense_overrides = PFSenseOpenVPNOverrideModule(module, self.pfsense)
         # What to run once config.xml is written: the entries deleted, then the ones to restart
-        self.deleted = []
+        self.cleanup = []
         self.resync = dict(server=[], client=[], csc=[])
         self.before = self._snapshot() if module._diff else None
 
@@ -955,12 +956,13 @@ class PFSenseModuleOpenVPNAggregate(object):
             commands = len(pfmodule.result["commands"])
             pfmodule.run(params)
             changed = len(pfmodule.result["commands"]) > commands
+            if changed:
+                after = pfmodule.diff["after"] if params["state"] == "present" else None
+                self.cleanup.append(cleanup_php(mode, pfmodule.diff["before"], after))
             if params["state"] == "present":
                 kept.add(id(pfmodule.target_elt))
                 if changed:
                     self.resync[mode].append(pfmodule.obj["common_name"] if mode == "csc" else str(pfmodule.result["vpnid"]))
-            elif changed:
-                self._deleted(pfmodule, mode)
 
         # Purge by element so copies of a listed name and entries without a name are eligible too.
         if purge:
@@ -977,23 +979,11 @@ class PFSenseModuleOpenVPNAggregate(object):
                 pfmodule.obj = {field: name}
                 pfmodule.target_elt = elt
                 pfmodule._remove()
-                self._deleted(pfmodule, mode)
-
-    def _deleted(self, pfmodule, mode):
-        """keep the PHP that stops a deleted entry"""
-        if mode == "csc":
-            before = pfmodule.diff["before"]
-            self.deleted.append(
-                "openvpn_delete_csc(array('common_name' => {0}, 'server_list' => {1}));\n".format(
-                    php_string(before.get("common_name")), php_string(before.get("server_list"))
-                )
-            )
-        else:
-            self.deleted.append("openvpn_delete('{0}', array('vpnid' => '{1}'));\n".format(mode, pfmodule.result["vpnid"]))
+                self.cleanup.append(cleanup_php(mode, pfmodule.diff["before"], None))
 
     def _update(self):
-        """stop the deleted entries and restart the changed ones"""
-        cmd = "require_once('openvpn.inc');\n" + "".join(self.deleted)
+        """Remove obsolete runtime state before restarting the changed entries."""
+        cmd = "".join(self.cleanup)
         if self.resync["server"] or self.resync["client"]:
             cmd += "alias_make_table();\n"
         for mode in ("server", "client"):
@@ -1003,7 +993,7 @@ class PFSenseModuleOpenVPNAggregate(object):
             cmd += "openvpn_resync_csc_all();\n"
         elif self.resync["csc"]:
             cmd += RESYNC_CSC.format(names=", ".join(php_string(name) for name in self.resync["csc"]))
-        return self.pfsense.phpshell(cmd)
+        return apply_openvpn(self.pfsense, cmd)
 
     def commit_changes(self):
         """apply changes and exit module"""

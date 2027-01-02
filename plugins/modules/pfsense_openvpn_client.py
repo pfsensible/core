@@ -17,6 +17,8 @@ description:
 version_added: 0.5.0
 author: Orion Poplawski (@opoplawski)
 notes:
+  - For clients, C(strictusercn), C(client2client), C(gwredir), C(gwredir6) and C(push_register_dns) are stored for compatibility.
+    pfSense uses these options on the server side.
 options:
   name:
     description: The name of the OpenVPN configuration.
@@ -138,8 +140,7 @@ options:
     type: list
     elements: str
   ncp_enable:
-    description: Enable data encryption negotiation.
-    default: no
+    description: Set cipher negotiation on legacy clients. Omit to preserve it. OpenVPN 2.6 and later use C(data_ciphers) and ignore this option.
     type: bool
   digest:
     description:

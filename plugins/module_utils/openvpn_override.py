@@ -8,6 +8,7 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
+from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_apply import apply_openvpn, cleanup_php
 from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_netbios import (
     OPENVPN_NETBIOS_ARGUMENT_SPEC,
     OPENVPN_NETBIOS_FIELDS,
@@ -39,28 +40,10 @@ OPENVPN_OVERRIDE_ARGUMENT_SPEC = dict(
 
 OPENVPN_OVERRIDE_REQUIRED_IF = []
 
-OPENVPN_OVERRIDE_PHP_COMMAND_PREFIX = """
-require_once('openvpn.inc');
+OPENVPN_OVERRIDE_PHP_COMMAND_SET = """
 $csc = config_get_path('openvpn/openvpn-csc')[{idx}];
-"""
-
-OPENVPN_OVERRIDE_PHP_COMMAND_SET = (
-    OPENVPN_OVERRIDE_PHP_COMMAND_PREFIX
-    + """
 openvpn_resync_csc($csc);
 """
-)
-
-# Run once config.xml no longer holds the override: openvpn_delete_csc() only needs these two fields.
-OPENVPN_OVERRIDE_PHP_COMMAND_DEL = """
-require_once('openvpn.inc');
-openvpn_delete_csc(array('common_name' => {common_name}, 'server_list' => {server_list}));
-"""
-
-
-def php_string(value):
-    """return value as a single-quoted PHP string"""
-    return "'" + (value or "").replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
 class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
@@ -231,13 +214,10 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
 
     def _update(self):
         """make the target pfsense reload"""
+        cmd = cleanup_php("csc", self.diff["before"], self.diff["after"])
         if self.params["state"] == "present":
-            return self.pfsense.phpshell(OPENVPN_OVERRIDE_PHP_COMMAND_SET.format(idx=self.idx))
-        return self.pfsense.phpshell(
-            OPENVPN_OVERRIDE_PHP_COMMAND_DEL.format(
-                common_name=php_string(self.diff["before"].get("common_name")), server_list=php_string(self.diff["before"].get("server_list"))
-            )
-        )
+            cmd += OPENVPN_OVERRIDE_PHP_COMMAND_SET.format(idx=self.idx)
+        return apply_openvpn(self.pfsense, cmd)
 
     ##############################
     # Logging

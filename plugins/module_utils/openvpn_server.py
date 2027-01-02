@@ -12,6 +12,7 @@ import base64
 import re
 
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
+from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_apply import apply_openvpn, cleanup_php
 from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_netbios import (
     OPENVPN_NETBIOS_ARGUMENT_SPEC,
     add_netbios_options,
@@ -93,24 +94,11 @@ OPENVPN_SERVER_REQUIRED_IF = [
     ["mode", "p2p_shared_key", ["shared_key"]],
 ]
 
-OPENVPN_SERVER_PHP_COMMAND_PREFIX = """
-require_once('openvpn.inc');
+OPENVPN_SERVER_PHP_COMMAND_SET = """
 alias_make_table();
 $ovpn = config_get_path('openvpn/openvpn-server')[{idx}];
-"""
-
-OPENVPN_SERVER_PHP_COMMAND_SET = (
-    OPENVPN_SERVER_PHP_COMMAND_PREFIX
-    + """
 openvpn_resync('server',$ovpn);
 openvpn_resync_csc_all();
-"""
-)
-
-# Run once config.xml no longer holds the server: openvpn_delete() only needs its vpnid.
-OPENVPN_SERVER_PHP_COMMAND_DEL = """
-require_once('openvpn.inc');
-openvpn_delete('server', array('vpnid' => '{vpnid}'));
 """
 
 # Define the line endings in bytes for binary mode
@@ -157,8 +145,8 @@ class PFSenseOpenVPNServerModule(PFSenseModuleBase):
             obj["custom_options"] = self.params["custom_options"]
             # The web GUI stores <disable/>
             self._get_ansible_param_bool(obj, "disable", value="")
-            self._get_ansible_param_bool(obj, "strictusercn")
-            self._get_ansible_param_bool(obj, "remote_cert_tls")
+            self._get_ansible_param_bool(obj, "strictusercn", value_false="" if self.params["mode"] == "server_tls_user" else None)
+            self._get_ansible_param_bool(obj, "remote_cert_tls", value="")
             obj["mode"] = self.params["mode"]
             obj["dev_mode"] = self.params["dev_mode"]
             obj["interface"], address = self.pfsense.get_openvpn_bind(self.params["interface"])
@@ -369,7 +357,7 @@ class PFSenseOpenVPNServerModule(PFSenseModuleBase):
 
     def _get_params_to_remove(self):
         """returns the list of params to remove if they are not set"""
-        params_to_remove = []
+        params_to_remove = ["strictusercn"]
         for param in ["disable", "push_register_dns", "remote_cert_tls"]:
             if not self.params[param]:
                 params_to_remove.append(param)
@@ -462,10 +450,10 @@ class PFSenseOpenVPNServerModule(PFSenseModuleBase):
 
     def _update(self):
         """make the target pfsense reload"""
+        cmd = cleanup_php("server", self.diff["before"], self.diff["after"])
         if self.params["state"] == "present":
-            return self.pfsense.phpshell(OPENVPN_SERVER_PHP_COMMAND_SET.format(idx=self.idx))
-        else:
-            return self.pfsense.phpshell(OPENVPN_SERVER_PHP_COMMAND_DEL.format(vpnid=self.result["vpnid"]))
+            cmd += OPENVPN_SERVER_PHP_COMMAND_SET.format(idx=self.idx)
+        return apply_openvpn(self.pfsense, cmd)
 
     ##############################
     # Logging
