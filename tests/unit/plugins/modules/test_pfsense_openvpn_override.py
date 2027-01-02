@@ -5,8 +5,10 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import xml.etree.ElementTree as ET
+
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_openvpn_override
-from .pfsense_module import TestPFSenseModule
+from .pfsense_module import TestPFSenseModule, set_module_args
 
 
 class TestPFSenseOpenVPNOverrideModule(TestPFSenseModule):
@@ -65,6 +67,28 @@ class TestPFSenseOpenVPNOverrideModule(TestPFSenseModule):
         """test updating network of a OpenVPN override"""
         obj = dict(name="delvpnuser", gwredir=True, server_list=1, custom_options="ifconfig-push 10.8.0.1 255.255.255.0", tunnel_network="10.10.10.10/24")
         self.do_module_test(obj, command="update openvpn_override 'delvpnuser' set ")
+
+    def stored_disable(self):
+        """the stored override's disable element: None when it is missing"""
+        return ET.parse(self.tmp_file).getroot().find("openvpn/openvpn-csc[common_name='delvpnuser']").findtext("disable")
+
+    def test_openvpn_override_disable(self):
+        """test disabling an OpenVPN override, then enabling it again"""
+        obj = dict(name="delvpnuser", gwredir=True, server_list=["1"], custom_options="ifconfig-push 10.8.0.1 255.255.255.0")
+        for enabled_params in (dict(obj, disable=False), obj):
+            with self.subTest(params=enabled_params):
+                with set_module_args(dict(obj, disable=True)):
+                    self.execute_module(changed=True)
+                    self.changed(False)
+                self.assertEqual(self.stored_disable(), "")
+
+                with set_module_args(dict(enabled_params, _ansible_check_mode=True)):
+                    self.changed(True)
+                self.assertEqual(self.stored_disable(), "")
+                with set_module_args(enabled_params):
+                    self.changed(True)
+                    self.changed(False)
+                self.assertIsNone(self.stored_disable())
 
     ##############
     # misc
