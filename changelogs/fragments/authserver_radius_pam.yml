@@ -1,0 +1,2 @@
+bugfixes:
+  - pfsense_authserver_radius - Refresh PAM and ``/etc/radius.conf`` when the RADIUS server selected for shell authentication changes or is deleted.

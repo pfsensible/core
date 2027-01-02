@@ -20,6 +20,7 @@ description:
     Manage pfSense RADIUS authentication servers
 author: Orion Poplawski (@opoplawski)
 notes:
+  - When shell authentication is enabled and this server is selected, creating, updating or deleting it refreshes PAM and C(/etc/radius.conf).
 options:
   name:
     description: The name of the authentication server
@@ -204,6 +205,18 @@ class PFSenseAuthserverRADIUSModule(PFSenseModuleBase):
     ##############################
     # run
     #
+    def _update(self):
+        """Refresh PAM from the saved configuration for the selected shell authentication server."""
+        # An empty shellauth element enables shell authentication.
+        if self.root_elt.find("webgui/shellauth") is None or self.root_elt.findtext("webgui/authmode") != self.obj["name"]:
+            return (0, "", "")
+
+        # PAM reads the shared secret from config.xml. Keep PHP diagnostics out of the task result.
+        rc, _stdout, _stderr = self.pfsense.phpshell("require_once('auth.inc');\nset_pam_auth();", debug=False)
+        if rc:
+            self.module.fail_json(msg="RADIUS configuration was saved, but pfSense could not refresh PAM", changed=True, rc=rc)
+        return (0, "", "")
+
     def _run_post(self):
         # The diff holds the stored server. Ansible only hides the secret given to this task: hide the stored one too, and
         # give the previous secret another placeholder so that the diff still shows a change

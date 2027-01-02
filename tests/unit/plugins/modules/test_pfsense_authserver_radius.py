@@ -5,6 +5,8 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import xml.etree.ElementTree as ET
+
 from ansible_collections.community.internal_test_tools.tests.unit.plugins.modules.utils import set_module_args
 from ansible_collections.pfsensible.core.plugins.modules import pfsense_authserver_radius
 from .pfsense_module import TestPFSenseModule, load_fixture
@@ -90,6 +92,68 @@ class TestPFSenseAuthserverRADIUSModule(TestPFSenseModule):
         """test updating host of a authserver"""
         obj = dict(name="DELRADIUS", radius_timeout=25, host="radius2.blah.com", secret="password2")
         self.do_module_test(obj, command="update authserver_radius 'DELRADIUS' set host='radius2.blah.com', secret='" + REDACTED + "'")
+
+    def configure_shell_auth(self, name, enabled=True):
+        self.load_fixtures()
+        tree = ET.parse(self.tmp_file)
+        webgui = tree.find("system/webgui")
+        ET.SubElement(webgui, "authmode").text = name
+        if enabled:
+            ET.SubElement(webgui, "shellauth")
+        tree.write(self.tmp_file)
+
+    def test_refresh_pam_after_saving_selected_server(self):
+        self.configure_shell_auth("DELRADIUS")
+        params = dict(name="DELRADIUS", host="radius.example.com", secret="new-secret")
+        path = "system/authserver[name='DELRADIUS']/radius_secret"
+
+        def check_saved_server(command, debug):
+            self.assertEqual(ET.parse(self.tmp_file).findtext(path), params["secret"])
+            self.assertIn("require_once('auth.inc');", command)
+            self.assertIn("set_pam_auth();", command)
+            self.assertNotIn(params["secret"], command)
+            self.assertFalse(debug)
+            return (0, "", "")
+
+        self.phpshell.side_effect = check_saved_server
+        with set_module_args(dict(params, _ansible_check_mode=True)):
+            self.changed(True)
+        self.phpshell.assert_not_called()
+        self.assertEqual(ET.parse(self.tmp_file).findtext(path), "password1")
+        with set_module_args(params):
+            self.changed(True)
+            self.changed(False)
+        self.phpshell.assert_called_once()
+
+    def test_skip_pam_for_inactive_server(self):
+        for name, enabled in (("DELLDAP", True), ("DELRADIUS", False)):
+            with self.subTest(name=name, enabled=enabled):
+                self.configure_shell_auth(name, enabled)
+                with set_module_args(dict(name="DELRADIUS", host="new.example.com", secret="password1")):
+                    self.changed(True)
+                self.phpshell.assert_not_called()
+
+    def test_refresh_pam_on_selected_server_delete_and_create(self):
+        self.configure_shell_auth("DELRADIUS")
+        with set_module_args(dict(name="DELRADIUS", state="absent")):
+            self.changed(True)
+            self.changed(False)
+        self.phpshell.assert_called_once()
+        self.phpshell.reset_mock()
+        with set_module_args(dict(name="DELRADIUS", host="radius.example.com", secret="password1")):
+            self.changed(True)
+            self.changed(False)
+        self.phpshell.assert_called_once()
+
+    def test_pam_apply_failure(self):
+        self.configure_shell_auth("DELRADIUS")
+        self.phpshell.return_value = (1, "password1", "password1")
+        with set_module_args(dict(name="DELRADIUS", host="new.example.com", secret="new-secret")):
+            result = self.failed()
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["rc"], 1)
+        self.assertIn("PAM", result["msg"])
+        self.assertNotIn("password1", repr(result))
 
     def test_authserver_update_fields(self):
         """test updating the other fields of a authserver"""
