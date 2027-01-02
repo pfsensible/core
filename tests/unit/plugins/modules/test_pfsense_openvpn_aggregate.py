@@ -206,6 +206,14 @@ class TestPFSenseOpenVPNAggregateModule(TestPFSenseModule):
         self.assertNotIn("openvpn_resync(", command)
         self.assertEqual(self.names("openvpn-csc", "common_name", root=config), ["vpnuser1"])
 
+    def test_override_netbios(self):
+        overrides = [dict(OVERRIDE, netbios_enable=True, wins_server1="192.0.2.1"), dict(name="other", netbios_enable=False)]
+        self.run_aggregate(aggregated_openvpn_overrides=overrides)
+        self.assertEqual(self.names("openvpn-csc", "netbios_enable"), ["yes", ""])
+        self.assertEqual(self.names("openvpn-csc", "wins_server1"), ["192.0.2.1", None])
+        with set_module_args(dict(aggregated_openvpn_overrides=overrides)):
+            self.changed(False)
+
     def test_purge_overrides_for_one_server(self):
         self.extra.extend(
             "<openvpn-csc><common_name>{0}</common_name><server_list>{1}</server_list></openvpn-csc>".format(name, servers)

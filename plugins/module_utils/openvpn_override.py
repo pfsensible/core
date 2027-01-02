@@ -8,6 +8,13 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
+from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_netbios import (
+    OPENVPN_NETBIOS_ARGUMENT_SPEC,
+    OPENVPN_NETBIOS_FIELDS,
+    add_netbios_options,
+    netbios_fields_to_remove,
+    validate_netbios,
+)
 
 
 OPENVPN_OVERRIDE_ARGUMENT_SPEC = dict(
@@ -25,10 +32,8 @@ OPENVPN_OVERRIDE_ARGUMENT_SPEC = dict(
     remote_networkv6=dict(default=None, required=False, type="str"),
     gwredir=dict(default=False, required=False, type="bool"),
     push_reset=dict(default=False, required=False, type="bool"),
-    netbios_enable=dict(default=False, required=False, type="bool"),
-    netbios_ntype=dict(required=False, choices=["none", "b-node", "p-node", "m-node", "h-node"]),
-    netbios_scope=dict(required=False, type="str"),
-    wins_server_enable=dict(default=False, required=False, type="bool"),
+    **OPENVPN_NETBIOS_ARGUMENT_SPEC,
+    wins_server_enable=dict(type="bool"),
     custom_options=dict(default=None, required=False, type="str"),
 )
 
@@ -74,12 +79,11 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
             module,
             pfsense,
             key="common_name",
-            bool_values={"disable": (None, "")},
+            bool_values={"disable": (None, ""), "block": ("", "yes"), "gwredir": (None, "yes"), "netbios_enable": ("", "yes")},
             map_param=[("name", "common_name"), ("descr", "description")],
-            non_xml_params=("netbios_ntype", "netbios_scope"),
+            non_xml_params=OPENVPN_NETBIOS_FIELDS + ["wins_server_enable"],
             arg_route={
                 "server_list": {"parse": PFSenseOpenVPNOverrideModule._parse_server_list},
-                "netbios_enable": {"parse": PFSenseOpenVPNOverrideModule._parse_netbios},
             },
             param_force=dict.fromkeys(
                 (
@@ -91,16 +95,13 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
                     "local_networkv6",
                     "remote_network",
                     "remote_networkv6",
-                    "block",
-                    "gwredir",
                 ),
                 None,
             ),
         )
         self.argument_spec = OPENVPN_OVERRIDE_ARGUMENT_SPEC  # Also used with pfsense_openvpn_aggregate.
         self.param_force["server_list"] = ""
-        if self.pfsense.config_version < 23.4:
-            self.param_force["push_reset"] = None
+        self.bool_values["push_reset"] = ("", "yes") if self.pfsense.config_version < 23.4 else (None, "")
         self.name = "pfsense_openvpn_override"
         self.root_elt = self.pfsense.get_element("openvpn")
         self.obj = dict()
@@ -125,11 +126,10 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
         obj[name] = ",".join(server_list)
         self.result["vpnids"] = server_list
 
-    def _parse_netbios(self, name, params, obj):
-        self._get_ansible_param_bool(obj, name)
-        if params[name]:
-            obj["netbios_ntype"] = params["netbios_ntype"]
-            obj["netbios_scope"] = str(params["netbios_scope"])
+    def _convert_params(self, obj=None):
+        obj = super()._convert_params(obj)
+        add_netbios_options(obj, self.params)
+        return obj
 
     def _validate_params(self):
         """do some extra checks on input parameters"""
@@ -140,6 +140,10 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
 
         if params["state"] == "absent":
             return True
+
+        validate_netbios(self.module, self.pfsense, params)
+        if params["wins_server_enable"] is False and (params["wins_server1"] or params["wins_server2"]):
+            self.module.fail_json(msg="WINS addresses cannot be used with wins_server_enable=false.")
 
         self.result["vpnids"] = []
 
@@ -206,8 +210,9 @@ class PFSenseOpenVPNOverrideModule(PFSenseModuleBase):
     def _get_params_to_remove(self):
         """returns the list of params to remove if they are not set"""
         params_to_remove = super()._get_params_to_remove()
-        if self.pfsense.config_version >= 23.4:
-            params_to_remove.append("push_reset")
+        # Older modules wrote this GUI-only checkbox to config.xml.
+        params_to_remove.append("wins_server_enable")
+        params_to_remove.extend(netbios_fields_to_remove(self.params))
         return params_to_remove
 
     def _remove_target_elt(self):

@@ -81,24 +81,48 @@ options:
     default: no
     type: bool
   netbios_enable:
-    description: Enable NetBIOS over TCP/IP.
-    default: no
+    description:
+      - Enable NetBIOS over TCP/IP.
+      - The web GUI stores the NetBIOS options only while NetBIOS is enabled. When V(true), the NetBIOS options that are not given
+        are cleared. When V(false), they are removed.
+      - When not set, the NetBIOS settings are left unchanged.
     type: bool
   netbios_ntype:
     description:
       - 'NetBIOS Node Type. Possible options: b-node (broadcasts), p-node (point-to-point name queries to a WINS server),'
-      - m-node (broadcast then query name server), and h-node (query name server, then broadcast). Default is 'none'.
-    type: str
+      - m-node (broadcast then query name server), and h-node (query name server, then broadcast).
+      - V(none) when NetBIOS is enabled and this option is not given. Requires O(netbios_enable=true).
     choices: ['none', 'b-node', 'p-node', 'm-node', 'h-node']
+    type: str
   netbios_scope:
     description:
-      - A NetBIOS Scope ID provides an extended naming service for NetBIOS over TCP/IP. The NetBIOS scope ID isolates NetBIOS traffic on a single network to
-      - only those nodes with the same NetBIOS scope ID.
+      - NetBIOS Scope ID. Requires O(netbios_enable=true).
     type: str
+  wins_server1:
+    description:
+      - WINS server 1 given to the clients, an IP address. Requires O(netbios_enable=true).
+    type: str
+    version_added: 0.8.1
+  wins_server2:
+    description:
+      - WINS server 2 given to the clients, an IP address. Requires O(netbios_enable=true).
+    type: str
+    version_added: 0.8.1
+  nbdd_server1:
+    description:
+      - NetBIOS over TCP/IP Datagram Distribution server 1 given to the clients, an IP address. Requires O(netbios_enable=true).
+    type: str
+    version_added: 0.8.1
+  nbdd_server2:
+    description:
+      - NetBIOS over TCP/IP Datagram Distribution server 2 given to the clients, an IP address. Requires O(netbios_enable=true).
+    type: str
+    version_added: 0.8.1
   wins_server_enable:
-    description: Provide a WINS server list to clients,
+    description:
+      - Compatibility option for the WINS checkbox. Supplying WINS addresses enables them automatically.
+      - V(false) removes both WINS addresses. V(true) without addresses keeps existing addresses while NetBIOS is enabled.
     type: bool
-    default: no
   custom_options:
     description: Additional options to add for this client specific override, separated by a semicolon.
     type: str
