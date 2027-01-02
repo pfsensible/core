@@ -395,6 +395,13 @@ class TestPFSenseNatPortForwardModule(TestPFSenseModule):
         command = "update nat_port_forward 'one' set before='bottom'"
         self.do_module_test(obj, command=command, target_idx=2)
 
+    def test_nat_port_forward_update_bottom_noop(self):
+        """test that a rule that is already at the bottom is not changed"""
+        obj = dict(
+            descr="last", interface="wan", source="any", destination="IP:wan:22022", target="10.255.1.20:22", associated_rule="associated", before="bottom"
+        )
+        self.do_module_test(obj, changed=False)
+
     def test_nat_port_forward_update_top(self):
         """test"""
         obj = dict(descr="last", interface="wan", source="any", destination="IP:wan:22022", target="10.255.1.20:22", associated_rule="associated", after="top")
