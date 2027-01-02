@@ -1,0 +1,9 @@
+---
+- name: Read the saved interface group and live FreeBSD memberships
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/observe.yml"
+
+- name: Verify the exact saved membership and live devices
+  ansible.builtin.assert:
+    that:
+      - appliance.interface_groups == system_case.expected_groups
+      - appliance.live_members == system_case.expected_devices

@@ -26,6 +26,11 @@ redirect and pass entries. It also verifies idempotence, check mode, a change to
 both match ports, and repeated deletion. The translated target port differs from
 the incoming destination port so the checks can distinguish them.
 
+The interface group scenario checks saved WAN and LAN membership against the
+devices listed by `ifconfig -a`. It adds LAN to a WAN group, previews and applies
+LAN removal, clears the group, then repopulates and deletes it. Repeat updates
+and deletions must leave the configuration unchanged.
+
 The interface gateway scenario configures an unused adapter with a static IPv4
 address and an upstream gateway in one task. It checks the saved interface and
 gateway, the address on the live adapter, and the gateway in pfSense's native
@@ -157,7 +162,7 @@ a prepared image rather than attempting an unattended account-based installation
    Do not embed a private SSH key in the base image. On a normal boot without the
    seed CD this helper cannot authorize a CI key; prepare via console as needed.
 4. Ensure PF is enabled and leave `vtnet2` unassigned if it is present. Keep the
-   names `ci_urltable`, `CI URL table test`, `CI NAT port forward test`, `CI_UPLINK`,
+   names `ci_urltable`, `CI URL table test`, `CI NAT port forward test`, `CIGroup`, `CI_UPLINK`,
    `CI_UPLINK_GW`, and `CI static route` available. Reserve `203.0.113.128/27`
    for the static route. Leave loopback port 18080 and the fixture's redirect
    target `192.168.100.80` unused. Reserve loopback UDP port 21194 and tunnel
@@ -296,6 +301,7 @@ cleanup. The files are organized by responsibility:
 | `common/change_apply_verify.yml` | Apply one change, check `changed`, and verify its effects |
 | `modules/alias/` | Alias creation, idempotence, check mode, URL updates, cache repair, and deletion |
 | `modules/interface/` | Static interface and gateway creation, native gateway visibility, check mode, idempotence, update, and cleanup |
+| `modules/interface_group/` | Saved and live group membership during additions, removals, check mode, repeat applies, and deletion |
 | `modules/nat_port_forward/` | NAT match and translated ports, associated filter rule, idempotence, check mode, and deletion |
 | `modules/nat_1to1/` | Subnet translation in saved configuration and live PF, interface and destination changes, disabling, exclusion, check mode, and deletion |
 | `modules/openvpn/` | OpenVPN TLS connections and live tunnel addresses assigned by client-specific overrides |

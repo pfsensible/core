@@ -1,0 +1,71 @@
+---
+- name: Exercise interface group membership on the two assigned adapters
+  vars:
+    system_apply_tasks: "{{ playbook_dir }}/modules/interface_group/apply.yml"
+    system_verify_tasks: "{{ playbook_dir }}/modules/interface_group/verify.yml"
+    group_name: CIGroup
+    interface_observation_args: ["--interface-group", "{{ group_name }}"]
+    wan_group:
+      name: "{{ group_name }}"
+      members: [wan]
+    both_group:
+      name: "{{ group_name }}"
+      members: [wan, lan]
+    delete_group:
+      name: "{{ group_name }}"
+      state: absent
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/common/change_apply_verify.yml"
+  loop_control:
+    loop_var: system_case
+    label: "{{ system_case.name }}"
+  loop:
+    - name: Create a group with WAN
+      args: "{{ wan_group }}"
+      changed: true
+      expected_groups: [[wan]]
+      expected_devices: [vtnet0]
+    - name: Add LAN to the existing group
+      args: "{{ both_group }}"
+      changed: true
+      expected_groups: [[wan, lan]]
+      expected_devices: [vtnet0, vtnet1]
+    - name: Preview removing LAN
+      args: "{{ wan_group }}"
+      changed: true
+      check_mode: true
+      expected_groups: [[wan, lan]]
+      expected_devices: [vtnet0, vtnet1]
+    - name: Remove LAN while retaining WAN
+      args: "{{ wan_group }}"
+      changed: true
+      expected_groups: [[wan]]
+      expected_devices: [vtnet0]
+    - name: Repeat the membership update
+      args: "{{ wan_group }}"
+      changed: false
+      unchanged_config: true
+      expected_groups: [[wan]]
+      expected_devices: [vtnet0]
+    - name: Clear membership without deleting the group
+      args:
+        name: "{{ group_name }}"
+        members: []
+      changed: true
+      expected_groups: [[]]
+      expected_devices: []
+    - name: Repopulate the group before deletion
+      args: "{{ both_group }}"
+      changed: true
+      expected_groups: [[wan, lan]]
+      expected_devices: [vtnet0, vtnet1]
+    - name: Delete the group and detach both devices
+      args: "{{ delete_group }}"
+      changed: true
+      expected_groups: []
+      expected_devices: []
+    - name: Repeat group deletion
+      args: "{{ delete_group }}"
+      changed: false
+      unchanged_config: true
+      expected_groups: []
+      expected_devices: []

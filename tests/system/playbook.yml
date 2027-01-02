@@ -9,6 +9,9 @@
     - name: Prepare the disposable appliance
       ansible.builtin.import_tasks: common/setup.yml
 
+    - name: Test interface group membership on WAN and LAN
+      ansible.builtin.include_tasks: modules/interface_group/main.yml
+
     - name: Test configuring an interface with an upstream gateway
       ansible.builtin.include_tasks: modules/interface/main.yml
 
