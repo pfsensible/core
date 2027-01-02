@@ -105,6 +105,45 @@
         tunnel_network: "{{ item.address }}/24"
       loop: "{{ openvpn_overrides }}"
 
+    - name: Disable and restore the first override before the client connects
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/common/change_apply_verify.yml"
+      vars:
+        openvpn_override: "{{ openvpn_overrides | first }}"
+        system_apply_tasks: "{{ playbook_dir }}/modules/openvpn/apply_override.yml"
+        system_verify_tasks: "{{ playbook_dir }}/modules/openvpn/verify_override.yml"
+      loop_control:
+        loop_var: system_case
+        label: "{{ system_case.name }}"
+      loop:
+        - name: Preview disabling the active override
+          disable: true
+          check_mode: true
+          changed: true
+          expect_disabled: false
+        - name: Disable the override
+          disable: true
+          changed: true
+          expect_disabled: true
+        - name: Repeat disabling the override
+          disable: true
+          changed: false
+          unchanged_config: true
+          expect_disabled: true
+        - name: Preview re-enabling the override
+          disable: false
+          check_mode: true
+          changed: true
+          expect_disabled: true
+        - name: Re-enable the override
+          disable: false
+          changed: true
+          expect_disabled: false
+        - name: Repeat enabling the override
+          disable: false
+          changed: false
+          unchanged_config: true
+          expect_disabled: false
+
     - name: Connect with each identity and verify its override
       ansible.builtin.include_tasks: connect.yml
       loop: "{{ openvpn_overrides }}"
@@ -136,6 +175,16 @@
         name: "{{ item.cn }}"
         state: absent
       loop: "{{ openvpn_overrides }}"
+
+    - name: Verify deletion removes the saved overrides and their runtime files
+      ansible.builtin.include_tasks: verify_override.yml
+      vars:
+        system_case:
+          expect_absent: true
+      loop: "{{ openvpn_overrides }}"
+      loop_control:
+        loop_var: openvpn_override
+        label: "{{ openvpn_override.cn }}"
 
     - name: Delete the OpenVPN server
       pfsensible.core.pfsense_openvpn_server:

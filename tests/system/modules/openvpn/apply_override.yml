@@ -1,0 +1,9 @@
+---
+- name: Apply the client-specific override
+  pfsensible.core.pfsense_openvpn_override:
+    name: "{{ openvpn_override.cn }}"
+    server_list: ["{{ openvpn_server_name }}"]
+    tunnel_network: "{{ openvpn_override.address }}/24"
+    disable: "{{ system_case.disable }}"
+  check_mode: "{{ system_case.check_mode | default(false) }}"
+  register: system_change_result

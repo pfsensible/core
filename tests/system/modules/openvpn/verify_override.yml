@@ -1,0 +1,35 @@
+---
+- name: Read the saved override and the server's client-specific configuration file
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_python_interpreter }}"
+      - /tmp/pfsensible-system/observe_openvpn.py
+      - "{{ openvpn_server.vpnid | string }}"
+      - "{{ openvpn_server_address }}"
+      - --override
+      - "{{ openvpn_override.cn }}"
+  register: openvpn_observed
+  changed_when: false
+
+- name: Decode the saved and live override
+  ansible.builtin.set_fact:
+    appliance: "{{ openvpn_observed.stdout | from_json }}"
+
+- name: Verify the override is absent from configuration and disk
+  ansible.builtin.assert:
+    that:
+      - appliance.overrides | length == 0
+      - appliance.runtime is none
+    fail_msg: "Observed override state was {{ appliance }}"
+  when: system_case.expect_absent | default(false)
+
+- name: Verify the saved disable flag and the runtime address assignment
+  ansible.builtin.assert:
+    that:
+      - appliance.overrides | length == 1
+      - appliance.overrides[0].server_list == openvpn_server.vpnid | string
+      - appliance.overrides[0].disable == ('' if system_case.expect_disabled else none)
+      - (appliance.runtime is none) == system_case.expect_disabled
+      - system_case.expect_disabled or ('ifconfig-push ' ~ openvpn_override.address ~ ' 255.255.255.0') in appliance.runtime
+    fail_msg: "Observed override state was {{ appliance }}"
+  when: not (system_case.expect_absent | default(false))
