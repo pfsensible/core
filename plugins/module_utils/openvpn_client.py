@@ -12,6 +12,7 @@ import base64
 import re
 
 from ansible_collections.pfsensible.core.plugins.module_utils.module_base import PFSenseModuleBase
+from ansible_collections.pfsensible.core.plugins.module_utils.openvpn_apply import apply_openvpn, cleanup_php
 
 OPENVPN_CLIENT_ARGUMENT_SPEC = dict(
     name=dict(required=True, type="str"),
@@ -37,7 +38,7 @@ OPENVPN_CLIENT_ARGUMENT_SPEC = dict(
     shared_key=dict(required=False, type="str", no_log=True),
     dh_length=dict(default=2048, required=False, type="int"),
     ecdh_curve=dict(default="none", required=False, choices=["none", "prime256v1", "secp384r1", "secp521r1"]),
-    ncp_enable=dict(default=False, required=False, type="bool"),
+    ncp_enable=dict(type="bool"),
     # ncp_ciphers=dict(default=list('AES-256-GCM', 'AES-128-GCM', 'CHACHA20-POLY1305'), required=False,
     #                  choices=['AES-256-GCM', 'AES-128-GCM', 'CHACHA20-POLY1305'], type='list', elements='str'),
     data_ciphers=dict(default=None, required=False, choices=["AES-256-CBC", "AES-256-GCM", "AES-128-GCM", "CHACHA20-POLY1305"], type="list", elements="str"),
@@ -66,26 +67,15 @@ OPENVPN_CLIENT_ARGUMENT_SPEC = dict(
     verbosity_level=dict(default=3, required=False, type="int"),
 )
 
+CLIENT_FLAGS = ("strictusercn", "gwredir", "gwredir6", "compression_push", "client2client", "dynamic_ip", "push_register_dns")
+
 OPENVPN_CLIENT_REQUIRED_IF = [
     ["state", "present", ["server_addr"]],
 ]
 
-OPENVPN_CLIENT_PHP_COMMAND_PREFIX = """
-require_once('openvpn.inc');
+OPENVPN_CLIENT_PHP_COMMAND_SET = """
 $ovpn = config_get_path('openvpn/openvpn-client', [])[{idx}];
-"""
-
-OPENVPN_CLIENT_PHP_COMMAND_SET = (
-    OPENVPN_CLIENT_PHP_COMMAND_PREFIX
-    + """
 openvpn_resync('client',$ovpn);
-"""
-)
-
-# Run once config.xml no longer holds the client: openvpn_delete() only needs its vpnid.
-OPENVPN_CLIENT_PHP_COMMAND_DEL = """
-require_once('openvpn.inc');
-openvpn_delete('client', array('vpnid' => '{vpnid}'));
 """
 
 REDACTED = "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
@@ -123,7 +113,6 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
             obj["custom_options"] = self.params["custom_options"]
             # The web GUI stores <disable/>
             self._get_ansible_param_bool(obj, "disable", value="")
-            self._get_ansible_param_bool(obj, "strictusercn")
             obj["mode"] = self.params["mode"]
             obj["dev_mode"] = self.params["dev_mode"]
             obj["interface"], address = self.pfsense.get_openvpn_bind(self.params["interface"])
@@ -136,14 +125,12 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
             obj["verbosity_level"] = str(self.params["verbosity_level"])
             obj["data_ciphers_fallback"] = self.params["data_ciphers_fallback"]
             obj["data_ciphers"] = ",".join(self.params["data_ciphers"])
-            self._get_ansible_param_bool(obj, "ncp_enable", "enabled")
-            self._get_ansible_param_bool(obj, "gwredir")
-            self._get_ansible_param_bool(obj, "gwredirr6")
-            self._get_ansible_param_bool(obj, "compression_push")
-            self._get_ansible_param_bool(obj, "passtos")
-            self._get_ansible_param_bool(obj, "client2client")
-            self._get_ansible_param_bool(obj, "dynamic_ip")
-            self._get_ansible_param_bool(obj, "push_register_dns")
+            # OpenVPN 2.6 removed ncp-disable. Only manage negotiation on older versions when explicitly requested.
+            if self.params["ncp_enable"] is not None and not (self.pfsense.is_version([2, 7]) or self.pfsense.is_version([23, 5])):
+                self._get_ansible_param_bool(obj, "ncp_enable", value="enabled", value_false="disabled")
+            self._get_ansible_param_bool(obj, "passtos", value_false="")
+            for field in CLIENT_FLAGS:
+                self._get_ansible_param_bool(obj, field)
             obj["digest"] = self._get_digest_name(self.params["digest"])
             obj["tunnel_network"] = self.params["tunnel_network"]
             obj["tunnel_networkv6"] = self.params["tunnel_networkv6"]
@@ -263,8 +250,8 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
 
     def _get_params_to_remove(self):
         """returns the list of params to remove if they are not set"""
-        # As the web GUI does: an enabled client has no disable element
-        return [] if self.params["disable"] else ["disable"]
+        # Earlier versions wrote the NCP checkbox to an unrelated "enabled" element.
+        return ["enabled"] + [field for field in ("disable", *CLIENT_FLAGS) if not self.params[field]]
 
     def _copy_and_update_target(self):
         """update the XML target_elt"""
@@ -342,9 +329,10 @@ class PFSenseOpenVPNClientModule(PFSenseModuleBase):
 
     def _update(self):
         """make the target pfsense reload"""
+        cmd = cleanup_php("client", self.diff["before"], self.diff["after"])
         if self.params["state"] == "present":
-            return self.pfsense.phpshell(OPENVPN_CLIENT_PHP_COMMAND_SET.format(idx=self.idx))
-        return self.pfsense.phpshell(OPENVPN_CLIENT_PHP_COMMAND_DEL.format(vpnid=self.result["vpnid"]))
+            cmd += OPENVPN_CLIENT_PHP_COMMAND_SET.format(idx=self.idx)
+        return apply_openvpn(self.pfsense, cmd)
 
     ##############################
     # Logging

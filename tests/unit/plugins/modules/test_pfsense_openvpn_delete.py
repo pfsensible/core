@@ -50,7 +50,7 @@ class TestPFSenseOpenVPNDelete(TestPFSenseModule):
     def assert_deleted_then_run(self, php, tag, field, name):
         self.assertEqual(len(self.calls), 1, self.calls)
         (command, config) = self.calls[0]
-        self.assertIn(php, command)
+        self.assertLess(command.index(php), command.index("services_unbound_configure(false)"))
         self.assertEqual([elt for elt in config.find("openvpn").findall(tag) if elt.findtext(field) == name], [])
 
     def test_server(self):

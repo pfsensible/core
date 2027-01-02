@@ -110,6 +110,49 @@ class TestPFSenseOpenVPNAggregateModule(TestPFSenseModule):
         self.assertIn("openvpn_delete('client', array('vpnid' => '3'));", command)
         self.assertEqual(self.names("openvpn-client", root=config), [])
 
+    def test_cleanup_before_resync(self):
+        params = dict(
+            aggregated_openvpn_servers=[dict(SERVER2, dev_mode="tap")],
+            aggregated_openvpn_clients=[dict(name="ovpnc3", dev_mode="tap", ca="OpenVPN CA", server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"])],
+            aggregated_openvpn_overrides=[dict(OVERRIDE, server_list=["ovpns2"])],
+        )
+        self.run_aggregate(_ansible_check_mode=True, **params)
+        self.assertEqual(self.calls, [])
+        self.run_aggregate(**params)
+        with set_module_args(params):
+            self.changed(False)
+        command, config = self.php_command()
+        self.assertEqual(config.findtext("openvpn/openvpn-csc/server_list"), "2")
+        for cleanup in (
+            "openvpn_delete('server', array('vpnid' => '2'));",
+            "openvpn_delete('client', array('vpnid' => '3'));",
+            "openvpn_delete_csc(array('common_name' => 'delvpnuser', 'server_list' => '1'));",
+        ):
+            self.assertLess(command.index(cleanup), command.index("openvpn_resync("))
+        self.assertEqual(command.count("services_unbound_configure(false)"), 1)
+        self.assertLess(command.index("openvpn_resync_csc_all()"), command.index("services_unbound_configure(false)"))
+
+    def test_clear_client_flags(self):
+        self.extra = [CLIENT.replace("</openvpn-client>", "<passtos>yes</passtos><dynamic_ip>yes</dynamic_ip></openvpn-client>")]
+        client = dict(name="ovpnc3", ca="OpenVPN CA", server_addr="203.0.113.1", data_ciphers=["AES-256-GCM"], passtos=False, dynamic_ip=False, gwredir6=True)
+        with set_module_args(dict(aggregated_openvpn_clients=[client])):
+            self.execute_module(changed=True)
+            self.changed(False)
+        cmd, config = self.php_command()
+        self.assertNotIn("openvpn_delete(", cmd)
+        stored = config.find("openvpn/openvpn-client")
+        self.assertEqual(stored.findtext("passtos"), "")
+        self.assertIsNone(stored.find("dynamic_ip"))
+        self.assertEqual(stored.findtext("gwredir6"), "yes")
+
+    def test_narrow_override_from_all_servers(self):
+        self.extra.append("<openvpn-csc><common_name>everyone</common_name><server_list/></openvpn-csc>")
+        self.run_aggregate(aggregated_openvpn_overrides=[dict(name="everyone", server_list=["1"])])
+        command, config = self.php_command()
+        self.assertEqual(config.findtext("openvpn/openvpn-csc[common_name='everyone']/server_list"), "1")
+        cleanup = "openvpn_delete_csc(array('common_name' => 'everyone', 'server_list' => ''));"
+        self.assertLess(command.index(cleanup), command.index("openvpn_resync_csc("))
+
     def test_update_server(self):
         result = self.run_aggregate(aggregated_openvpn_servers=[dict(SERVER2, tunnel_network="10.10.10.10/24")])
         self.assertEqual(result["result_openvpn_servers"], ["update openvpn_server 'ovpns2' set "])

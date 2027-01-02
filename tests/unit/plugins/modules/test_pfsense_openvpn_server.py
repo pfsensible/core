@@ -217,6 +217,33 @@ class TestPFSenseOpenVPNServerModule(TestPFSenseModule):
         obj = dict(name="ovpns3", mode="p2p_tls", ca="OpenVPN CA", local_port=1196, tls="generate")
         self.do_module_test(obj, command="create openvpn_server 'ovpns3', description='ovpns3'")
 
+    def test_server_auth_flags_and_device_change(self):
+        params = dict(name="ovpns4", mode="server_tls_user", ca="OpenVPN CA", cert="webConfigurator default (62083679cd3d4)", local_port=1197)
+        path = "openvpn/openvpn-server[description='ovpns4']"
+        with set_module_args(dict(params, strictusercn=True, remote_cert_tls=True, dev_mode="tap")):
+            result = self.execute_module(changed=True)
+            self.changed(False)
+        server = ET.parse(self.tmp_file).find(path)
+        self.assertEqual(server.findtext("strictusercn"), "yes")
+        self.assertEqual(server.findtext("remote_cert_tls"), "")
+        self.assertNotIn("openvpn_delete(", self.phpshell.call_args[0][0])
+        self.phpshell.reset_mock()
+        with set_module_args(dict(params, strictusercn=False, remote_cert_tls=False, _ansible_check_mode=True)):
+            self.changed(True)
+            self.phpshell.assert_not_called()
+            self.assertEqual(ET.parse(self.tmp_file).find(path).findtext("strictusercn"), "yes")
+        with set_module_args(dict(params, strictusercn=False, remote_cert_tls=False)):
+            self.changed(True)
+            self.changed(False)
+        server = ET.parse(self.tmp_file).find(path)
+        self.assertEqual(server.findtext("strictusercn"), "")
+        self.assertIsNone(server.find("remote_cert_tls"))
+        self.phpshell.assert_called_once()
+        cmd = self.phpshell.call_args[0][0]
+        delete = "openvpn_delete('server', array('vpnid' => '{0}'));".format(result["vpnid"])
+        self.assertLess(cmd.index(delete), cmd.index("openvpn_resync("))
+        self.assertLess(cmd.index("openvpn_resync_csc_all()"), cmd.index("services_unbound_configure(false)"))
+
     def test_openvpn_server_user_mode_keeps_ca_and_cert(self):
         """mode=server_user needs a CA, a certificate and DH parameters as well"""
         obj = dict(

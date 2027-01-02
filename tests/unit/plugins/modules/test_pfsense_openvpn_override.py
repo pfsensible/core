@@ -68,6 +68,30 @@ class TestPFSenseOpenVPNOverrideModule(TestPFSenseModule):
         obj = dict(name="delvpnuser", gwredir=True, server_list=1, custom_options="ifconfig-push 10.8.0.1 255.255.255.0", tunnel_network="10.10.10.10/24")
         self.do_module_test(obj, command="update openvpn_override 'delvpnuser' set ")
 
+    def test_move_override_between_servers(self):
+        params = dict(name="delvpnuser", server_list=["2"])
+        with set_module_args(dict(params, _ansible_check_mode=True)):
+            self.execute_module(changed=True)
+            self.phpshell.assert_not_called()
+        with set_module_args(params):
+            self.changed(True)
+            self.changed(False)
+        self.phpshell.assert_called_once()
+        cmd = self.phpshell.call_args[0][0]
+        cleanup = "openvpn_delete_csc(array('common_name' => 'delvpnuser', 'server_list' => '1'));"
+        self.assertLess(cmd.index(cleanup), cmd.index("openvpn_resync_csc("))
+        self.assertLess(cmd.index("openvpn_resync_csc("), cmd.index("services_unbound_configure(false)"))
+        with set_module_args(dict(params, block=True)):
+            self.changed(True)
+        self.assertNotIn("openvpn_delete_csc", self.phpshell.call_args[0][0])
+
+    def test_apply_failure_after_save(self):
+        self.phpshell.return_value = (1, "", "apply failed")
+        with set_module_args(dict(name="delvpnuser", block=True)):
+            result = self.execute_module(failed=True, msg="OpenVPN configuration was saved, but pfSense could not apply it")
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["rc"], 1)
+
     def stored_disable(self):
         """the stored override's disable element: None when it is missing"""
         return ET.parse(self.tmp_file).getroot().find("openvpn/openvpn-csc[common_name='delvpnuser']").findtext("disable")
