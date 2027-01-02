@@ -1,0 +1,3 @@
+bugfixes:
+  - pfsense_nat_outbound - do not report a change when a rule with ``before=bottom`` is already the last one.
+  - pfsense_nat_port_forward - do not report a change when a rule with ``before=bottom`` is already the last one.

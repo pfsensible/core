@@ -289,6 +289,11 @@ class TestPFSenseNatOutboundModule(TestPFSenseModule):
         command = "update nat_outbound 'one rule' set before='bottom'"
         self.do_module_test(obj, command=command, target_idx=2)
 
+    def test_nat_outbound_update_bottom_noop(self):
+        """test that a rule that is already at the bottom is not changed"""
+        obj = dict(descr="IPv6 peering", interface="wan", ipprotocol="inet6", source="any", destination="2001:db8:1::/64", before="bottom")
+        self.do_module_test(obj, changed=False)
+
     def test_nat_outbound_update_top(self):
         """test"""
         obj = dict(descr="another rule", interface="wan", source="any", destination="any", after="top")

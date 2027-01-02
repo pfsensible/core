@@ -349,6 +349,10 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
 
         return len(self.root_elt)
 
+    def _get_last_rule_xml_index(self):
+        """get the XML index of the last rule, -1 if there is none"""
+        return max((idx for idx, elt in enumerate(self.root_elt) if elt.tag == "rule"), default=-1)
+
     def _find_rule_by_descr(self, descr):
         """find the XML target_elt"""
         for idx, rule_elt in enumerate(self.root_elt):
@@ -372,7 +376,7 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
     def _get_expected_rule_position(self):
         """get expected rule position in interface/floating"""
         if self.before == "bottom":
-            return len(self.root_elt)
+            return self._get_last_rule_xml_index()
         elif self.after == "top":
             return self._find_first_rule_idx()
         elif self.after is not None:
@@ -392,7 +396,7 @@ class PFSenseNatOutboundModule(PFSenseModuleBase):
     def _get_expected_rule_xml_index(self):
         """get expected rule index in xml"""
         if self.before == "bottom":
-            return len(self.root_elt)
+            return self._get_last_rule_xml_index() + 1
         elif self.after == "top":
             return self._find_first_rule_idx()
         elif self.after is not None:
