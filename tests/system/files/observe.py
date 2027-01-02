@@ -111,6 +111,25 @@ def observe_binat(rule_name, source):
     }
 
 
+def observe_interface_group(name):
+    """Compare saved group entries with membership reported by FreeBSD."""
+    config = Path("/cf/conf/config.xml").read_bytes()
+    root = ET.fromstring(config)
+    groups = [entry.findtext("members", "").split() for entry in root.findall("ifgroups/ifgroupentry") if entry.findtext("ifname") == name]
+    interfaces = subprocess.run(["/sbin/ifconfig", "-a"], capture_output=True, text=True, check=True)
+    live_members = []
+    device = None
+    for line in interfaces.stdout.splitlines():
+        fields = line.split()
+        if not fields:
+            continue
+        if not line[0].isspace():
+            device = fields[0].rstrip(":")
+        elif fields[0] == "groups:" and name in fields[1:]:
+            live_members.append(device)
+    return {"config_sha256": hashlib.sha256(config).hexdigest(), "interface_groups": groups, "live_members": sorted(live_members)}
+
+
 def observe_vlan(parent, tag):
     """Read the saved VLAN and inspect the corresponding FreeBSD interface."""
     config = Path("/cf/conf/config.xml").read_bytes()
@@ -298,6 +317,7 @@ if __name__ == "__main__":
     parser.add_argument("--expect-binat", help="Regular expression for the expected rule, or 'absent'")
     parser.add_argument("--rule", default="CI URL table test")
     parser.add_argument("--vip-address")
+    parser.add_argument("--interface-group")
     parser.add_argument("--vlan", nargs=2, metavar=("PARENT", "TAG"))
     nat_expectation = parser.add_mutually_exclusive_group()
     nat_expectation.add_argument("--expect-nat-ports", nargs=3, metavar=("SOURCE", "DESTINATION", "TARGET"))
@@ -305,6 +325,9 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     if arguments.route is not None:
         print(json.dumps(observe_route(*arguments.route)))
+        sys.exit(0)
+    if arguments.interface_group is not None:
+        print(json.dumps(observe_interface_group(arguments.interface_group)))
         sys.exit(0)
     if arguments.vlan is not None:
         print(json.dumps(observe_vlan(*arguments.vlan)))

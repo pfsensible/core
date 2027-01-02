@@ -179,6 +179,19 @@ class TestPFSenseInterfaceGroupModule(TestPFSenseModule):
             self.changed(False)
         self.phpshell.assert_called_once()
 
+    def test_interface_group_clear_members(self):
+        """Keep the group but remove all of its members."""
+        self.load_fixtures()
+        with set_module_args(dict(name="IFGROUP1", members=[])):
+            self.changed(True)
+            self.assert_removed_members("opt1 opt3")
+            self.assertNotIn("interface_group_setup", self.phpshell.call_args[0][0])
+            group = ET.parse(self.tmp_file).find("ifgroups/ifgroupentry[ifname='IFGROUP1']")
+            self.assertIsNotNone(group)
+            self.assertFalse(group.findtext("members"))
+            self.changed(False)
+        self.phpshell.assert_called_once()
+
     def test_interface_group_update_only_adds_members(self):
         """test that nothing is taken out when no member is removed"""
         self.load_fixtures()
