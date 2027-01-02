@@ -167,12 +167,14 @@ class PFSenseIpsecModule(PFSenseModuleBase):
             return self.pfsense.find_ipsec_phase1(self.params["ikeid"], "ikeid")
         return self.pfsense.find_ipsec_phase1(self.obj["descr"])
 
+    def _get_params_to_clear(self):
+        # Skip the Ansible defaults on creation and remove both timers on update.
+        return [] if self.params["enable_dpd"] else ["dpd_delay", "dpd_maxfail"]
+
     def _get_params_to_remove(self):
         """returns the list of params to remove if they are not set"""
-        params = ["disabled", "rekey_enable", "reauth_enable", "splitconn", "nattport", "gw_duplicates"]
-        if not self.params["enable_dpd"]:
-            params.append("dpd_delay")
-            params.append("dpd_maxfail")
+        params = ["disabled", "rekey_enable", "reauth_enable", "disable_reauth", "splitconn", "nattport", "gw_duplicates"]
+        params.extend(self._get_params_to_clear())
         # Left as it is when not set: turning it on or off changes the IKE proposals
         if self.params.get("prfselect_enable") is False:
             params.append("prfselect_enable")
@@ -221,9 +223,10 @@ class PFSenseIpsecModule(PFSenseModuleBase):
             obj[name] = params[name]
 
     def _parse_disable_reauth(self, name, params, obj):
-        self._get_ansible_param_bool(obj, name)
-        if params[name]:
-            obj["reauth_enable"] = ""
+        if params[name] and params["iketype"] == "ikev2":
+            if params.get("reauth_time") not in (None, 0):
+                self.module.fail_json(msg="disable_reauth cannot be used with a nonzero reauth_time.")
+            obj["reauth_time"] = "0"
 
     def _validate_params(self):
         """do some extra checks on input parameters"""
@@ -326,7 +329,6 @@ class PFSenseIpsecModule(PFSenseModuleBase):
             values += self.format_cli_field(self.diff["after"], "rand_time")
 
             if self.diff["after"]["iketype"] == "ikev2":
-                values += self.format_cli_field(self.diff["after"], "reauth_enable", fname="disable_reauth", fvalue=self.fvalue_bool)
                 values += self.format_cli_field(self.diff["after"], "mobike")
                 values += self.format_cli_field(self.diff["after"], "splitconn", fvalue=self.fvalue_bool)
 
@@ -371,9 +373,6 @@ class PFSenseIpsecModule(PFSenseModuleBase):
             values += self.format_updated_cli_field(self.diff["after"], before, "rand_time", add_comma=(values))
 
             if self.diff["after"]["iketype"] == "ikev2":
-                values += self.format_updated_cli_field(
-                    self.diff["after"], before, "reauth_enable", add_comma=(values), fname="disable_reauth", fvalue=self.fvalue_bool
-                )
                 values += self.format_updated_cli_field(self.diff["after"], before, "mobike", add_comma=(values))
                 values += self.format_updated_cli_field(self.diff["after"], before, "splitconn", add_comma=(values), fvalue=self.fvalue_bool)
 
@@ -383,7 +382,9 @@ class PFSenseIpsecModule(PFSenseModuleBase):
             values += self.format_updated_cli_field(self.diff["after"], before, "startaction", add_comma=(values))
             values += self.format_updated_cli_field(self.diff["after"], before, "closeaction", add_comma=(values))
             values += self.format_updated_cli_field(self.diff["after"], before, "nat_traversal", add_comma=(values))
-            values += self.format_updated_cli_field(self.diff["after"], before, "enable_dpd", add_comma=(values), fvalue=self.fvalue_bool)
+            had_dpd = all(before.get(field) not in (None, "", "0") for field in ("dpd_delay", "dpd_maxfail"))
+            if self.params["enable_dpd"] != had_dpd:
+                values += self.format_cli_field(self.params, "enable_dpd", add_comma=bool(values), fvalue=self.fvalue_bool)
             if self.params["enable_dpd"]:
                 values += self.format_updated_cli_field(self.diff["after"], before, "dpd_delay", add_comma=(values))
                 values += self.format_updated_cli_field(self.diff["after"], before, "dpd_maxfail", add_comma=(values))
